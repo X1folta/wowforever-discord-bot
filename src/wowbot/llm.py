@@ -20,6 +20,10 @@ class GeneratedAnswer(BaseModel):
     answerable: bool = Field(description="Nur true, wenn der Kontext die Frage beantwortet")
     answer: str = Field(description="Antwort in der geforderten Sprache, höchstens 1200 Zeichen")
     source_ids: list[str] = Field(description="IDs der genutzten Quellen, z.B. quest:123")
+    missing: str = Field(
+        default="",
+        description="Wenn nicht beantwortbar: ein kurzer Satz in der Antwortsprache, was im Kontext fehlt",
+    )
 
 
 @dataclass(frozen=True)

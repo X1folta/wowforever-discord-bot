@@ -1,6 +1,8 @@
 import asyncio
 
+from wowbot.cards import QuestCard
 from wowbot.graph import MIXED_NOTICE, REFUSALS, build_graph
+from wowbot.links import LinkTarget
 from wowbot.llm import Completion, GeneratedAnswer, QuestionAnalysis
 from wowbot.retrieval import Hit, fts_query, reciprocal_rank_fusion
 
@@ -30,8 +32,24 @@ class FakeSearcher:
         return self.hits
 
 
-def run(llm, hits):
-    graph = build_graph(llm, FakeSearcher(hits), 8)
+class FakeLinker:
+    def __init__(self, targets=()):
+        self.targets = list(targets)
+
+    async def resolve(self, hits):
+        return self.targets
+
+
+class FakeCarder:
+    async def build(self, hit, lang):
+        return QuestCard(hit.name_en, None, [("Start", "x")], "f")
+
+
+WIKI = LinkTarget("quest", 2, "Sharptalon's Claw", "Klaue von Scharfkralle", "https://wiki/a_(quest)")
+
+
+def run(llm, hits, targets=()):
+    graph = build_graph(llm, FakeSearcher(hits), FakeLinker(targets), FakeCarder(), 8)
     return asyncio.run(graph.ainvoke({"question": "Frage?"}))
 
 
@@ -39,13 +57,26 @@ def answer(answerable=True, ids=("quest:2",)):
     return GeneratedAnswer(answerable=answerable, answer="Antwort", source_ids=list(ids))
 
 
-def test_answer_lists_sources_and_counts_tokens():
-    result = run(FakeLLM("de", answer()), [hit()])
+def test_answer_links_wiki_without_github_and_counts_tokens():
+    result = run(FakeLLM("de", answer()), [hit()], [WIKI])
     assert result["answered"]
-    assert "Quest 2: Klaue von Scharfkralle" in result["answer"]
-    assert "QuestieDB aaaaaaa" in result["answer"]
+    assert "[Klaue von Scharfkralle](<https://wiki/a_%28quest%29>)" in result["answer"]
+    assert "github" not in result["answer"]
     assert result["input_tokens"] == 110
     assert result["output_tokens"] == 21
+
+
+def test_quest_answer_carries_a_card_and_refusal_explains_gap():
+    assert run(FakeLLM("de", answer()), [hit()])["card"].title == "Sharptalon's Claw"
+    gap = GeneratedAnswer(answerable=False, answer="", source_ids=[], missing="Zählen geht nicht.")
+    result = run(FakeLLM("de", gap), [hit()])
+    assert result["card"] is None
+    assert result["answer"] == f"{REFUSALS['de']} Zählen geht nicht."
+
+
+def test_answer_without_wiki_page_says_so():
+    result = run(FakeLLM("en", answer()), [hit(lang="en")])
+    assert "no wiki page found" in result["answer"]
 
 
 def test_german_answer_flags_mixed_data():
@@ -53,9 +84,9 @@ def test_german_answer_flags_mixed_data():
 
 
 def test_english_answer_has_no_mixed_notice_and_uses_english_name():
-    result = run(FakeLLM("en", answer()), [hit(mixed=True, lang="en")])
+    result = run(FakeLLM("en", answer()), [hit(mixed=True, lang="en")], [WIKI])
     assert MIXED_NOTICE not in result["answer"]
-    assert "Quest 2: Sharptalon's Claw" in result["answer"]
+    assert "[Sharptalon's Claw](<" in result["answer"]
 
 
 def test_no_hits_refuse_without_calling_generation():

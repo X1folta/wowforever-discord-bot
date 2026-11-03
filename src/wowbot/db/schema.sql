@@ -30,6 +30,22 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE INDEX IF NOT EXISTS chunks_embedding ON chunks USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX IF NOT EXISTS chunks_fts ON chunks USING gin (fts);
 
+-- Geprüfte Wiki-Adressen, url bleibt NULL wenn keine passende Seite existiert.
+CREATE TABLE IF NOT EXISTS wiki_links (
+    kind       text NOT NULL,
+    entity_id  bigint NOT NULL,
+    name_en    text NOT NULL,
+    name_de    text,
+    url        text,
+    checked_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (kind, entity_id)
+);
+
+-- Faktenfelder ändern sich ohne Neu-Embedding, die Suchtexte bleiben unberührt.
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS facts jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE wiki_links ADD COLUMN IF NOT EXISTS title text;
+ALTER TABLE wiki_links ADD COLUMN IF NOT EXISTS resolver_version integer NOT NULL DEFAULT 1;
+
 CREATE TABLE IF NOT EXISTS answers (
     message_id    bigint PRIMARY KEY,
     channel_id    bigint NOT NULL,

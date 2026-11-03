@@ -31,8 +31,8 @@ def catalog() -> Catalog:
 
 def test_quest_resolves_references_per_language():
     doc = build_document(catalog(), "quest", catalog().rows["quest"][10])
-    assert "Started by: Marshal Dughan" in doc.text_en
-    assert "Questgeber: Marschall Dughan" in doc.text_de
+    assert "Started by NPC: Marshal Dughan" in doc.text_en
+    assert "Questgeber (NPC): Marschall Dughan" in doc.text_de
     assert "Zone: Elwynn Forest" in doc.text_de
 
 

@@ -7,11 +7,13 @@ from discord import app_commands
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from wowbot.bot.messages import split_message
+from wowbot.bot.messages import card_embed, split_message
+from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.db import apply_schema, configure_async
 from wowbot.embeddings import embed
 from wowbot.graph import build_graph
+from wowbot.links import LinkResolver
 from wowbot.llm import AnthropicLLM
 from wowbot.retrieval import Retriever
 
@@ -54,6 +56,8 @@ class WowBot(discord.Client):
         self.graph = build_graph(
             AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model),
             Retriever(self.pool, self.settings.embedding_model),
+            LinkResolver(self.pool),
+            CardBuilder(self.pool),
             self.settings.retrieval_top_k,
         )
         self.tree.add_command(ask_command(self))
@@ -90,6 +94,18 @@ class WowBot(discord.Client):
             await conn.execute(sql, params)
 
 
+async def open_answer_thread(channel, header: discord.abc.Snowflake, name: str) -> discord.Thread | None:
+    # Followup-Nachrichten kennen ihren Server nicht, daher über den Kanal gehen.
+    if not isinstance(channel, discord.TextChannel):
+        return None
+    try:
+        return await channel.create_thread(name=name, message=header)
+    except discord.HTTPException:
+        # Ohne Thread-Rechte soll die Antwort trotzdem ankommen.
+        log.exception("Thread konnte nicht erstellt werden")
+        return None
+
+
 def ask_command(bot: WowBot) -> app_commands.Command:
     @app_commands.command(name="frag", description="Frag den WoW-Forever-Bot / Ask the WoW Forever bot")
     @app_commands.describe(frage="Deine Frage auf Deutsch oder Englisch")
@@ -106,32 +122,37 @@ def ask_command(bot: WowBot) -> app_commands.Command:
             return
 
         latency_ms = int((time.monotonic() - started) * 1000)
-        header = await interaction.followup.send(f"> {discord.utils.escape_markdown(frage)}", wait=True)
-        thread = None
         try:
-            thread = await header.create_thread(name=frage[:90])
-        except discord.HTTPException:
-            # Ohne Thread-Rechte soll die Antwort trotzdem ankommen.
-            log.exception("Thread konnte nicht erstellt werden")
+            header = await interaction.followup.send(f"> {discord.utils.escape_markdown(frage)}", wait=True)
+            thread = await open_answer_thread(interaction.channel, header, frage[:90])
 
-        message = None
-        for part in split_message(state["answer"]):
-            if thread:
-                message = await thread.send(part, suppress_embeds=True)
-            else:
-                message = await interaction.followup.send(part, suppress_embeds=True, wait=True)
+            message = None
+            parts = split_message(state["answer"])
+            for index, part in enumerate(parts):
+                # Die Karte hängt am letzten Teil. Links in <> erzeugen keine Vorschau.
+                extra = {}
+                if index == len(parts) - 1 and state.get("card"):
+                    extra["embed"] = card_embed(state["card"])
+                if thread:
+                    message = await thread.send(part, **extra)
+                else:
+                    message = await interaction.followup.send(part, wait=True, **extra)
 
-        async with bot.pool.connection() as conn:
-            await conn.execute(
-                INSERT_ANSWER,
-                (
-                    message.id, message.channel.id, interaction.user.id, frage, state["answer"],
-                    state["language"], Jsonb(state["sources"]),
-                    state["input_tokens"], state["output_tokens"], latency_ms,
-                ),
-            )
-        for emoji in FEEDBACK:
-            await message.add_reaction(emoji)
+            async with bot.pool.connection() as conn:
+                await conn.execute(
+                    INSERT_ANSWER,
+                    (
+                        message.id, message.channel.id, interaction.user.id, frage, state["answer"],
+                        state["language"], Jsonb(state["sources"]),
+                        state["input_tokens"], state["output_tokens"], latency_ms,
+                    ),
+                )
+            for emoji in FEEDBACK:
+                await message.add_reaction(emoji)
+        except Exception:
+            log.exception("Antwort konnte nicht zugestellt werden")
+            await interaction.followup.send(ERROR_TEXT)
+            return
         log.info(
             "Antwort: lang=%s beantwortet=%s %d ms, %d/%d Tokens",
             state["language"], state.get("answered"), latency_ms,
@@ -143,6 +164,9 @@ def ask_command(bot: WowBot) -> app_commands.Command:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # Jeder HTTP-Aufruf einzeln überdeckt sonst die relevanten Zeilen.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
+    logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
     settings = Settings()
     WowBot(settings).run(settings.discord_token, log_handler=None)
 

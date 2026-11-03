@@ -185,6 +185,26 @@ local zoneFile = assert(io.open(outDir .. "/forever_zones.json", "wb"))
 assert(zoneFile:write(encodeMap(zoneNames), "\n"))
 assert(zoneFile:close())
 
+-- Erfahrung liegt als eigene Supportdatei vor, aus Era übernommen und nicht für Forever bestätigt.
+local xpModule = {}
+local xpEnv = setmetatable({
+  QuestieLoader = { ImportModule = function() return xpModule end },
+}, { __index = _G })
+local xpChunk = assert(loadfile("support/Forever/QuestXP/xpDB-classic.lua"))
+setfenv(xpChunk, xpEnv)
+xpChunk()
+local questXp = {}
+for id, row in pairs(xpModule.db) do questXp[tostring(id)] = row[2] end
+
+local factionNames = {}
+for name, id in pairs(db.Enum.factionIDs) do
+  local key = tostring(id)
+  if not factionNames[key] or name < factionNames[key] then factionNames[key] = name end
+end
+local supportFile = assert(io.open(outDir .. "/forever_support.json", "wb"))
+assert(supportFile:write(encodeMap({ quest_xp = questXp, factions = factionNames }), "\n"))
+assert(supportFile:close())
+
 local manifest = assert(io.open(outDir .. "/manifest.json", "wb"))
 assert(manifest:write(encodeMap({
   source_commit = commit,

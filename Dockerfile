@@ -4,12 +4,16 @@ ENV PIP_NO_CACHE_DIR=1 PYTHONUNBUFFERED=1
 
 WORKDIR /app
 COPY pyproject.toml ./
-COPY src ./src
 
+# Abhängigkeiten in eigener Schicht, damit Code-Änderungen in Sekunden deployt sind.
 # CPU-Torch hält das Image deutlich kleiner als die Standardvariante mit CUDA.
-RUN pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
-    && pip install . \
+RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > requirements.txt \
+    && pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
+    && pip install -r requirements.txt \
     && mkdir /models && chown nobody /models
+
+COPY src ./src
+RUN pip install --no-deps .
 
 # Das Volume übernimmt den Besitzer von /models, der Modell-Download braucht Schreibrechte.
 USER nobody

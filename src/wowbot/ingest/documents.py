@@ -7,6 +7,8 @@ from pathlib import Path
 
 KINDS = ("quest", "npc", "item", "object")
 MAX_REFERENCES = 15
+MAX_PLACED = 5
+LOWERCASE_WORDS = {"Of", "The", "And", "In"}
 # Interne Platzhalter von Blizzard, im Spiel nicht sichtbar.
 INTERNAL_NAME = re.compile(r"\(Only GM|\[DNT\]|\[PH\]|\bDND\b|^TEMP\b")
 
@@ -14,7 +16,8 @@ LABELS = {
     "en": {
         "quest": "Quest", "npc": "NPC", "item": "Item", "object": "Object",
         "level": "Level", "required_level": "Required level", "zone": "Zone",
-        "started_by": "Started by", "finished_by": "Turned in at", "objectives": "Objectives",
+        "started_by": "Started by NPC", "started_by_object": "Started at object",
+        "started_by_item": "Started by item", "finished_by": "Turned in at", "objectives": "Objectives",
         "kill": "Kill", "collect": "Collect", "interact": "Interact with",
         "pre_quest": "Previous quest", "next_quest": "Next quest",
         "title": "Title", "locations": "Locations", "starts": "Starts quests", "ends": "Ends quests",
@@ -24,7 +27,8 @@ LABELS = {
     "de": {
         "quest": "Quest", "npc": "NPC", "item": "Gegenstand", "object": "Objekt",
         "level": "Stufe", "required_level": "Mindeststufe", "zone": "Zone",
-        "started_by": "Questgeber", "finished_by": "Abgabe bei", "objectives": "Ziele",
+        "started_by": "Questgeber (NPC)", "started_by_object": "Start an Objekt",
+        "started_by_item": "Start durch Gegenstand", "finished_by": "Abgabe bei", "objectives": "Ziele",
         "kill": "Töten", "collect": "Sammeln", "interact": "Interagieren mit",
         "pre_quest": "Vorquest", "next_quest": "Folgequest",
         "title": "Titel", "locations": "Orte", "starts": "Startet Quests", "ends": "Beendet Quests",
@@ -47,7 +51,12 @@ class Document:
 
 
 def zone_label(enum_name: str) -> str:
-    return enum_name.replace("_", " ").title()
+    words = enum_name.replace("_", " ").title().split()
+    # Wiki-Titel unterscheiden Gross- und Kleinschreibung, z.B. Swamp of Sorrows.
+    return " ".join(
+        word.lower() if index and word in LOWERCASE_WORDS else word
+        for index, word in enumerate(words)
+    )
 
 
 class Catalog:
@@ -112,13 +121,39 @@ class _Renderer:
             self.mixed = True
         return zone_label(enum_name)
 
-    def locations(self, spawns: dict | None) -> str | None:
+    def locations(self, spawns: dict | None, limit: int = 5) -> str | None:
         parts = []
-        for zone_id, points in sorted((spawns or {}).items(), key=lambda kv: -len(kv[1]))[:5]:
+        for zone_id, points in sorted((spawns or {}).items(), key=lambda kv: -len(kv[1]))[:limit]:
             zone = self.zone(int(zone_id))
             if zone and points and points[0][0] >= 0:
                 parts.append(f"{zone} ({points[0][0]:.1f}, {points[0][1]:.1f})")
         return "; ".join(parts) or None
+
+    def placed(self, kind: str, ids: list | None) -> str | None:
+        """Namen samt Ort, damit eine Antwort sagen kann, wo man jemanden findet."""
+        parts = []
+        for entity_id in (ids or [])[:MAX_PLACED]:
+            name = self.name(kind, entity_id)
+            if name:
+                row = self.catalog.rows[kind][entity_id]
+                place = self.locations(row.get("spawns"), limit=1)
+                parts.append(f"{name} [{place}]" if place else name)
+        return ", ".join(parts) or None
+
+    def item_with_source(self, item_id: int) -> str | None:
+        name = self.name("item", item_id)
+        row = self.catalog.rows["item"].get(item_id, {})
+        sources = [
+            (self.labels["dropped_by"], self.placed("npc", row.get("npcDrops"))),
+            (self.labels["contained_in"], self.placed("object", row.get("objectDrops"))),
+            (self.labels["sold_by"], self.placed("npc", row.get("vendors"))),
+        ]
+        details = "; ".join(f"{label}: {value}" for label, value in sources if value)
+        return f"{name} ({details})" if name and details else name
+
+    def items_with_source(self, ids: list | None) -> str | None:
+        rendered = (self.item_with_source(i) for i in (ids or [])[:MAX_PLACED])
+        return ", ".join(text for text in rendered if text) or None
 
     def text_field(self, row: dict, field: str) -> str | list | None:
         if self.lang == "de":
@@ -146,15 +181,10 @@ def _quest(r: _Renderer, row: dict) -> str:
     if r.lang == "de" and goals and r.catalog.has_english_name(goals):
         r.mixed = True
 
-    def objective_names(kind: str, slot: int) -> str | None:
-        return r.names(kind, [o[0] for o in (_slot(objectives, slot) or []) if o])
+    def objective_ids(slot: int) -> list[int]:
+        return [o[0] for o in (_slot(objectives, slot) or []) if o]
 
-    givers = [
-        r.names("npc", _slot(started, 0)),
-        r.names("object", _slot(started, 1)),
-        r.names("item", _slot(started, 2)),
-    ]
-    enders = [r.names("npc", _slot(finished, 0)), r.names("object", _slot(finished, 1))]
+    enders = [r.placed("npc", _slot(finished, 0)), r.placed("object", _slot(finished, 1))]
     zone = row.get("zoneOrSort")
     return r.lines(
         f"{r.labels['quest']}: {r.name('quest', row['id'])}",
@@ -162,12 +192,14 @@ def _quest(r: _Renderer, row: dict) -> str:
             ("level", row.get("questLevel")),
             ("required_level", row.get("requiredLevel")),
             ("zone", r.zone(zone) if zone and zone > 0 else None),
-            ("started_by", ", ".join(g for g in givers if g)),
+            ("started_by", r.placed("npc", _slot(started, 0))),
+            ("started_by_object", r.placed("object", _slot(started, 1))),
+            ("started_by_item", r.items_with_source(_slot(started, 2))),
             ("finished_by", ", ".join(e for e in enders if e)),
             ("objectives", goals),
-            ("kill", objective_names("npc", 0)),
-            ("interact", objective_names("object", 1)),
-            ("collect", objective_names("item", 2)),
+            ("kill", r.placed("npc", objective_ids(0))),
+            ("interact", r.placed("object", objective_ids(1))),
+            ("collect", r.items_with_source(objective_ids(2))),
             ("pre_quest", r.names("quest", row.get("preQuestSingle"))),
             ("next_quest", r.names("quest", [row.get("nextQuestInChain")])),
         ],

@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from psycopg_pool import AsyncConnectionPool
 
@@ -37,7 +37,7 @@ NAME_SQL = """
     LIMIT %(limit)s
 """
 HITS_SQL = """
-    SELECT e.kind, e.id, e.name_en, e.name_de, e.mixed_de, e.source_commit, c.lang, c.content
+    SELECT e.kind, e.id, e.name_en, e.name_de, e.mixed_de, e.source_commit, c.lang, c.content, e.data, e.facts
     FROM entities e
     JOIN chunks c ON c.kind = e.kind AND c.entity_id = e.id
     WHERE (e.kind, e.id) IN (SELECT * FROM unnest(%(kinds)s::text[], %(ids)s::bigint[]))
@@ -55,6 +55,8 @@ class Hit:
     lang: str
     content: str
     score: float
+    data: dict = field(default_factory=dict)
+    facts: dict = field(default_factory=dict)
 
     @property
     def key(self) -> str:
@@ -128,7 +130,7 @@ def select_language(rows, scores, lang: str, order: list[tuple[str, int]]) -> li
         if key not in chosen or row[6] == lang:
             chosen[key] = row
     return [
-        Hit(*chosen[key][:6], chosen[key][6], chosen[key][7], scores[key])
+        Hit(*chosen[key][:8], scores[key], chosen[key][8], chosen[key][9])
         for key in order
         if key in chosen
     ]

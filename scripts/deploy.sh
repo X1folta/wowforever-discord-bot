@@ -11,7 +11,21 @@ for key in DISCORD_TOKEN DISCORD_GUILD_ID ANTHROPIC_API_KEY POSTGRES_PASSWORD; d
 done
 
 docker compose up -d --build --wait db
-docker compose up -d --build bot
+docker compose build bot
+started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# Immer neu starten, damit der Login unten sicher vom aktuellen Stand stammt.
+docker compose up -d --force-recreate --no-deps bot
+
 echo "Warte auf den Login, das erste Mal lädt der Bot das Modell (etwa 2.3 GB)."
-# sed beendet die Pipe beim Login, das ist hier kein Fehler.
-docker compose logs -f --since 1m bot | sed '/Eingeloggt als/q' || true
+for _ in $(seq 1 180); do
+  if docker compose logs --since "$started" bot 2>&1 | grep -q "Eingeloggt als"; then
+    docker compose logs --no-log-prefix --since "$started" bot 2>&1 | grep -E "Slash-Commands|Eingeloggt als"
+    echo "Deploy fertig, du kannst jetzt testen."
+    exit 0
+  fi
+  sleep 5
+done
+
+echo "Kein Login nach 15 Minuten, letzte Logs:" >&2
+docker compose logs --no-log-prefix --tail 30 bot >&2
+exit 1
