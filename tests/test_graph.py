@@ -7,8 +7,8 @@ from wowbot.llm import Completion, GeneratedAnswer, QuestionAnalysis
 from wowbot.retrieval import Hit, fts_query, reciprocal_rank_fusion
 
 
-def hit(mixed=False, lang="de") -> Hit:
-    return Hit("quest", 2, "Sharptalon's Claw", "Klaue von Scharfkralle", mixed, "a" * 40, lang, "ctx", 1.0)
+def hit(mixed=False, lang="de", kind="quest") -> Hit:
+    return Hit(kind, 2, "Sharptalon's Claw", "Klaue von Scharfkralle", mixed, "a" * 40, lang, "ctx", 1.0)
 
 
 class FakeLLM:
@@ -53,17 +53,32 @@ def run(llm, hits, targets=()):
     return asyncio.run(graph.ainvoke({"question": "Frage?"}))
 
 
-def answer(answerable=True, ids=("quest:2",)):
-    return GeneratedAnswer(answerable=answerable, answer="Antwort", source_ids=list(ids))
+def answer(answerable=True, ids=("quest:2",), text="Antwort"):
+    return GeneratedAnswer(answerable=answerable, answer=text, source_ids=list(ids))
 
 
-def test_answer_links_wiki_without_github_and_counts_tokens():
-    result = run(FakeLLM("de", answer()), [hit()], [WIKI])
+def test_answer_links_names_in_text_and_counts_tokens():
+    reply = answer(text="Das ist **Klaue von Scharfkralle**.")
+    result = run(FakeLLM("de", reply), [hit()], [WIKI])
     assert result["answered"]
-    assert "[Klaue von Scharfkralle](<https://wiki/a_%28quest%29>)" in result["answer"]
+    assert "**[Klaue von Scharfkralle](<https://wiki/a_%28quest%29>)**" in result["answer"]
     assert "github" not in result["answer"]
     assert result["input_tokens"] == 110
     assert result["output_tokens"] == 21
+
+
+def test_notes_are_small_and_quest_answers_skip_the_wiki_list():
+    result = run(FakeLLM("de", answer()), [hit(mixed=True)], [WIKI])
+    assert result["answer"] == (
+        f"Antwort\n\n-# {MIXED_NOTICE}\n-# Grundlage: Spieldaten aus QuestieDB."
+    )
+
+
+def test_answer_without_card_lists_wiki_links():
+    npc_wiki = LinkTarget("npc", 2, "Sharptalon's Claw", "Klaue von Scharfkralle", "https://wiki/b")
+    result = run(FakeLLM("en", answer(ids=("npc:2",))), [hit(kind="npc", lang="en")], [npc_wiki])
+    assert result["card"] is None
+    assert "More on Warcraft Wiki: [Sharptalon's Claw](<https://wiki/b>)" in result["answer"]
 
 
 def test_quest_answer_carries_a_card_and_refusal_explains_gap():
@@ -75,7 +90,7 @@ def test_quest_answer_carries_a_card_and_refusal_explains_gap():
 
 
 def test_answer_without_wiki_page_says_so():
-    result = run(FakeLLM("en", answer()), [hit(lang="en")])
+    result = run(FakeLLM("en", answer(ids=("npc:2",))), [hit(lang="en", kind="npc")])
     assert "no wiki page found" in result["answer"]
 
 
@@ -84,7 +99,8 @@ def test_german_answer_flags_mixed_data():
 
 
 def test_english_answer_has_no_mixed_notice_and_uses_english_name():
-    result = run(FakeLLM("en", answer()), [hit(mixed=True, lang="en")], [WIKI])
+    reply = answer(text="It is Sharptalon's Claw.")
+    result = run(FakeLLM("en", reply), [hit(mixed=True, lang="en")], [WIKI])
     assert MIXED_NOTICE not in result["answer"]
     assert "[Sharptalon's Claw](<" in result["answer"]
 
