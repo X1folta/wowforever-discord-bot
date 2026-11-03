@@ -1,0 +1,85 @@
+import asyncio
+
+from wowbot.graph import MIXED_NOTICE, REFUSALS, build_graph
+from wowbot.llm import Completion, GeneratedAnswer, QuestionAnalysis
+from wowbot.retrieval import Hit, fts_query, reciprocal_rank_fusion
+
+
+def hit(mixed=False, lang="de") -> Hit:
+    return Hit("quest", 2, "Sharptalon's Claw", "Klaue von Scharfkralle", mixed, "a" * 40, lang, "ctx", 1.0)
+
+
+class FakeLLM:
+    def __init__(self, language, answer):
+        self.language = language
+        self.generated = answer
+        self.calls = []
+
+    async def complete(self, system, user, schema):
+        self.calls.append(schema)
+        if schema is QuestionAnalysis:
+            return Completion(QuestionAnalysis(language=self.language, search_queries=["q"]), 10, 1)
+        return Completion(self.generated, 100, 20)
+
+
+class FakeSearcher:
+    def __init__(self, hits):
+        self.hits = hits
+
+    async def search(self, queries, lang, top_k):
+        return self.hits
+
+
+def run(llm, hits):
+    graph = build_graph(llm, FakeSearcher(hits), 8)
+    return asyncio.run(graph.ainvoke({"question": "Frage?"}))
+
+
+def answer(answerable=True, ids=("quest:2",)):
+    return GeneratedAnswer(answerable=answerable, answer="Antwort", source_ids=list(ids))
+
+
+def test_answer_lists_sources_and_counts_tokens():
+    result = run(FakeLLM("de", answer()), [hit()])
+    assert result["answered"]
+    assert "Quest 2: Klaue von Scharfkralle" in result["answer"]
+    assert "QuestieDB aaaaaaa" in result["answer"]
+    assert result["input_tokens"] == 110
+    assert result["output_tokens"] == 21
+
+
+def test_german_answer_flags_mixed_data():
+    assert MIXED_NOTICE in run(FakeLLM("de", answer()), [hit(mixed=True)])["answer"]
+
+
+def test_english_answer_has_no_mixed_notice_and_uses_english_name():
+    result = run(FakeLLM("en", answer()), [hit(mixed=True, lang="en")])
+    assert MIXED_NOTICE not in result["answer"]
+    assert "Quest 2: Sharptalon's Claw" in result["answer"]
+
+
+def test_no_hits_refuse_without_calling_generation():
+    llm = FakeLLM("en", answer())
+    result = run(llm, [])
+    assert result["answer"] == REFUSALS["en"]
+    assert GeneratedAnswer not in llm.calls
+
+
+def test_model_refusal_is_respected():
+    assert run(FakeLLM("de", answer(answerable=False)), [hit()])["answer"] == REFUSALS["de"]
+
+
+def test_invented_source_counts_as_unanswered():
+    result = run(FakeLLM("de", answer(ids=("quest:999",))), [hit()])
+    assert not result["answered"]
+    assert result["sources"] == []
+
+
+def test_fts_query_quotes_words_and_ignores_operators():
+    assert fts_query("Klaue & | von!") == "'klaue' | 'von'"
+    assert fts_query("!!") is None
+
+
+def test_rrf_prefers_items_found_by_several_rankings():
+    scores = reciprocal_rank_fusion([[("a", 1), ("b", 2)], [("b", 2)]])
+    assert scores[("b", 2)] > scores[("a", 1)]

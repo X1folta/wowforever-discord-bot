@@ -5,9 +5,9 @@ Ziel des Projekts
 1. Discord-Server mit sinnvoller Kanal- und Rollenstruktur (Tank/Heiler/DPS, Berufe), Raid-Planung (z.B. Raid-Helper) und Anzeige, wer gerade spielt und wo (Discord-Aktivitätsstatus, optional CraftPresence-Addon).
 2. Eigener Discord-Bot als GenAI-Wissensbot für WoW Forever:
    - Ingest: Daten regelmässig laden, Änderungen per Hash erkennen, Chunking pro Entität (Item, Quest, NPC), LLM-Extraktion in strukturiertes JSON und normale Postgres-Tabellen, Fliesstext zusätzlich als Embeddings in pgvector.
-   - Query: Freunde fragen auf Deutsch, Quellen sind oft englisch. LLM übersetzt, normalisiert Itemnamen, klassifiziert den Intent und schreibt Nachfragen im Thread zu vollständigen Fragen um.
+   - Query: Freunde fragen auf Deutsch oder Englisch, Quellen sind oft englisch. LLM übersetzt, normalisiert Itemnamen, klassifiziert den Intent und schreibt Nachfragen im Thread zu vollständigen Fragen um.
    - Routing per LangGraph: strukturierte Fragen per Text-to-SQL, offene Fragen per Hybrid-Suche (Vektor plus BM25) mit Reranking, gemischte an beides.
-   - Antwort auf Deutsch mit Quellenlinks, klare Absage ohne Kontext, optionaler Grounding-Check.
+   - Antwort in der Sprache der Frage (Deutsch oder Englisch) mit Quellenlinks, klare Absage ohne Kontext, optionaler Grounding-Check. Gemischte deutsche und englische Daten werden in der Antwort ausgewiesen. Später kann jeder Nutzer eine feste Antwortsprache wählen.
    - Discord: Slash-Command /frag, sofort per Defer bestätigen (3-Sekunden-Limit), Antwort im Thread, 2000-Zeichen-Limit beachten, 👍/👎-Reaktionen als Feedback speichern.
 3. Datenquellen für die Basislinie:
    - Questie-Datenbank (GPL): Quests, NPCs, Items, Objekte, Koordinaten, deutsche Übersetzungen.

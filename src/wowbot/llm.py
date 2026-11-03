@@ -1,0 +1,54 @@
+"""LLM-Aufrufe hinter einer kleinen Schnittstelle, damit lokale Modelle später passen."""
+
+from dataclasses import dataclass
+from typing import Literal, Protocol, TypeVar
+
+import anthropic
+from pydantic import BaseModel, Field
+
+SchemaT = TypeVar("SchemaT", bound=BaseModel)
+
+
+class QuestionAnalysis(BaseModel):
+    language: Literal["de", "en"] = Field(description="Sprache der Frage, im Zweifel en")
+    search_queries: list[str] = Field(
+        description="Ein bis drei Suchanfragen auf Englisch und Deutsch, mit vollständigen Namen"
+    )
+
+
+class GeneratedAnswer(BaseModel):
+    answerable: bool = Field(description="Nur true, wenn der Kontext die Frage beantwortet")
+    answer: str = Field(description="Antwort in der geforderten Sprache, höchstens 1200 Zeichen")
+    source_ids: list[str] = Field(description="IDs der genutzten Quellen, z.B. quest:123")
+
+
+@dataclass(frozen=True)
+class Completion:
+    parsed: BaseModel
+    input_tokens: int
+    output_tokens: int
+
+
+class LLM(Protocol):
+    async def complete(self, system: str, user: str, schema: type[SchemaT]) -> Completion: ...
+
+
+class AnthropicLLM:
+    def __init__(self, api_key: str, model: str):
+        self.client = anthropic.AsyncAnthropic(api_key=api_key, timeout=60.0)
+        self.model = model
+
+    async def complete(self, system: str, user: str, schema: type[SchemaT]) -> Completion:
+        response = await self.client.messages.parse(
+            model=self.model,
+            max_tokens=2048,
+            thinking={"type": "disabled"},
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            output_format=schema,
+        )
+        if response.parsed_output is None:
+            raise ValueError(f"Keine strukturierte Antwort, stop_reason={response.stop_reason}")
+        return Completion(
+            response.parsed_output, response.usage.input_tokens, response.usage.output_tokens
+        )
