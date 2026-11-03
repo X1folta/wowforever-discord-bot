@@ -4,12 +4,20 @@ from dataclasses import dataclass, field
 
 from psycopg_pool import AsyncConnectionPool
 
+# Sicher genug für eine stille Korrektur: hoher Wert und klarer Abstand zur nächsten Zone.
+# Gemessen an Tippfehlern und Fantasienamen, Winterfell (0.53) darf nicht zu Winterspring werden.
+FUZZY_MIN_SCORE = 0.55
+FUZZY_MIN_GAP = 0.20
+SUGGEST_MIN_SCORE = 0.30
+
+HAS_QUESTS = "EXISTS (SELECT FROM entities e WHERE e.kind = 'quest' AND e.data->>'zoneOrSort' = z.id::text)"
+
 EXACT_ZONE_SQL = "SELECT name FROM zones WHERE lower(name) = lower(%s)"
 # Klettert vom Teilgebiet bis zur Hauptzone, UNION stoppt auch bei einem Zyklus in den Daten.
 AREA_SQL = """
     WITH RECURSIVE chain AS (
         SELECT id, parent_id, id AS start_id FROM areas
-        WHERE lower(name_en) = lower(%(place)s) OR lower(name_de) = lower(%(place)s)
+        WHERE lower(%(place)s) IN (lower(name_en), lower(name_de), lower(name_de_alt))
         UNION
         SELECT a.id, a.parent_id, c.start_id FROM areas a JOIN chain c ON a.id = c.parent_id
     )
@@ -18,25 +26,31 @@ AREA_SQL = """
     WHERE c.parent_id = 0
 """
 # Nur Zonen mit Quests, sonst macht etwa Stormwind Harbor Forever den Namen Stormwind mehrdeutig.
-PREFIX_SQL = """
-    SELECT z.name FROM zones z
-    WHERE z.name ILIKE %s AND EXISTS (
-        SELECT FROM entities e WHERE e.kind = 'quest' AND e.data->>'zoneOrSort' = z.id::text
-    )
-    ORDER BY z.name LIMIT 2
-"""
-SIMILAR_SQL = """
-    SELECT name FROM (
-        SELECT z.name, similarity(z.name, %(place)s) AS score FROM zones z
-        WHERE EXISTS (
-            SELECT FROM entities e WHERE e.kind = 'quest' AND e.data->>'zoneOrSort' = z.id::text
-        )
+PREFIX_SQL = f"SELECT z.name FROM zones z WHERE z.name ILIKE %s AND {HAS_QUESTS} ORDER BY z.name LIMIT 2"
+FUZZY_SQL = f"""
+    WITH RECURSIVE labels AS (
+        SELECT id, name AS label FROM zones
+        UNION SELECT id, name_en FROM areas
+        UNION SELECT id, name_de FROM areas WHERE name_de IS NOT NULL
+        UNION SELECT id, name_de_alt FROM areas WHERE name_de_alt IS NOT NULL
+    ), chain AS (
+        SELECT l.id AS start_id, l.id, coalesce(a.parent_id, 0) AS parent_id, l.label
+        FROM labels l LEFT JOIN areas a ON a.id = l.id
+        WHERE similarity(l.label, %(place)s) > 0.2
         UNION
-        SELECT name_de, similarity(name_de, %(place)s) FROM areas WHERE name_de IS NOT NULL
-    ) candidates
-    WHERE score > 0.3
-    ORDER BY score DESC, name
-    LIMIT 3
+        SELECT c.start_id, a.id, a.parent_id, c.label FROM chain c JOIN areas a ON a.id = c.parent_id
+    )
+    SELECT c.label, z.name, c.start_id <> c.id, similarity(c.label, %(place)s)
+    FROM chain c JOIN zones z ON z.id = c.id
+    WHERE c.parent_id = 0 AND {HAS_QUESTS}
+"""
+DESCRIBE_SQL = f"""
+    SELECT z.id, a.name_de, a.name_de_alt, w.url,
+           (SELECT count(*) FROM entities e WHERE e.kind = 'quest' AND e.data->>'zoneOrSort' = z.id::text)
+    FROM zones z
+    LEFT JOIN areas a ON a.id = z.id
+    LEFT JOIN wiki_links w ON w.kind = 'zone' AND w.entity_id = z.id
+    WHERE z.name = %s
 """
 
 
@@ -46,6 +60,33 @@ class PlaceMatch:
     zone: str | None = None
     is_part: bool = False
     suggestions: list[str] = field(default_factory=list)
+    corrected_to: str | None = None
+
+    @property
+    def name(self) -> str:
+        return self.corrected_to or self.mentioned
+
+
+@dataclass(frozen=True)
+class ZoneInfo:
+    zone: str
+    german_names: list[str]
+    quest_count: int
+    url: str | None
+
+
+def choose_fuzzy(place: str, rows: list[tuple[str, str, bool, float]]) -> PlaceMatch:
+    """Korrigiert nur bei klarem Abstand zur nächsten Zone, sonst bleibt es bei Vorschlägen."""
+    best: dict[str, tuple[str, str, bool, float]] = {}
+    for row in sorted(rows, key=lambda r: (-r[3], r[0])):
+        best.setdefault(row[1], row)
+    ranked = list(best.values())
+    if ranked:
+        label, zone, is_part, score = ranked[0]
+        runner_up = ranked[1][3] if len(ranked) > 1 else 0.0
+        if score >= FUZZY_MIN_SCORE and score - runner_up >= FUZZY_MIN_GAP:
+            return PlaceMatch(place, zone, is_part, corrected_to=label)
+    return PlaceMatch(place, suggestions=[r[0] for r in ranked if r[3] >= SUGGEST_MIN_SCORE][:3])
 
 
 def _escape_like(text: str) -> str:
@@ -74,5 +115,13 @@ class PlaceResolver:
             if len(prefix) == 1:
                 return PlaceMatch(place, prefix[0][0])
 
-            similar = await (await conn.execute(SIMILAR_SQL, {"place": place})).fetchall()
-        return PlaceMatch(place, suggestions=[row[0] for row in similar])
+            rows = await (await conn.execute(FUZZY_SQL, {"place": place})).fetchall()
+        return choose_fuzzy(place, rows)
+
+    async def describe(self, zone: str) -> ZoneInfo:
+        async with self.pool.connection() as conn:
+            row = await (await conn.execute(DESCRIBE_SQL, (zone,))).fetchone()
+        if not row:
+            return ZoneInfo(zone, [], 0, None)
+        german = [name for name in (row[1], row[2]) if name and name != zone]
+        return ZoneInfo(zone, list(dict.fromkeys(german)), row[4], row[3])

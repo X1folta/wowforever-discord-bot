@@ -16,10 +16,22 @@ SOURCE_URL = "https://wago.tools/db2/AreaTable/csv"
 USER_AGENT = "wowforever-discord-bot"
 
 
-def parse_areas(english_csv: str, german_csv: str) -> list[tuple[int, str, str | None, int]]:
-    german = {row["ID"]: row["AreaName_lang"] for row in csv.DictReader(io.StringIO(german_csv))}
+def _names(table_csv: str) -> dict[str, str]:
+    return {row["ID"]: row["AreaName_lang"] for row in csv.DictReader(io.StringIO(table_csv))}
+
+
+def parse_areas(
+    english_csv: str, german_csv: str, newer_german_csv: str
+) -> list[tuple[int, str, str | None, str | None, int]]:
+    german, newer = _names(german_csv), _names(newer_german_csv)
     return [
-        (int(row["ID"]), row["AreaName_lang"], german.get(row["ID"]) or None, int(row["ParentAreaID"]))
+        (
+            int(row["ID"]),
+            row["AreaName_lang"],
+            german.get(row["ID"]) or None,
+            newer.get(row["ID"]) or None,
+            int(row["ParentAreaID"]),
+        )
         for row in csv.DictReader(io.StringIO(english_csv))
         if row["AreaName_lang"]
     ]
@@ -35,19 +47,22 @@ def _download(locale: str, branch: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--branch", default="wow_classic_era")
+    parser.add_argument("--newer-branch", default="wow_classic")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
     log.setLevel(logging.INFO)
 
     settings = Settings()
     apply_schema(settings.database_url)
-    areas = parse_areas(_download("enUS", args.branch), _download("deDE", args.branch))
+    areas = parse_areas(
+        _download("enUS", args.branch), _download("deDE", args.branch), _download("deDE", args.newer_branch)
+    )
     with connect(settings.database_url) as conn, conn.transaction(), conn.cursor() as cur:
         cur.executemany(
             """
-            INSERT INTO areas (id, name_en, name_de, parent_id) VALUES (%s, %s, %s, %s)
+            INSERT INTO areas (id, name_en, name_de, name_de_alt, parent_id) VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (id) DO UPDATE SET name_en = EXCLUDED.name_en, name_de = EXCLUDED.name_de,
-                                           parent_id = EXCLUDED.parent_id
+                                           name_de_alt = EXCLUDED.name_de_alt, parent_id = EXCLUDED.parent_id
             """,
             areas,
         )

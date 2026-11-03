@@ -1,3 +1,4 @@
+from wowbot.ingest.areas import parse_areas
 from wowbot.ingest.documents import Catalog, build_document
 from wowbot.ingest.run import chunks_of
 
@@ -60,3 +61,13 @@ def test_internal_placeholders_are_skipped():
 def test_identical_languages_create_one_chunk():
     doc = build_document(catalog(), "npc", catalog().rows["npc"][2])
     assert [lang for lang, _ in chunks_of(doc)] == ["en"]
+
+
+def test_areas_combine_both_german_names_and_keep_parent():
+    english = "ID,AreaName_lang,ParentAreaID\n108,Sentinel Hill,40\n1519,Stormwind City,0\n"
+    german = "ID,AreaName_lang,ParentAreaID\n108,Späherkuppe,40\n1519,Stormwind,0\n"
+    newer = "ID,AreaName_lang,ParentAreaID\n1519,Sturmwind,0\n"
+    assert parse_areas(english, german, newer) == [
+        (108, "Sentinel Hill", "Späherkuppe", None, 40),
+        (1519, "Stormwind City", "Stormwind", "Sturmwind", 0),
+    ]

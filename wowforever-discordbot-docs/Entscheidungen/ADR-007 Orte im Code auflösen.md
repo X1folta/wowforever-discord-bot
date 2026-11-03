@@ -15,6 +15,8 @@ tags:
 
 **Entscheidung:** Das Modell liefert nur den wörtlichen Ort. Der Code löst ihn gegen `zones` und `areas` auf und prüft das SQL dagegen. Unbekannte Orte werden abgesagt.
 
-**Offen:** Freigabe der AreaTable über wago.tools als Datenquelle. Solange `areas` leer ist, kennt der Bot nur englische Zonennamen und sagt deutsche ehrlich ab.
+**Quelle:** Die AreaTable über wago.tools, vom Nutzer am 2026-11-03 freigegeben. wago.tools ist ein Drittanbieter, der Client-Daten spiegelt. Die Nutzungsbedingungen sind nicht geprüft.
+
+**Offen:** Einen eigenen Forever-Build gab es dort nicht, neue Forever-Zonen können fehlen.
 
 Code: [[places.py]], [[areas.py]], [[sql_tools.py]]

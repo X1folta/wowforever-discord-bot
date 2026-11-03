@@ -7,6 +7,6 @@ tags:
 
 # PlaceMatch
 
-Ergebnis der [[Ortsprüfung]]: genannter Ort, Zone, `is_part` für Teilgebiete und Vorschläge, wenn nichts passt.
+Ergebnis der [[Ortsprüfung]]: genannter Ort, Zone, `is_part` für Teilgebiete, `corrected_to` bei Tippfehlern und Vorschläge, wenn nichts passt.
 
 Definiert in [[places.py]].

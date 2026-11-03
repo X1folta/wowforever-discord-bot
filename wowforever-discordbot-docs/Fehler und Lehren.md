@@ -25,6 +25,10 @@ Echte Fehler aus der Entwicklung. Gut geeignet für Interviewantworten nach dem 
 | Falsche Stufe bei einer Max-Level-Frage | `level` und `required_level` waren im Prompt nicht erklärt, der Zufallsfilter fehlte in 1 von 4 Läufen | Felder und Maximallevel im Prompt definiert, siehe [[graph.py]] | Spaltennamen sind für das Modell keine Definition |
 | Link führte auf NPC statt Quest | 778 deutsche Questnamen teilen sich den Namen mit einem anderen Eintrag, die Reihenfolge war zufällig | `prioritize` in [[links.py]] | Ungeordnete Mengen sind eine Fehlerquelle bei Namenskollisionen |
 | Zählungen wirkten wie Forever-Zahlen | Quellenstatus fehlte bei reinen SQL-Antworten, nur 5 von 742 neuen Quests haben eine Zone | Status auch ohne Einzelquelle, siehe [[Quellenstatus]] | Eine Zahl ohne Herkunft wirkt sicherer, als sie ist |
+| „Höchstes Schwert“ war falsch | `items` hatte keine Waffenart, das Modell filterte auf „schwert“ im Namen und übersah etwa Die zehrende Kälte | `weapon_type` in der View, Regel gegen Ableitung aus Namen | Fehlt eine Spalte, baut das Modell einen plausiblen Ersatz |
+| 1468 Quests ohne Erfahrung | `NULL` wurde wie 0 gezählt, wirklich 0 haben nur 3, bei 1465 ist es unbekannt | Regel im Prompt und Goldset-Prüfung | Unbekannt ist nicht null |
+| Zonen-Hinweis bei jeder Frage | Regel „Zählungen sind Untergrenzen“ stand fest im Prompt | Hinweise nur noch aus Code, abhängig vom SQL | Was immer gilt, gehört nicht in den Prompt, sondern an die passende Stelle |
+| Schlingendorntal nicht gefunden | Zonen sind keine Entitäten, die Ortsprüfung lief nur für SQL | Ortsprüfung auf allen Routen, Zone als eigene Quelle | Eine Lösung pro Route lässt die andere offen |
 | Interne Klammern in Antworten | Suchtext-Format wurde wörtlich übernommen | Umformatieren beim Kontextaufbau, kein Neu-Embedding | Trenne Speicherformat und Anzeige |
 
 ## Prozessfehler

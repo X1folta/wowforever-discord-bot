@@ -20,7 +20,7 @@ ALLOWED_CUSTOM_FUNCTIONS = {"similarity", "unaccent"}
 SCHEMA_DESCRIPTION = """
 quests(id, name_en, name_de, level, required_level, zone, not_in_era_base, experience, money_copper, reward_item_count)
 npcs(id, name_en, name_de, title_en, title_de, min_level, max_level, friendly_to, zone)
-items(id, name_en, name_de, item_level, required_level, starts_quest_id)
+items(id, name_en, name_de, item_level, required_level, starts_quest_id, weapon_type)
 objects(id, name_en, name_de, zone)
 quest_givers(quest_id, npc_id)
 quest_rewards(quest_id, item_id)

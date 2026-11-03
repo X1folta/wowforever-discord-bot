@@ -18,7 +18,7 @@ tags:
 | contains, sql, count | Inhalte und Zählwert aus der Datenbank |
 | not_contains, not_sql | Dinge, die nicht vorkommen dürfen, etwa eine falsche Zone |
 
-**Stand 2026-11-03:** alle Prüfungen bestanden, im Schnitt rund 4 Sekunden, rund 1.2 Cent für 26 Fragen. `real-09` lässt die Absage offen, bis `areas` geladen ist.
+**Stand 2026-11-03:** alle Prüfungen bestanden, im Schnitt rund 4 Sekunden, rund 1.9 Cent für 37 Fragen.
 
 **Grenzen:** Kleines, selbst geschriebenes Set. Faithfulness per LLM-as-Judge und echte Fragen der Freunde fehlen noch.
 

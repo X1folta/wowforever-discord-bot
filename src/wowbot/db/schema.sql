@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS areas (
     name_de   text,
     parent_id bigint NOT NULL DEFAULT 0
 );
+-- Der neuere Client übersetzt mehr, etwa Sturmwind statt Stormwind. Beide Namen gelten.
+ALTER TABLE areas ADD COLUMN IF NOT EXISTS name_de_alt text;
 
 -- Text-to-SQL sieht nur diese Views, nie die Basistabellen oder Feedback und Nutzer-IDs.
 CREATE SCHEMA IF NOT EXISTS bot_read;
@@ -91,7 +93,14 @@ CREATE OR REPLACE VIEW bot_read.items AS
 SELECT e.id, e.name_en, e.name_de,
        (e.data->>'itemLevel')::int AS item_level,
        (e.data->>'requiredLevel')::int AS required_level,
-       (e.data->>'startQuest')::bigint AS starts_quest_id
+       (e.data->>'startQuest')::bigint AS starts_quest_id,
+       CASE WHEN (e.data->>'class')::int = 2 THEN CASE (e.data->>'subClass')::int
+           WHEN 0 THEN 'axe_1h' WHEN 1 THEN 'axe_2h' WHEN 2 THEN 'bow' WHEN 3 THEN 'gun'
+           WHEN 4 THEN 'mace_1h' WHEN 5 THEN 'mace_2h' WHEN 6 THEN 'polearm'
+           WHEN 7 THEN 'sword_1h' WHEN 8 THEN 'sword_2h' WHEN 10 THEN 'staff'
+           WHEN 13 THEN 'fist' WHEN 15 THEN 'dagger' WHEN 16 THEN 'thrown'
+           WHEN 18 THEN 'crossbow' WHEN 19 THEN 'wand' WHEN 20 THEN 'fishing_pole'
+       END END AS weapon_type
 FROM entities e
 WHERE e.kind = 'item';
 

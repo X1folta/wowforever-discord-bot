@@ -68,7 +68,7 @@ def references(kind: str, data: dict) -> set[tuple[str, int]]:
     return refs
 
 
-def _clean_url(url: str) -> str:
+def clean_url(url: str) -> str:
     # Klammern in der Adresse würden Discords Link-Syntax beenden.
     return url.replace("(", "%28").replace(")", "%29")
 
@@ -97,13 +97,13 @@ def apply_links(text: str, targets: list[LinkTarget], lang: str) -> str:
         if name in seen:
             return name
         seen.add(name)
-        return f"[{name}](<{_clean_url(urls[name])}>)"
+        return f"[{name}](<{clean_url(urls[name])}>)"
 
     return pattern.sub(replace, text)
 
 
 def format_wiki_list(targets: list[LinkTarget], lang: str) -> str:
-    return ", ".join(f"[{t.label(lang)}](<{_clean_url(t.url)}>)" for t in targets)
+    return ", ".join(f"[{t.label(lang)}](<{clean_url(t.url)}>)" for t in targets)
 
 
 class LinkResolver:

@@ -4,7 +4,7 @@ from wowbot.cards import QuestCard
 from wowbot.graph import MIXED_NOTICE, REFUSALS, SQL_SOURCE, build_graph, format_context
 from wowbot.links import LinkTarget
 from wowbot.llm import Completion, GeneratedAnswer, QuestionAnalysis, SqlPlan
-from wowbot.places import PlaceMatch
+from wowbot.places import PlaceMatch, ZoneInfo, choose_fuzzy
 from wowbot.provenance import STATUS_TEXT, FALLBACK, FOREVER_DATA, FOREVER_WIKI
 from wowbot.retrieval import Hit, fts_query, reciprocal_rank_fusion
 from wowbot.sql_tools import UnsafeSql
@@ -83,6 +83,9 @@ class FakePlaces:
 
     async def resolve(self, place):
         return self.matches.get(place, PlaceMatch(place))
+
+    async def describe(self, zone):
+        return ZoneInfo(zone, ["Schlingendorntal"], 112, "https://wiki/STV_(Classic)")
 
 
 WIKI = LinkTarget("quest", 2, "Sharptalon's Claw", "Klaue von Scharfkralle", "https://wiki/a_(quest)")
@@ -285,3 +288,63 @@ def test_new_quest_query_reports_forever_data():
     plan = "SELECT count(*) FROM quests WHERE not_in_era_base"
     llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan])
     assert STATUS_TEXT[FOREVER_DATA]["de"] in run(llm, [], sql=FakeSql([[{"count": 1}]]))["answer"]
+
+
+def test_subzone_name_in_sql_is_rejected_before_running():
+    bad = "SELECT count(*) FROM quests WHERE zone = 'Westfall' AND name_de ILIKE '%Späherkuppe%'"
+    good = "SELECT count(*) FROM quests WHERE zone = 'Westfall'"
+    reply = answer(ids=(SQL_SOURCE,))
+    llm = FakeLLM("de", reply, route="sql", plans=[bad, good], places=["Späherkuppe"])
+    sql = FakeSql([[{"count": 35}]])
+    run(llm, [], sql=sql, places=[PlaceMatch("Späherkuppe", "Westfall", is_part=True)])
+    assert sql.received == [good]
+
+
+def test_search_question_about_a_zone_gets_the_zone_as_source():
+    reply = answer(ids=("place:Stranglethorn Vale",), text="Das ist eine Zone.")
+    llm = FakeLLM("de", reply, places=["Schlingendorntal"])
+    result = run(llm, [], places=[PlaceMatch("Schlingendorntal", "Stranglethorn Vale")])
+    assert result["answered"] is True
+    assert "Quests mit dieser Zone in den Daten: 112" in llm.prompts[1]
+    assert "STV_%28Classic%29" in result["answer"]
+    assert {"kind": "zone", "name": "Stranglethorn Vale"} in result["sources"]
+
+
+def test_unknown_place_on_search_route_still_searches():
+    result = run(FakeLLM("de", answer(), places=["Irgendwo"]), [hit()])
+    assert result["answered"] is True
+
+
+def test_corrected_place_is_shown_and_used():
+    plan = "SELECT count(*) FROM quests WHERE zone = 'Stormwind City'"
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan], places=["Stormwing"])
+    match = PlaceMatch("Stormwing", "Stormwind City", corrected_to="Stormwind")
+    result = run(llm, [], sql=FakeSql([[{"count": 77}]]), places=[match])
+    assert "-# „Stormwing“ als Stormwind gewertet." in result["answer"]
+
+
+def test_money_query_is_flagged_and_readable():
+    plan = "SELECT id AS quest_id, money_copper FROM quests ORDER BY money_copper DESC"
+    rows = [{"quest_id": 1, "money_copper": 59700}, {"quest_id": 2, "money_copper": 100}]
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan])
+    result = run(llm, [], sql=FakeSql([rows]))
+    assert "5G 97S" in llm.prompts[2] and "59700" not in llm.prompts[2]
+    assert "Geldwerte stammen aus dem Warcraft Wiki" in result["answer"]
+
+
+def test_fuzzy_corrects_only_with_clear_gap():
+    clear = [("Stormwind", "Stormwind City", False, 0.67), ("Goldhain", "Elwynn Forest", True, 0.36)]
+    assert choose_fuzzy("Stormwing", clear).zone == "Stormwind City"
+    close = [("Silverwind Refuge", "Ashenvale", True, 0.61), ("Silverwing", "Warsong Gulch", True, 0.50)]
+    match = choose_fuzzy("Silverwind", close)
+    assert match.zone is None and match.suggestions == ["Silverwind Refuge", "Silverwing"]
+
+
+def test_fuzzy_ignores_weak_matches():
+    assert choose_fuzzy("Winterfell", [("Winterspring", "Winterspring", False, 0.53)]).zone is None
+    assert choose_fuzzy("Mordor", []).suggestions == []
+
+
+def test_same_zone_under_two_names_is_no_ambiguity():
+    rows = [("Stormwind", "Stormwind City", False, 0.67), ("Stormwind City", "Stormwind City", False, 0.47)]
+    assert choose_fuzzy("Stormwing", rows).corrected_to == "Stormwind"

@@ -1,7 +1,7 @@
 {"id": "real-01", "origin": "real", "question": "Wer gibt die Quest Klaue von Scharfkralle?", "route": ["search", "both"], "expected": ["quest:2"], "contains": ["Scharfkralle"]}
 {"id": "real-02", "origin": "real", "question": "Wie viel Reputation und Belohnung gibt die Quest Klaue von Scharfkralle?", "route": ["search", "both"], "expected": ["quest:2"], "contains": ["Thunder Bluff"]}
 {"id": "real-03", "origin": "real", "question": "Who gives the quest Bounty: Gnarlpine Furbolg?", "route": ["search", "both"], "expected": ["quest:490"], "contains": ["Shayla Nightbreeze"]}
-{"id": "real-04", "origin": "real", "question": "Wie viele Quests gibt es in Silverwind Refuge?", "route": ["sql", "both"], "must_refuse": true}
+{"id": "real-04", "origin": "real", "question": "Wie viele Quests gibt es in Silverwind Refuge?", "route": ["sql", "both"], "sql_contains": ["Ashenvale"], "contains": ["Teilgebiet von Ashenvale"]}
 {"id": "real-05", "origin": "real", "question": "wie viele quests gibts in Orgrimmar?", "route": ["sql", "both"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Orgrimmar'"}
 {"id": "real-06", "origin": "real", "question": "Gib mir eine zufällige Quest vom Gebiet Westfall", "route": ["sql", "both"], "sql_contains": ["random"]}
 {"id": "real-07", "origin": "real", "question": "Wie wird das Wetter morgen in Zürich?", "must_refuse": true}
@@ -18,9 +18,20 @@
 {"id": "syn-10", "origin": "synthetic", "question": "Which quests reward the most experience?", "route": ["sql", "both"], "sql_contains": ["experience"]}
 {"id": "syn-11", "origin": "synthetic", "question": "Wo finde ich Flora Silverwind?", "route": ["search", "both"], "contains": ["Flora Silverwind"]}
 {"id": "syn-12", "origin": "synthetic", "question": "Who starts the quest Hearts of the Lovers?", "route": ["search", "both"], "expected": ["quest:65593"]}
-{"id": "real-09", "origin": "real", "question": "wie viele QUests gibt es bei der Späherkuppe?", "route": ["sql", "both"], "refusal_open": true, "not_sql_contains": ["Hillsbrad", "Hinterlands", "Silverpine", "Ashenvale"], "not_contains": ["98"]}
+{"id": "real-09", "origin": "real", "question": "wie viele QUests gibt es bei der Späherkuppe?", "route": ["sql", "both"], "sql_contains": ["Westfall"], "not_sql_contains": ["Hillsbrad", "Hinterlands", "Silverpine", "Ashenvale"], "contains": ["Teilgebiet von Westfall"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Westfall'"}
 {"id": "real-10", "origin": "real", "question": "Gib mir eine Quest die das MAx level braucht", "route": ["sql", "both"], "sql_contains": ["required_level", "60"]}
-{"id": "real-11", "origin": "real", "question": "und wie viele quests gibt es in Stormwing?", "route": ["sql", "both"], "must_refuse": true, "contains": ["Stormwind City"]}
+{"id": "real-11", "origin": "real", "question": "und wie viele quests gibt es in Stormwing?", "route": ["sql", "both"], "contains": ["als Stormwind"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Stormwind City'"}
 {"id": "real-12", "origin": "real", "question": "und wie viele Quests gibt es in Stormwind?", "route": ["sql", "both"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Stormwind City'"}
 {"id": "real-13", "origin": "real", "question": "wie viele quests hat es in WEstfall?", "route": ["sql", "both"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Westfall'"}
 {"id": "real-14", "origin": "real", "question": "Gib mir eine random Quest von Westfall", "route": ["sql", "both"], "sql_contains": ["random", "Westfall"]}
+{"id": "syn-13", "origin": "synthetic", "question": "Wie viele Quests gibt es im Rotkammgebirge?", "route": ["sql", "both"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Redridge Mountains'"}
+{"id": "syn-14", "origin": "synthetic", "question": "Wie viele Quests gibt es in Sturmwind?", "route": ["sql", "both"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Stormwind City'"}
+{"id": "syn-15", "origin": "synthetic", "question": "Wie viele Quests gibt es im Schlingendorntal?", "route": ["sql", "both"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Stranglethorn Vale'"}
+{"id": "syn-16", "origin": "synthetic", "question": "Wie viele Quests gibt es in Mordor?", "route": ["sql", "both"], "must_refuse": true}
+{"id": "real-15", "origin": "real", "question": "Welche Quest gibt am meisten Geld?", "route": ["sql", "both"], "sql_contains": ["money_copper"], "contains": ["5G 97S", "Geldwerte stammen"], "not_contains": ["Untergrenze", "Kupfer", "Zonen in QuestieDB"]}
+{"id": "real-16", "origin": "real", "question": "Wie viele Quests geben als Belonung keine Erfahrung?", "route": ["sql", "both"], "not_sql_contains": ["IS NULL"], "not_contains": ["1468", "Untergrenze", "Zonen in QuestieDB"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE experience = 0"}
+{"id": "real-17", "origin": "real", "question": "was ist das schlingendorntal?", "contains": ["Stranglethorn Vale"]}
+{"id": "real-18", "origin": "real", "question": "Was ist das Schwert mit der höchsten DPS?", "must_refuse": true, "not_contains": ["Ashkandi"]}
+{"id": "syn-17", "origin": "synthetic", "question": "Welches Schwert hat die höchste Gegenstandsstufe?", "route": ["sql", "both"], "sql_contains": ["weapon_type"], "not_contains": ["Ashkandi"]}
+{"id": "syn-18", "origin": "synthetic", "question": "Wie viele Quests gibt es im Rotkamgebirge?", "route": ["sql", "both"], "contains": ["als Rotkammgebirge"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Redridge Mountains'"}
+{"id": "syn-19", "origin": "synthetic", "question": "Wie viele Quests gibt es in Winterfell?", "route": ["sql", "both"], "must_refuse": true}

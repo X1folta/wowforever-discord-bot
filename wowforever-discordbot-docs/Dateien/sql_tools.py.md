@@ -16,4 +16,4 @@ Prüft und führt vom Modell erzeugtes SQL aus. Siehe [[Text-to-SQL-Absicherung]
 - `check_zone_filters`: lässt nur Zonen aus der [[Ortsprüfung]] als Filter zu
 - `uses_column`: entscheidet, welche Hinweise zur Antwort gehören
 - Klassen: [[SqlRunner]], [[UnsafeSql]]
-- `SCHEMA_DESCRIPTION`: der Teil des Schemas, den das Modell sieht
+- `SCHEMA_DESCRIPTION`: der Teil des Schemas, den das Modell sieht, inklusive `weapon_type`
