@@ -1,6 +1,6 @@
 import pytest
 
-from wowbot.sql_tools import MAX_ROWS, UnsafeSql, validate_sql
+from wowbot.sql_tools import MAX_ROWS, UnsafeSql, check_zone_filters, uses_column, validate_sql
 
 
 @pytest.mark.parametrize(
@@ -62,3 +62,36 @@ def test_too_large_limit_is_capped():
 
 def test_small_limit_is_kept():
     assert "LIMIT 1" in validate_sql("SELECT name_en FROM quests LIMIT 1")
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT count(*) FROM quests WHERE zone = 'Westfall'",
+    "SELECT count(*) FROM quests WHERE zone ILIKE '%westfall%'",
+    "SELECT count(*) FROM quests WHERE LOWER(zone) = 'westfall'",
+    "SELECT zone, count(*) FROM quests WHERE level = 10 GROUP BY zone",
+    "SELECT count(*) FROM quests WHERE zone IS NULL",
+])
+def test_zone_filter_accepts_resolved_zone(sql):
+    check_zone_filters(sql, ["Westfall"])
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT count(*) FROM quests WHERE zone = 'Ashenvale'",
+    "SELECT count(*) FROM quests WHERE zone ILIKE 'Westfall' OR zone ILIKE 'Hillsbrad Foothills'",
+    "SELECT count(*) FROM quests WHERE zone IN ('Westfall', 'Ashenvale')",
+    "SELECT count(*) FROM quests WHERE zone ILIKE ANY (ARRAY['Ashenvale'])",
+    "SELECT count(*) FROM quests WHERE zone ILIKE '%west%'",
+])
+def test_zone_filter_rejects_other_zones(sql):
+    with pytest.raises(UnsafeSql):
+        check_zone_filters(sql, ["Westfall"])
+
+
+def test_zone_filter_without_resolved_place_is_rejected():
+    with pytest.raises(UnsafeSql):
+        check_zone_filters("SELECT 1 FROM quests WHERE zone = 'Westfall'", [])
+
+
+def test_uses_column():
+    assert uses_column("SELECT count(*) FROM quests WHERE zone = 'x'", "zone")
+    assert not uses_column("SELECT count(*) FROM quests", "zone")

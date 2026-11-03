@@ -70,6 +70,35 @@ def validate_sql(sql: str) -> str:
     return statement.sql(dialect="postgres")
 
 
+def uses_column(sql: str, name: str) -> bool:
+    try:
+        statement = sqlglot.parse_one(sql, read="postgres")
+    except SqlglotError:
+        return False
+    return any(column.name.lower() == name for column in statement.find_all(exp.Column))
+
+
+def check_zone_filters(sql: str, allowed: list[str]) -> None:
+    """Zonen kommen aus der Ortsprüfung. Das Modell darf sie nicht selbst wählen oder übersetzen."""
+    try:
+        statement = sqlglot.parse_one(sql, read="postgres")
+    except SqlglotError as error:
+        raise UnsafeSql(f"SQL nicht lesbar: {error}") from error
+    known = {zone.lower() for zone in allowed}
+    for column in statement.find_all(exp.Column):
+        if column.name.lower() != "zone":
+            continue
+        predicate = column.parent
+        while isinstance(predicate, (exp.Lower, exp.Upper, exp.Trim, exp.Paren, exp.Cast)):
+            predicate = predicate.parent
+        if not isinstance(predicate, (exp.Binary, exp.In)):
+            continue
+        for literal in predicate.find_all(exp.Literal):
+            value = literal.this.strip("% ").lower()
+            if literal.is_string and value not in known:
+                raise UnsafeSql(f"Zone nicht erlaubt: {literal.this}. Erlaubt: {allowed or 'keine'}")
+
+
 class SqlRunner:
     def __init__(self, pool: AsyncConnectionPool):
         self.pool = pool

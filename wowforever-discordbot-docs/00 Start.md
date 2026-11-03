@@ -19,9 +19,9 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch a
 - [[Tag-System]]: Wie die Notizen getaggt sind
 
 ## Dateien
-**Ingest:** [[questiedb_export.lua]], [[export_questiedb.sh]], [[documents.py]], [[run.py]], [[facts.py]], [[wiki_links.py]]
+**Ingest:** [[questiedb_export.lua]], [[export_questiedb.sh]], [[documents.py]], [[run.py]], [[facts.py]], [[wiki_links.py]], [[areas.py]]
 
-**Abfrage:** [[graph.py]], [[retrieval.py]], [[sql_tools.py]], [[llm.py]], [[links.py]], [[cards.py]], [[provenance.py]], [[embeddings.py]]
+**Abfrage:** [[graph.py]], [[places.py]], [[retrieval.py]], [[sql_tools.py]], [[llm.py]], [[links.py]], [[cards.py]], [[provenance.py]], [[embeddings.py]]
 
 **Discord:** [[bot-main.py]], [[bot-messages.py]]
 
@@ -30,7 +30,7 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch a
 **Betrieb und Tests:** [[Dockerfile]], [[docker-compose.yml]], [[deploy.sh]], [[run_eval.py]], [[goldset.jsonl]], [[Testsuite]]
 
 ## Konzepte
-[[Hybrid-Suche]], [[Reciprocal Rank Fusion]], [[Text-to-SQL-Absicherung]], [[Hash-basierter Ingest]], [[Strukturierte Ausgaben]], [[LangGraph-Zustandsgraph]], [[Prompt Injection]], [[Discord-Interaktionen]], [[Quellenstatus]], [[Evaluation mit Goldset]], [[Embeddings mit bge-m3]]
+[[Hybrid-Suche]], [[Reciprocal Rank Fusion]], [[Text-to-SQL-Absicherung]], [[Hash-basierter Ingest]], [[Strukturierte Ausgaben]], [[LangGraph-Zustandsgraph]], [[Prompt Injection]], [[Discord-Interaktionen]], [[Quellenstatus]], [[Ortsprüfung]], [[Evaluation mit Goldset]], [[Embeddings mit bge-m3]]
 
 ## Entscheidungen
-[[ADR-001 Wowhead-Daten ausschliessen]], [[ADR-002 Haiku als Start-LLM]], [[ADR-003 Suchtext und Fakten trennen]], [[ADR-004 Wiki-Seiten nach Version wählen]], [[ADR-005 Ausführung im isolierten Container]], [[ADR-006 Volltextsuche statt echtem BM25]]
+[[ADR-001 Wowhead-Daten ausschliessen]], [[ADR-002 Haiku als Start-LLM]], [[ADR-003 Suchtext und Fakten trennen]], [[ADR-004 Wiki-Seiten nach Version wählen]], [[ADR-005 Ausführung im isolierten Container]], [[ADR-006 Volltextsuche statt echtem BM25]], [[ADR-007 Orte im Code auflösen]]

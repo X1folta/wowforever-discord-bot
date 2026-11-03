@@ -4,6 +4,7 @@ from wowbot.cards import QuestCard
 from wowbot.graph import MIXED_NOTICE, REFUSALS, SQL_SOURCE, build_graph, format_context
 from wowbot.links import LinkTarget
 from wowbot.llm import Completion, GeneratedAnswer, QuestionAnalysis, SqlPlan
+from wowbot.places import PlaceMatch
 from wowbot.provenance import STATUS_TEXT, FALLBACK, FOREVER_DATA, FOREVER_WIKI
 from wowbot.retrieval import Hit, fts_query, reciprocal_rank_fusion
 from wowbot.sql_tools import UnsafeSql
@@ -17,11 +18,12 @@ def hit(mixed=False, lang="de", kind="quest", is_new=False, content="ctx") -> Hi
 
 
 class FakeLLM:
-    def __init__(self, language, answer, route="search", plans=("SELECT 1",)):
+    def __init__(self, language, answer, route="search", plans=("SELECT 1",), places=()):
         self.language = language
         self.generated = answer
         self.route = route
         self.plans = list(plans)
+        self.places = list(places)
         self.calls = []
         self.prompts = []
 
@@ -29,7 +31,9 @@ class FakeLLM:
         self.calls.append(schema)
         self.prompts.append(user)
         if schema is QuestionAnalysis:
-            parsed = QuestionAnalysis(language=self.language, route=self.route, search_queries=["q"])
+            parsed = QuestionAnalysis(
+                language=self.language, route=self.route, search_queries=["q"], places=self.places
+            )
             return Completion(parsed, 10, 1)
         if schema is SqlPlan:
             return Completion(SqlPlan(sql=self.plans.pop(0)), 5, 2)
@@ -73,11 +77,21 @@ class FakeSql:
         return sql, outcome
 
 
+class FakePlaces:
+    def __init__(self, matches=()):
+        self.matches = {match.mentioned: match for match in matches}
+
+    async def resolve(self, place):
+        return self.matches.get(place, PlaceMatch(place))
+
+
 WIKI = LinkTarget("quest", 2, "Sharptalon's Claw", "Klaue von Scharfkralle", "https://wiki/a_(quest)")
 
 
-def run(llm, hits, targets=(), sql=None):
-    graph = build_graph(llm, FakeSearcher(hits), FakeLinker(targets), FakeCarder(), sql or FakeSql([]), 8)
+def run(llm, hits, targets=(), sql=None, places=()):
+    graph = build_graph(
+        llm, FakeSearcher(hits), FakeLinker(targets), FakeCarder(), sql or FakeSql([]), FakePlaces(places), 8
+    )
     return asyncio.run(graph.ainvoke({"question": "Frage?"}))
 
 
@@ -212,3 +226,62 @@ def test_fts_query_quotes_words_and_ignores_operators():
 def test_rrf_prefers_items_found_by_several_rankings():
     scores = reciprocal_rank_fusion([[("a", 1), ("b", 2)], [("b", 2)]])
     assert scores[("b", 2)] > scores[("a", 1)]
+
+
+def test_unknown_place_refuses_without_sql_and_suggests():
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", places=["Stormwing"])
+    sql = FakeSql([])
+    match = PlaceMatch("Stormwing", suggestions=["Stormwind City"])
+    result = run(llm, [], sql=sql, places=[match])
+    assert result["answered"] is False
+    assert sql.received == []
+    assert "Stormwing" in result["answer"] and "Stormwind City" in result["answer"]
+
+
+def test_unknown_place_on_both_route_still_searches():
+    llm = FakeLLM("de", answer(), route="both", places=["Irgendwo"])
+    sql = FakeSql([])
+    result = run(llm, [hit()], sql=sql)
+    assert sql.received == [] and result["answered"] is True
+
+
+def test_subzone_counts_parent_zone_and_says_so():
+    plan = "SELECT count(*) FROM quests WHERE zone = 'Westfall'"
+    reply = answer(ids=(SQL_SOURCE,), text="In Westfall **35**.")
+    llm = FakeLLM("de", reply, route="sql", plans=[plan], places=["Späherkuppe"])
+    match = PlaceMatch("Späherkuppe", "Westfall", is_part=True)
+    result = run(llm, [], sql=FakeSql([[{"count": 35}]]), places=[match])
+    assert "Erlaubte Zonen: Westfall" in llm.prompts[1]
+    assert "Hinweis zum Ort: Späherkuppe ist ein Teilgebiet von Westfall" in llm.prompts[2]
+    assert "-# Späherkuppe ist ein Teilgebiet von Westfall" in result["answer"]
+
+
+def test_invented_zone_is_rejected_before_running():
+    bad = "SELECT count(*) FROM quests WHERE zone ILIKE 'Hillsbrad Foothills'"
+    good = "SELECT count(*) FROM quests WHERE zone ILIKE 'Westfall'"
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[bad, good], places=["Westfall"])
+    sql = FakeSql([[{"count": 35}]])
+    run(llm, [], sql=sql, places=[PlaceMatch("Westfall", "Westfall")])
+    assert sql.received == [good]
+    assert "Zone nicht erlaubt" in llm.prompts[2]
+
+
+def test_count_without_zone_has_status_but_no_zone_notice():
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=["SELECT count(*) FROM quests"])
+    result = run(llm, [], sql=FakeSql([[{"count": 1}]]))
+    assert STATUS_TEXT[FALLBACK]["de"] in result["answer"]
+    assert "Zonen in QuestieDB" not in result["answer"]
+
+
+def test_zone_count_shows_zone_notice_and_status():
+    plan = "SELECT count(*) FROM quests WHERE zone = 'Westfall'"
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan], places=["Westfall"])
+    result = run(llm, [], sql=FakeSql([[{"count": 35}]]), places=[PlaceMatch("Westfall", "Westfall")])
+    assert "Zonen in QuestieDB" in result["answer"]
+    assert STATUS_TEXT[FALLBACK]["de"] in result["answer"]
+
+
+def test_new_quest_query_reports_forever_data():
+    plan = "SELECT count(*) FROM quests WHERE not_in_era_base"
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan])
+    assert STATUS_TEXT[FOREVER_DATA]["de"] in run(llm, [], sql=FakeSql([[{"count": 1}]]))["answer"]

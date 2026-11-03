@@ -19,6 +19,7 @@ Das Modell gilt als nicht vertrauensw체rdig. Mehrere unabh채ngige Schichten sch�
 | Protokoll | Extended Protocol lehnt mehrere Anweisungen ab | [[SqlRunner]] |
 | Transaktion | `READ ONLY`, Zeitlimit 3 Sekunden | [[SqlRunner]] |
 | Rolle | `wowbot_reader` liest nur `bot_read` | [[schema.sql]] |
+| Zonen | Filter nur auf Zonen aus der [[Ortspr체fung]] | `check_zone_filters` |
 
 **Warum mehrere Schichten:** Im Test f체hrte `RESET ROLE; SELECT 1` in `psql` zum Verlassen der Rolle. Der Bot blockiert das 체ber Parser und Protokoll, die Rolle allein reicht also nicht. Das ist auch der Grund, warum die Pr체fung nicht nur auf der Rolle beruht.
 

@@ -73,6 +73,12 @@ def _clean_url(url: str) -> str:
     return url.replace("(", "%28").replace(")", "%29")
 
 
+def prioritize(targets: list[LinkTarget], hits: list[Hit]) -> list[LinkTarget]:
+    # Bei gleichem Namen gewinnt die wichtigste genutzte Quelle, nicht die Abfragereihenfolge.
+    rank = {(hit.kind, hit.id): index for index, hit in reversed(list(enumerate(hits)))}
+    return sorted(targets, key=lambda t: (rank.get((t.kind, t.id), len(hits)), t.kind, t.id))
+
+
 def apply_links(text: str, targets: list[LinkTarget], lang: str) -> str:
     urls: dict[str, str] = {}
     for target in targets:

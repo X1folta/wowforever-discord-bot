@@ -18,6 +18,10 @@ class QuestionAnalysis(BaseModel):
     search_queries: list[str] = Field(
         description="Ein bis drei Suchanfragen auf Englisch und Deutsch, mit vollständigen Namen"
     )
+    places: list[str] = Field(
+        default_factory=list,
+        description="Orte, auf die sich die Frage bezieht, genau wie geschrieben und nicht übersetzt",
+    )
 
 
 class SqlPlan(BaseModel):
@@ -30,7 +34,8 @@ class GeneratedAnswer(BaseModel):
     source_ids: list[str] = Field(description="IDs der genutzten Quellen, z.B. quest:123")
     missing: str = Field(
         default="",
-        description="Wenn nicht beantwortbar: ein kurzer Satz in der Antwortsprache, was im Kontext fehlt",
+        description="Wenn nicht beantwortbar: ein kurzer Satz in der Antwortsprache, was in den Daten "
+        "fehlt. Sprich von meinen Daten, nie vom Kontext",
     )
 
 

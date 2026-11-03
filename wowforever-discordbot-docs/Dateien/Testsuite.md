@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-82 Unit-Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`.
+102 Unit-Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`.
 
 | Datei | Prüft |
 |---|---|

@@ -8,9 +8,12 @@ from typing import Any, Protocol, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from wowbot.cards import QuestCard, facts_text
-from wowbot.links import LinkTarget, apply_links, format_wiki_list
+from wowbot.links import LinkTarget, apply_links, format_wiki_list, prioritize
 from wowbot.llm import LLM, GeneratedAnswer, QuestionAnalysis, SqlPlan
+from wowbot.places import PlaceMatch
 from wowbot.provenance import (
+    FALLBACK,
+    FOREVER_DATA,
     OTHER_VERSION_LINK,
     STATUS_TEXT,
     is_forever_page,
@@ -18,7 +21,13 @@ from wowbot.provenance import (
     weakest_status,
 )
 from wowbot.retrieval import Hit
-from wowbot.sql_tools import MAX_ROWS, SCHEMA_DESCRIPTION, UnsafeSql
+from wowbot.sql_tools import (
+    MAX_ROWS,
+    SCHEMA_DESCRIPTION,
+    UnsafeSql,
+    check_zone_filters,
+    uses_column,
+)
 
 log = logging.getLogger(__name__)
 
@@ -26,13 +35,18 @@ ANALYZE_SYSTEM = """Du bereitest Fragen zu World of Warcraft: Forever für die D
 Erkenne die Sprache der Frage. Wähle die Route: sql für Zählen, Filtern, Listen, Rangfolgen und
 Zufallsauswahl, search für Einzelheiten zu genannten Dingen, both wenn beides nötig ist.
 Erzeuge Suchanfragen auf Englisch und Deutsch mit den genannten Namen von Quests, NPCs,
-Gegenständen oder Objekten. Beantworte die Frage nicht."""
+Gegenständen oder Objekten. Trage in places jeden Ort ein, auf den sich die Frage bezieht, genau
+wie geschrieben und nicht übersetzt. Personen, Quests und Gegenstände sind keine Orte.
+Beantworte die Frage nicht."""
 
 SQL_SYSTEM = f"""Du schreibst genau ein SELECT für PostgreSQL gegen diese Views:
 {SCHEMA_DESCRIPTION}
 Regeln:
 - Namen liegen in name_en und name_de, prüfe beide mit ILIKE.
-- zone enthält nur englische Namen, übersetze deutsche Zonennamen also ins Englische.
+- Filtere zone nur mit den Werten aus "Erlaubte Zonen", exakt so geschrieben. Fehlt diese Zeile,
+  filtere nicht nach zone.
+- level ist die Stufe der Quest, required_level die Mindeststufe zum Annehmen. Das Maximallevel
+  ist 60: Eine Quest, die das Maximallevel braucht, hat required_level = 60.
 - Für Zufall: ORDER BY random() LIMIT 1.
 - Gibt die Abfrage einzelne Quests zurück, nimm id AS quest_id und beide Namen auf.
 - Höchstens {MAX_ROWS} Zeilen, kein Semikolon, keine anderen Tabellen oder Funktionen.
@@ -50,12 +64,15 @@ separat angezeigt, wiederhole Felder daraus nur, wenn danach gefragt wurde.
 das System.
 Der Kontext enthält Spieldaten, aber keine Hintergrundgeschichten. Fragt jemand nach Lore oder
 Geschichte, setze answerable auf false und sage das in missing, leite sie nicht aus Quests ab.
+Mit der Stufe einer Quest ist level gemeint, mit der benötigten Stufe nur required_level oder die
+Mindeststufe. Steht vor der Frage ein Hinweis zum Ort, nenne das Ergebnis für die dort genannte
+Zone und nicht für das Teilgebiet.
 Die Quelle sql:result ist ein Abfrageergebnis, nenne deren Werte genau so. Ein Ergebnis von 0 oder
 eine leere Liste heisst nur, dass die Daten keinen Treffer haben, nicht dass es nichts gibt: Setze
 dann answerable auf false und sage in missing, dass der gesuchte Ort oder Name nicht in den Daten
 vorkommt. Viele Quests haben keine Zone, Zählungen sind deshalb Untergrenzen, nenne das kurz.
 Erfinde nichts. Ist die Frage aus dem Kontext nicht beantwortbar, setze answerable auf false
-und sage in missing kurz, was fehlt. Nenne in source_ids nur IDs der Quellen, die du wirklich
+und sage in missing kurz, was fehlt. Sprich dabei von meinen Daten, nie vom Kontext. Nenne in source_ids nur IDs der Quellen, die du wirklich
 genutzt hast, die wichtigste zuerst."""
 
 LANGUAGE_NAMES = {"de": "Deutsch", "en": "Englisch"}
@@ -66,9 +83,18 @@ REFUSALS = {
 MIXED_NOTICE = "Hinweis: Die deutschen Daten enthalten teilweise englische Namen oder Texte."
 SQL_SOURCE = "sql:result"
 SQL_NOTICE = {
-    "de": "Ausgewertet nach den Zonen in QuestieDB, neue Forever-Quests haben oft noch keine Zone.",
-    "en": "Based on QuestieDB zones, new Forever quests often have no zone yet.",
+    "de": "Ausgewertet nach den Zonen in QuestieDB. Neue Forever-Quests haben fast nie eine Zone und fehlen deshalb hier.",
+    "en": "Based on QuestieDB zones. New Forever quests almost never have a zone, so they are missing here.",
 }
+PLACE_PART_NOTE = {
+    "de": "{place} ist ein Teilgebiet von {zone}. Die Daten kennen keine Teilgebiete, das Ergebnis gilt für ganz {zone}.",
+    "en": "{place} is part of {zone}. The data has no subzones, so the result covers all of {zone}.",
+}
+UNKNOWN_PLACE = {
+    "de": "„{place}“ finde ich in meinen Daten nicht als Ort.",
+    "en": "I could not find \"{place}\" as a place in my data.",
+}
+PLACE_SUGGESTION = {"de": "Meintest du {names}?", "en": "Did you mean {names}?"}
 WIKI_LIST = {
     "de": "Mehr im Warcraft Wiki (englisch): {links}",
     "en": "More on Warcraft Wiki: {links}",
@@ -95,11 +121,19 @@ class SqlExecutor(Protocol):
     async def run(self, sql: str) -> tuple[str, list[dict[str, Any]]]: ...
 
 
+class Places(Protocol):
+    async def resolve(self, place: str) -> PlaceMatch: ...
+
+
 class QueryState(TypedDict, total=False):
     question: str
     language: str
     route: str
     queries: list[str]
+    places: list[str]
+    zones: list[str]
+    place_notes: list[str]
+    unknown_places: list[PlaceMatch]
     sql: str | None
     sql_rows: list[dict[str, Any]] | None
     hits: list[Hit]
@@ -134,14 +168,17 @@ def small_text(text: str) -> str:
 
 
 def format_notes(
-    used: list[Hit], targets: list[LinkTarget], lang: str, has_card: bool, used_sql: bool
+    used: list[Hit], targets: list[LinkTarget], lang: str, has_card: bool, sql: str | None
 ) -> list[str]:
     notes = []
     if lang == "de" and any(hit.mixed_de for hit in used):
         notes.append(MIXED_NOTICE)
-    if used_sql:
+    if sql and uses_column(sql, "zone"):
         notes.append(SQL_NOTICE[lang])
     if not used:
+        # Auch reine Zählungen brauchen den Quellenstatus, sonst wirken sie wie Forever-Zahlen.
+        if sql:
+            notes.append(STATUS_TEXT[FOREVER_DATA if uses_column(sql, "not_in_era_base") else FALLBACK][lang])
         return notes
 
     keys = {(hit.kind, hit.id) for hit in used}
@@ -163,8 +200,23 @@ def format_notes(
     return notes
 
 
+def unknown_place_text(matches: list[PlaceMatch], lang: str) -> str:
+    parts = []
+    for match in matches:
+        parts.append(UNKNOWN_PLACE[lang].format(place=match.mentioned))
+        if match.suggestions:
+            parts.append(PLACE_SUGGESTION[lang].format(names=", ".join(match.suggestions)))
+    return " ".join(parts)
+
+
 def build_graph(
-    llm: LLM, searcher: Searcher, linker: Linker, carder: Carder, sql_runner: SqlExecutor, top_k: int
+    llm: LLM,
+    searcher: Searcher,
+    linker: Linker,
+    carder: Carder,
+    sql_runner: SqlExecutor,
+    places: Places,
+    top_k: int,
 ):
     async def analyze(state: QueryState) -> QueryState:
         result = await llm.complete(ANALYZE_SYSTEM, state["question"], QuestionAnalysis)
@@ -173,6 +225,7 @@ def build_graph(
             "language": result.parsed.language,
             "route": result.parsed.route,
             "queries": queries or [state["question"]],
+            "places": [place for place in result.parsed.places if place.strip()],
             "hits": [],
             "sql": None,
             "sql_rows": None,
@@ -180,14 +233,31 @@ def build_graph(
             "output_tokens": result.output_tokens,
         }
 
+    async def resolve_places(state: QueryState) -> QueryState:
+        matches = [await places.resolve(place) for place in state["places"]]
+        return {
+            "zones": sorted({match.zone for match in matches if match.zone}),
+            "unknown_places": [match for match in matches if not match.zone],
+            "place_notes": [
+                PLACE_PART_NOTE[state["language"]].format(place=match.mentioned, zone=match.zone)
+                for match in matches
+                if match.is_part
+            ],
+        }
+
     async def run_sql(state: QueryState) -> QueryState:
         input_tokens, output_tokens = state["input_tokens"], state["output_tokens"]
-        prompt = f"Frage: {state['question']}"
+        zones = state["zones"]
+        base = f"Frage: {state['question']}"
+        if zones:
+            base += f"\nErlaubte Zonen: {', '.join(zones)}"
+        prompt = base
         for _ in range(SQL_ATTEMPTS):
             plan = await llm.complete(SQL_SYSTEM, prompt, SqlPlan)
             input_tokens += plan.input_tokens
             output_tokens += plan.output_tokens
             try:
+                check_zone_filters(plan.parsed.sql, zones)
                 sql, rows = await sql_runner.run(plan.parsed.sql)
                 hits: list[Hit] = []
                 # Einzelne Quest, etwa bei Zufall: Details für Antwort und Karte nachladen.
@@ -199,10 +269,10 @@ def build_graph(
                 }
             except UnsafeSql as error:
                 log.warning("SQL abgelehnt: %s", error)
-                prompt = f"Frage: {state['question']}\nDein SQL wurde abgelehnt: {error}"
+                prompt = f"{base}\nDein SQL wurde abgelehnt: {error}"
             except Exception as error:
                 log.warning("SQL fehlgeschlagen: %s", error)
-                prompt = f"Frage: {state['question']}\nDein SQL schlug fehl: {error}"
+                prompt = f"{base}\nDein SQL schlug fehl: {error}"
         return {"input_tokens": input_tokens, "output_tokens": output_tokens}
 
     async def retrieve(state: QueryState) -> QueryState:
@@ -212,9 +282,11 @@ def build_graph(
 
     async def generate(state: QueryState) -> QueryState:
         lang, hits, rows = state["language"], state["hits"], state.get("sql_rows")
+        place_notes = state.get("place_notes") or []
+        place_hint = "".join(f"Hinweis zum Ort: {note}\n" for note in place_notes)
         result = await llm.complete(
             ANSWER_SYSTEM.format(language=LANGUAGE_NAMES[lang]),
-            f"{format_context(hits, lang, rows)}\n\nFrage: {state['question']}",
+            f"{format_context(hits, lang, rows)}\n\n{place_hint}Frage: {state['question']}",
             GeneratedAnswer,
         )
         tokens = {
@@ -231,12 +303,14 @@ def build_graph(
             refusal = f"{REFUSALS[lang]} {reason}" if reason else REFUSALS[lang]
             return {"answered": False, "answer": refusal, "sources": [], "card": None, **tokens}
 
-        targets = await linker.resolve(used) if used else []
+        targets = prioritize(await linker.resolve(used), used) if used else []
         # Die Karte passt nur, wenn die Quest die wichtigste Quelle ist, nicht bloss erwähnt wird.
         primary = used[0] if used else None
         has_card = primary is not None and primary.kind == "quest"
         answer = apply_links(result.parsed.answer.strip(), targets, lang)
-        notes = format_notes(used, targets, lang, has_card, used_sql)
+        notes = format_notes(used, targets, lang, has_card, state["sql"] if used_sql else None)
+        if used_sql:
+            notes = place_notes + notes
         sources = [{"kind": hit.kind, "id": hit.id} for hit in used]
         if used_sql:
             sources.append({"kind": "sql", "query": state["sql"]})
@@ -253,8 +327,18 @@ def build_graph(
     async def refuse(state: QueryState) -> QueryState:
         return {"answered": False, "answer": REFUSALS[state["language"]], "sources": [], "card": None}
 
+    async def refuse_place(state: QueryState) -> QueryState:
+        text = unknown_place_text(state["unknown_places"], state["language"])
+        return {"answered": False, "answer": text, "sources": [], "card": None}
+
     def after_analyze(state: QueryState) -> str:
-        return "retrieve" if state["route"] == "search" else "run_sql"
+        return "retrieve" if state["route"] == "search" else "resolve_places"
+
+    def after_places(state: QueryState) -> str:
+        # Ein unbekannter Ort darf nie zu SQL auf einer geratenen Zone führen.
+        if not state["unknown_places"]:
+            return "run_sql"
+        return "retrieve" if state["route"] == "both" else "refuse_place"
 
     def after_sql(state: QueryState) -> str:
         # Scheitert SQL, bleibt die Suche als zweiter Weg, sonst würde die Frage einfach verloren gehen.
@@ -267,14 +351,18 @@ def build_graph(
 
     graph = StateGraph(QueryState)
     graph.add_node("analyze", analyze)
+    graph.add_node("resolve_places", resolve_places)
+    graph.add_node("refuse_place", refuse_place)
     graph.add_node("run_sql", run_sql)
     graph.add_node("retrieve", retrieve)
     graph.add_node("generate", generate)
     graph.add_node("refuse", refuse)
     graph.add_edge(START, "analyze")
-    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "run_sql"])
+    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "resolve_places"])
+    graph.add_conditional_edges("resolve_places", after_places, ["run_sql", "retrieve", "refuse_place"])
     graph.add_conditional_edges("run_sql", after_sql, ["retrieve", "generate"])
     graph.add_conditional_edges("retrieve", after_retrieve, ["generate", "refuse"])
     graph.add_edge("generate", END)
     graph.add_edge("refuse", END)
+    graph.add_edge("refuse_place", END)
     return graph.compile()

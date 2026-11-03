@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS zones (
     name text NOT NULL
 );
 
+-- Gebiete aus dem Spielclient, mit deutschen Namen und Teilgebieten. Nur für die Ortsprüfung.
+CREATE TABLE IF NOT EXISTS areas (
+    id        bigint PRIMARY KEY,
+    name_en   text NOT NULL,
+    name_de   text,
+    parent_id bigint NOT NULL DEFAULT 0
+);
+
 -- Text-to-SQL sieht nur diese Views, nie die Basistabellen oder Feedback und Nutzer-IDs.
 CREATE SCHEMA IF NOT EXISTS bot_read;
 

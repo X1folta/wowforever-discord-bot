@@ -16,6 +16,7 @@ from wowbot.graph import build_graph
 from wowbot.links import LinkResolver
 from wowbot.llm import AnthropicLLM
 from wowbot.retrieval import Retriever
+from wowbot.places import PlaceResolver
 from wowbot.sql_tools import SqlRunner
 
 log = logging.getLogger(__name__)
@@ -60,6 +61,7 @@ class WowBot(discord.Client):
             LinkResolver(self.pool),
             CardBuilder(self.pool),
             SqlRunner(self.pool),
+            PlaceResolver(self.pool),
             self.settings.retrieval_top_k,
         )
         self.tree.add_command(ask_command(self))

@@ -15,6 +15,7 @@ Definiert in [[schema.sql]].
 | `chunks` | Ein Text pro Entität und Sprache mit `embedding` (1024 Dimensionen) und `fts` |
 | `wiki_links` | Geprüfte Wiki-Seiten, `url` ist `NULL`, wenn keine passt |
 | `zones` | Zonen-ID und lesbarer Name |
+| `areas` | Gebiete aus dem Spielclient mit deutschem Namen und Hauptzone, nur für die [[Ortsprüfung]] |
 | `answers` | Frage, Antwort, Sprache, Quellen, Tokens, Latenz |
 | `feedback` | 👍 und 👎 pro Antwort und Nutzer |
 

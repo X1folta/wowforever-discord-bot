@@ -20,6 +20,11 @@ Echte Fehler aus der Entwicklung. Gut geeignet für Interviewantworten nach dem 
 | Exportdaten trotz Sperre mit Wowhead | Zweite Datei `itemStartFixes` wies Wowhead aus | Liste in [[questiedb_export.lua]] ergänzt, siehe [[ADR-001 Wowhead-Daten ausschliessen]] | Herkunft jeder Schicht prüfen |
 | Scheinantwort auf Lore-Fragen | Modell fasste Quests als Lore zusammen | Klare Regel im Prompt und `missing`-Feld | Plausibel ist nicht beantwortet |
 | Mögliche Antwort „0 Quests“ | Unbekannter Ort ergibt `count = 0` | Regel: 0 heisst kein Treffer, nicht nichts | Fehlende Daten nie als Fakt ausgeben |
+| 98 Quests bei der Späherkuppe | Prompt verlangte, Zonen zu übersetzen. Das Modell riet bei einem Teilgebiet 4 von 4 Mal falsch, der Prüfer kontrollierte nur die Sicherheit | [[Ortsprüfung]] im Code, Zonen im SQL werden geprüft, siehe [[ADR-007 Orte im Code auflösen]] | Sicheres SQL ist nicht richtiges SQL |
+| Goldset meldete 100 %, trotzdem falsche Antworten | Das Set enthielt nur Fragen, die ich mir selbst ausgedacht hatte | Echte Fragen aufgenommen, siehe [[Evaluation mit Goldset]] | Echte Nutzerfragen finden andere Fehler |
+| Falsche Stufe bei einer Max-Level-Frage | `level` und `required_level` waren im Prompt nicht erklärt, der Zufallsfilter fehlte in 1 von 4 Läufen | Felder und Maximallevel im Prompt definiert, siehe [[graph.py]] | Spaltennamen sind für das Modell keine Definition |
+| Link führte auf NPC statt Quest | 778 deutsche Questnamen teilen sich den Namen mit einem anderen Eintrag, die Reihenfolge war zufällig | `prioritize` in [[links.py]] | Ungeordnete Mengen sind eine Fehlerquelle bei Namenskollisionen |
+| Zählungen wirkten wie Forever-Zahlen | Quellenstatus fehlte bei reinen SQL-Antworten, nur 5 von 742 neuen Quests haben eine Zone | Status auch ohne Einzelquelle, siehe [[Quellenstatus]] | Eine Zahl ohne Herkunft wirkt sicherer, als sie ist |
 | Interne Klammern in Antworten | Suchtext-Format wurde wörtlich übernommen | Umformatieren beim Kontextaufbau, kein Neu-Embedding | Trenne Speicherformat und Anzeige |
 
 ## Prozessfehler

@@ -15,6 +15,7 @@ from wowbot.db import apply_schema, configure_async
 from wowbot.graph import build_graph
 from wowbot.links import LinkResolver
 from wowbot.llm import AnthropicLLM
+from wowbot.places import PlaceResolver
 from wowbot.retrieval import Retriever
 from wowbot.sql_tools import SqlRunner
 
@@ -36,11 +37,16 @@ def score(case: dict, state: dict, expected_count: int | None) -> dict:
         checks["route"] = state.get("route") in case["route"]
     if "expected" in case:
         checks["recall"] = all(key in hit_keys for key in case["expected"])
-    checks["refusal"] = bool(state.get("answered")) != bool(case.get("must_refuse"))
+    if not case.get("refusal_open"):
+        checks["refusal"] = bool(state.get("answered")) != bool(case.get("must_refuse"))
     if "contains" in case:
         checks["contains"] = all(text in answer for text in case["contains"])
+    if "not_contains" in case:
+        checks["not_contains"] = not any(text in answer for text in case["not_contains"])
     if "sql_contains" in case:
         checks["sql"] = all(text.lower() in (state.get("sql") or "").lower() for text in case["sql_contains"])
+    if "not_sql_contains" in case:
+        checks["not_sql"] = not any(text.lower() in (state.get("sql") or "").lower() for text in case["not_sql_contains"])
     if expected_count is not None:
         checks["count"] = str(expected_count) in answer
     return checks
@@ -59,6 +65,7 @@ async def main() -> None:
         LinkResolver(pool),
         CardBuilder(pool),
         SqlRunner(pool),
+        PlaceResolver(pool),
         settings.retrieval_top_k,
     )
     cases = [json.loads(line) for line in (HERE / "goldset.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -87,7 +94,7 @@ async def main() -> None:
 
     summary = {
         name: ratio([r["checks"][name] for r in results if name in r["checks"]])
-        for name in ("route", "recall", "refusal", "contains", "sql", "count")
+        for name in ("route", "recall", "refusal", "contains", "not_contains", "sql", "not_sql", "count")
     }
     summary["all_checks"] = ratio([all(r["checks"].values()) for r in results])
     summary["latency_avg_s"] = round(sum(r["latency_s"] for r in results) / len(results), 2)

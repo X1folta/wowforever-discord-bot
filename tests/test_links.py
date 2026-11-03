@@ -1,7 +1,8 @@
 from wowbot.bot.messages import split_message
 from wowbot.ingest.documents import Catalog, build_document, zone_label
 from wowbot.ingest.wiki_links import candidate_titles, map_titles
-from wowbot.links import LinkTarget, apply_links, references
+from wowbot.links import LinkTarget, apply_links, prioritize, references
+from wowbot.retrieval import Hit
 
 SENANI = LinkTarget("npc", 1, "Senani Thunderheart", None, "https://wiki/Senani")
 SHARPTALON = LinkTarget("npc", 2, "Sharptalon", "Scharfkralle", "https://wiki/Sharptalon")
@@ -75,3 +76,10 @@ def test_quest_started_by_item_names_item_and_dropper_with_place():
     assert "Started by item: Claw (Dropped by: Sharptalon [Ashenvale (75.0, 70.1)])" in text
     assert "Turned in at: Senani [Ashenvale (73.8, 61.5)]" in text
     assert "Started by NPC" not in text
+
+
+def test_same_name_links_to_the_main_source():
+    npc = LinkTarget("npc", 15585, "Elder Dawnstrider", "Urahnin Dawnstrider", "https://wiki/npc")
+    quest = LinkTarget("quest", 8683, "Dawnstrider the Elder", "Urahnin Dawnstrider", "https://wiki/quest")
+    used = [Hit("quest", 8683, "Dawnstrider the Elder", "Urahnin Dawnstrider", True, "c", "de", "t", 1.0)]
+    assert "https://wiki/quest" in apply_links("Urahnin Dawnstrider", prioritize([npc, quest], used), "de")

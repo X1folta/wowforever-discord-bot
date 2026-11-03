@@ -14,5 +14,6 @@ tags:
 | 2. Embedding | [[run.py]], [[documents.py]] | `entities`, `chunks` | lang, CPU-intensiv |
 | 3. Fakten | [[facts.py]] | `entities.facts`, `zones` | Sekunden, kein Embedding |
 | 4. Wiki | [[wiki_links.py]] | `wiki_links`, Wiki-Werte in `facts` | rund 30 bis 45 Minuten, vor allem Wartezeit |
+| 5. Gebiete | [[areas.py]] | `areas` | Sekunden, kein Embedding |
 
 Nur Schritt 2 embeddet. Das folgt aus [[ADR-003 Suchtext und Fakten trennen]]. Durch [[Hash-basierter Ingest]] verarbeitet er nur Geändertes.
