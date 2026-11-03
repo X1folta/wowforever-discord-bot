@@ -11,9 +11,17 @@ SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
 class QuestionAnalysis(BaseModel):
     language: Literal["de", "en"] = Field(description="Sprache der Frage, im Zweifel en")
+    route: Literal["search", "sql", "both"] = Field(
+        description="sql für Zählen, Filtern, Listen, Rangfolgen, Zufall; search für Einzelheiten zu "
+        "genannten Dingen; both wenn beides nötig ist"
+    )
     search_queries: list[str] = Field(
         description="Ein bis drei Suchanfragen auf Englisch und Deutsch, mit vollständigen Namen"
     )
+
+
+class SqlPlan(BaseModel):
+    sql: str = Field(description="Genau ein SELECT für PostgreSQL, ohne Semikolon")
 
 
 class GeneratedAnswer(BaseModel):

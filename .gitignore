@@ -29,3 +29,6 @@ models/
 .vscode/
 Thumbs.db
 .DS_Store
+
+# Obsidian: lokaler Fensterzustand
+wowforever-discordbot-docs/.obsidian/workspace*.json

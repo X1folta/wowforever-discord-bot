@@ -46,6 +46,81 @@ ALTER TABLE entities ADD COLUMN IF NOT EXISTS facts jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE wiki_links ADD COLUMN IF NOT EXISTS title text;
 ALTER TABLE wiki_links ADD COLUMN IF NOT EXISTS resolver_version integer NOT NULL DEFAULT 1;
 
+CREATE TABLE IF NOT EXISTS zones (
+    id   bigint PRIMARY KEY,
+    name text NOT NULL
+);
+
+-- Text-to-SQL sieht nur diese Views, nie die Basistabellen oder Feedback und Nutzer-IDs.
+CREATE SCHEMA IF NOT EXISTS bot_read;
+
+CREATE OR REPLACE VIEW bot_read.quests AS
+SELECT e.id, e.name_en, e.name_de,
+       (e.data->>'questLevel')::int AS level,
+       (e.data->>'requiredLevel')::int AS required_level,
+       z.name AS zone,
+       (e.data->>'is_new')::boolean AS not_in_era_base,
+       coalesce((e.facts->>'experience')::int, (e.facts->'wiki'->>'experience')::int) AS experience,
+       (e.facts->'wiki'->>'money_copper')::int AS money_copper,
+       coalesce(jsonb_array_length(e.facts->'reward_items'), 0) AS reward_item_count
+FROM entities e
+LEFT JOIN zones z ON z.id = (e.data->>'zoneOrSort')::bigint
+WHERE e.kind = 'quest';
+
+CREATE OR REPLACE VIEW bot_read.npcs AS
+SELECT e.id, e.name_en, e.name_de,
+       e.data->>'subName' AS title_en,
+       e.data->'deDE'->>'subName' AS title_de,
+       (e.data->>'minLevel')::int AS min_level,
+       (e.data->>'maxLevel')::int AS max_level,
+       e.data->>'friendlyToFaction' AS friendly_to,
+       z.name AS zone
+FROM entities e
+LEFT JOIN zones z ON z.id = (e.data->>'zoneID')::bigint
+WHERE e.kind = 'npc';
+
+CREATE OR REPLACE VIEW bot_read.items AS
+SELECT e.id, e.name_en, e.name_de,
+       (e.data->>'itemLevel')::int AS item_level,
+       (e.data->>'requiredLevel')::int AS required_level,
+       (e.data->>'startQuest')::bigint AS starts_quest_id
+FROM entities e
+WHERE e.kind = 'item';
+
+CREATE OR REPLACE VIEW bot_read.objects AS
+SELECT e.id, e.name_en, e.name_de, z.name AS zone
+FROM entities e
+LEFT JOIN zones z ON z.id = (e.data->>'zoneID')::bigint
+WHERE e.kind = 'object';
+
+CREATE OR REPLACE VIEW bot_read.quest_givers AS
+SELECT e.id AS quest_id, giver::bigint AS npc_id
+FROM entities e, jsonb_array_elements_text(
+    CASE WHEN jsonb_typeof(e.data->'startedBy'->0) = 'array' THEN e.data->'startedBy'->0 ELSE '[]' END
+) AS giver
+WHERE e.kind = 'quest';
+
+CREATE OR REPLACE VIEW bot_read.quest_rewards AS
+SELECT e.id AS quest_id, reward::bigint AS item_id
+FROM entities e, jsonb_array_elements_text(coalesce(e.facts->'reward_items', '[]')) AS reward
+WHERE e.kind = 'quest';
+
+CREATE OR REPLACE VIEW bot_read.item_drops AS
+SELECT e.id AS item_id, npc::bigint AS npc_id
+FROM entities e, jsonb_array_elements_text(
+    CASE WHEN jsonb_typeof(e.data->'npcDrops') = 'array' THEN e.data->'npcDrops' ELSE '[]' END
+) AS npc
+WHERE e.kind = 'item';
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'wowbot_reader') THEN
+        CREATE ROLE wowbot_reader NOLOGIN;
+    END IF;
+END $$;
+GRANT USAGE ON SCHEMA bot_read TO wowbot_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA bot_read TO wowbot_reader;
+
 CREATE TABLE IF NOT EXISTS answers (
     message_id    bigint PRIMARY KEY,
     channel_id    bigint NOT NULL,

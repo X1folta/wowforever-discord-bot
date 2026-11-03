@@ -81,6 +81,14 @@ class Retriever:
         self.pool = pool
         self.model_name = model_name
 
+    async def fetch(self, kind: str, entity_id: int, lang: str) -> list[Hit]:
+        key = (kind, entity_id)
+        async with self.pool.connection() as conn:
+            rows = await (
+                await conn.execute(HITS_SQL, {"kinds": [kind], "ids": [entity_id]})
+            ).fetchall()
+        return select_language(rows, {key: 1.0}, lang, [key])
+
     async def search(self, queries: list[str], lang: str, top_k: int) -> list[Hit]:
         vectors = await asyncio.to_thread(embed, queries, self.model_name)
         rankings: list[list[tuple[str, int]]] = []

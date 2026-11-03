@@ -64,7 +64,12 @@ def main() -> None:
         _read_jsonl(args.directory / "forever_item.jsonl"),
         support,
     )
+    zones = json.loads((args.directory / "forever_zones.json").read_text(encoding="utf-8"))
     with connect(settings.database_url) as conn, conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO zones (id, name) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name",
+            [(int(zone_id), zone_label(name)) for zone_id, name in zones.items()],
+        )
         # Merge, damit bereits gelesene Wiki-Werte erhalten bleiben.
         cur.executemany(
             "UPDATE entities SET facts = facts || %s WHERE kind = 'quest' AND id = %s",

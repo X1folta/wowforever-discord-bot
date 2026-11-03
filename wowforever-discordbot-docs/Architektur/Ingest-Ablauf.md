@@ -1,0 +1,18 @@
+---
+tags:
+  - typ/ablauf
+  - schicht/ingest
+  - meilenstein/m0
+  - meilenstein/m1
+---
+
+# Ingest-Ablauf
+
+| Schritt | Werkzeug | Ergebnis | Dauer und Last |
+|---|---|---|---|
+| 1. Export | [[export_questiedb.sh]], [[questiedb_export.lua]] | JSONL, Zonen, Support-Daten | Sekunden, offline im Container |
+| 2. Embedding | [[run.py]], [[documents.py]] | `entities`, `chunks` | lang, CPU-intensiv |
+| 3. Fakten | [[facts.py]] | `entities.facts`, `zones` | Sekunden, kein Embedding |
+| 4. Wiki | [[wiki_links.py]] | `wiki_links`, Wiki-Werte in `facts` | rund 30 bis 45 Minuten, vor allem Wartezeit |
+
+Nur Schritt 2 embeddet. Das folgt aus [[ADR-003 Suchtext und Fakten trennen]]. Durch [[Hash-basierter Ingest]] verarbeitet er nur Geändertes.

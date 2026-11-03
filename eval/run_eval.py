@@ -1,0 +1,112 @@
+"""Lässt das Goldset durch den echten Graphen laufen und misst Routing, Recall und Absagen."""
+
+import asyncio
+import json
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from psycopg_pool import AsyncConnectionPool
+
+from wowbot.cards import CardBuilder
+from wowbot.config import Settings
+from wowbot.db import apply_schema, configure_async
+from wowbot.graph import build_graph
+from wowbot.links import LinkResolver
+from wowbot.llm import AnthropicLLM
+from wowbot.retrieval import Retriever
+from wowbot.sql_tools import SqlRunner
+
+HERE = Path(__file__).parent
+# Listenpreise für claude-haiku-5-5 pro Token, Stand der Preisseite vom 2026-11-03.
+INPUT_PRICE = 0.10 / 1_000_000
+OUTPUT_PRICE = 0.50 / 1_000_000
+
+
+def ratio(values: list[bool]) -> float | None:
+    return round(sum(values) / len(values), 3) if values else None
+
+
+def score(case: dict, state: dict, expected_count: int | None) -> dict:
+    answer = state["answer"]
+    hit_keys = {hit.key for hit in state.get("hits") or []}
+    checks: dict[str, bool] = {}
+    if "route" in case:
+        checks["route"] = state.get("route") in case["route"]
+    if "expected" in case:
+        checks["recall"] = all(key in hit_keys for key in case["expected"])
+    checks["refusal"] = bool(state.get("answered")) != bool(case.get("must_refuse"))
+    if "contains" in case:
+        checks["contains"] = all(text in answer for text in case["contains"])
+    if "sql_contains" in case:
+        checks["sql"] = all(text.lower() in (state.get("sql") or "").lower() for text in case["sql_contains"])
+    if expected_count is not None:
+        checks["count"] = str(expected_count) in answer
+    return checks
+
+
+async def main() -> None:
+    settings = Settings()
+    apply_schema(settings.database_url)
+    pool = AsyncConnectionPool(
+        settings.database_url, min_size=1, max_size=2, open=False, configure=configure_async
+    )
+    await pool.open(wait=True)
+    graph = build_graph(
+        AnthropicLLM(settings.anthropic_api_key, settings.llm_model),
+        Retriever(pool, settings.embedding_model),
+        LinkResolver(pool),
+        CardBuilder(pool),
+        SqlRunner(pool),
+        settings.retrieval_top_k,
+    )
+    cases = [json.loads(line) for line in (HERE / "goldset.jsonl").read_text(encoding="utf-8").splitlines()]
+    results = []
+    for case in cases:
+        expected_count = None
+        if "contains_sql_count" in case:
+            async with pool.connection() as conn:
+                row = await (await conn.execute(case["contains_sql_count"])).fetchone()
+            expected_count = row[0]
+        started = time.monotonic()
+        state = await graph.ainvoke({"question": case["question"]})
+        latency = time.monotonic() - started
+        checks = score(case, state, expected_count)
+        cost = state["input_tokens"] * INPUT_PRICE + state["output_tokens"] * OUTPUT_PRICE
+        results.append({
+            "id": case["id"], "origin": case["origin"], "question": case["question"],
+            "route": state.get("route"), "sql": state.get("sql"), "answered": state.get("answered"),
+            "answer": state["answer"], "hits": [hit.key for hit in state.get("hits") or []],
+            "checks": checks, "expected_count": expected_count,
+            "latency_s": round(latency, 2), "cost_usd": round(cost, 6),
+        })
+        marker = "ok " if all(checks.values()) else "FEHLER"
+        print(f"{marker} {case['id']} route={state.get('route')} {latency:.1f}s {checks}")
+    await pool.close()
+
+    summary = {
+        name: ratio([r["checks"][name] for r in results if name in r["checks"]])
+        for name in ("route", "recall", "refusal", "contains", "sql", "count")
+    }
+    summary["all_checks"] = ratio([all(r["checks"].values()) for r in results])
+    summary["latency_avg_s"] = round(sum(r["latency_s"] for r in results) / len(results), 2)
+    summary["cost_total_usd"] = round(sum(r["cost_usd"] for r in results), 5)
+    print("\n" + json.dumps(summary, indent=2))
+
+    output = HERE / "results"
+    output.mkdir(exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    path = output / f"{stamp}.json"
+    path.write_text(
+        json.dumps({"summary": summary, "results": results}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    print(f"Gespeichert: {path}")
+
+
+if __name__ == "__main__":
+    # psycopg kann unter Windows nicht mit der Standard-Eventloop arbeiten.
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    asyncio.run(main())

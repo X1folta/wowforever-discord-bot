@@ -99,7 +99,7 @@ def parse_questbox(wikitext: str) -> dict:
     if experience:
         parsed["experience"] = int(experience.group().replace(",", ""))
     reputation = re.findall(
-        r"([+-]?[\d,]+)\s*\[\[(?:[^\]|]*\|)?([^\]]+)\]\]", fields.get("reputation", "")
+        r"([+-]?\d[\d,]*)\s*\[\[(?:[^\]|]*\|)?([^\]]+)\]\]", fields.get("reputation", "")
     )
     if reputation:
         parsed["reputation"] = [

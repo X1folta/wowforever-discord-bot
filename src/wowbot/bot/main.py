@@ -16,6 +16,7 @@ from wowbot.graph import build_graph
 from wowbot.links import LinkResolver
 from wowbot.llm import AnthropicLLM
 from wowbot.retrieval import Retriever
+from wowbot.sql_tools import SqlRunner
 
 log = logging.getLogger(__name__)
 FEEDBACK = {"👍": 1, "👎": -1}
@@ -58,6 +59,7 @@ class WowBot(discord.Client):
             Retriever(self.pool, self.settings.embedding_model),
             LinkResolver(self.pool),
             CardBuilder(self.pool),
+            SqlRunner(self.pool),
             self.settings.retrieval_top_k,
         )
         self.tree.add_command(ask_command(self))
@@ -154,8 +156,8 @@ def ask_command(bot: WowBot) -> app_commands.Command:
             await interaction.followup.send(ERROR_TEXT)
             return
         log.info(
-            "Antwort: lang=%s beantwortet=%s %d ms, %d/%d Tokens",
-            state["language"], state.get("answered"), latency_ms,
+            "Antwort: lang=%s route=%s beantwortet=%s %d ms, %d/%d Tokens",
+            state["language"], state.get("route"), state.get("answered"), latency_ms,
             state["input_tokens"], state["output_tokens"],
         )
 

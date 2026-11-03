@@ -1,0 +1,89 @@
+"""Prüft und führt vom Modell erzeugtes SQL aus. Das Modell gilt dabei als nicht vertrauenswürdig."""
+
+from typing import Any
+
+import sqlglot
+from psycopg_pool import AsyncConnectionPool
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
+
+MAX_ROWS = 30
+STATEMENT_TIMEOUT = "3s"
+READER_ROLE = "wowbot_reader"
+READ_SCHEMA = "bot_read"
+ALLOWED_TABLES = {
+    "quests", "npcs", "items", "objects", "quest_givers", "quest_rewards", "item_drops",
+}
+# Unbekannte Funktionen bleiben gesperrt, darunter pg_read_file, pg_sleep und set_config.
+ALLOWED_CUSTOM_FUNCTIONS = {"similarity", "unaccent"}
+
+SCHEMA_DESCRIPTION = """
+quests(id, name_en, name_de, level, required_level, zone, not_in_era_base, experience, money_copper, reward_item_count)
+npcs(id, name_en, name_de, title_en, title_de, min_level, max_level, friendly_to, zone)
+items(id, name_en, name_de, item_level, required_level, starts_quest_id)
+objects(id, name_en, name_de, zone)
+quest_givers(quest_id, npc_id)
+quest_rewards(quest_id, item_id)
+item_drops(item_id, npc_id)
+"""
+
+
+class UnsafeSql(ValueError):
+    pass
+
+
+def validate_sql(sql: str) -> str:
+    """Lässt nur ein einzelnes SELECT auf freigegebene Views durch und erzwingt ein Limit."""
+    try:
+        statements = sqlglot.parse(sql, read="postgres")
+    except SqlglotError as error:
+        raise UnsafeSql(f"SQL nicht lesbar: {error}") from error
+    if len(statements) != 1 or statements[0] is None:
+        raise UnsafeSql("Genau eine Anweisung erlaubt")
+    statement = statements[0]
+    if not isinstance(statement, exp.Query):
+        raise UnsafeSql("Nur SELECT erlaubt")
+    for forbidden in (exp.Into, exp.Lock, exp.Insert, exp.Update, exp.Delete, exp.Command):
+        if statement.find(forbidden):
+            raise UnsafeSql(f"Nicht erlaubt: {forbidden.__name__}")
+
+    cte_names = {cte.alias.lower() for cte in statement.find_all(exp.CTE)}
+    for table in statement.find_all(exp.Table):
+        name = table.name.lower()
+        if name in cte_names and not table.db:
+            continue
+        if name not in ALLOWED_TABLES or table.db.lower() not in ("", READ_SCHEMA):
+            raise UnsafeSql(f"Tabelle nicht freigegeben: {table.sql()}")
+    for function in statement.find_all(exp.Anonymous):
+        if function.name.lower() not in ALLOWED_CUSTOM_FUNCTIONS:
+            raise UnsafeSql(f"Funktion nicht freigegeben: {function.name}")
+
+    # Postgres sortiert NULL bei DESC nach vorn, Rangfragen träfen sonst nur Einträge ohne Wert.
+    for ordered in statement.find_all(exp.Ordered):
+        if ordered.args.get("desc"):
+            ordered.set("nulls_first", False)
+
+    limit = statement.args.get("limit")
+    limit_value = limit.expression if limit else None
+    if not isinstance(limit_value, exp.Literal) or int(limit_value.this) > MAX_ROWS:
+        statement = statement.limit(MAX_ROWS, copy=False)
+    return statement.sql(dialect="postgres")
+
+
+class SqlRunner:
+    def __init__(self, pool: AsyncConnectionPool):
+        self.pool = pool
+
+    async def run(self, sql: str) -> tuple[str, list[dict[str, Any]]]:
+        safe_sql = validate_sql(sql)
+        async with self.pool.connection() as conn:
+            async with conn.transaction():
+                await conn.execute("SET TRANSACTION READ ONLY")
+                await conn.execute(f"SET LOCAL ROLE {READER_ROLE}")
+                await conn.execute(f"SET LOCAL search_path = {READ_SCHEMA}")
+                await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
+                # Leere Parameter erzwingen das Extended Protocol, das mehrere Anweisungen ablehnt.
+                cursor = await conn.execute(safe_sql.replace("%", "%%"), ())
+                columns = [column.name for column in cursor.description]
+                rows = await cursor.fetchall()
+        return safe_sql, [dict(zip(columns, row)) for row in rows]

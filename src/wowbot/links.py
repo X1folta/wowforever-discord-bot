@@ -12,7 +12,7 @@ ENTITY_SQL = """
     WHERE (kind, id) IN (SELECT * FROM unnest(%(kinds)s::text[], %(ids)s::bigint[]))
 """
 LINK_SQL = """
-    SELECT kind, entity_id, name_en, name_de, url FROM wiki_links
+    SELECT kind, entity_id, name_en, name_de, url, title FROM wiki_links
     WHERE url IS NOT NULL
       AND (kind, entity_id) IN (SELECT * FROM unnest(%(kinds)s::text[], %(ids)s::bigint[]))
 """
@@ -25,6 +25,7 @@ class LinkTarget:
     name_en: str
     name_de: str | None
     url: str
+    title: str | None = None
 
     def label(self, lang: str) -> str:
         return (self.name_de if lang == "de" else None) or self.name_en
