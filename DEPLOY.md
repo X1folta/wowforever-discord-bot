@@ -8,7 +8,7 @@ Der Bot läuft in Docker. Er baut nur ausgehende Verbindungen auf und braucht ke
 |---|---|---|
 | RAM | 4 GB | Bot rund 800 MB, Datenbank rund 200 MB, Rest als Cache für den Suchindex |
 | Platte | 40 GB | Rund 9 GB belegt, dazu Platz für Updates und Sicherungen |
-| Betriebssystem | Debian 12 oder Ubuntu 24.04, x86_64 | Lokal nur auf x86_64 getestet |
+| Betriebssystem | Debian 12 oder 13, Ubuntu 24.04, x86_64 | Lokal nur auf x86_64 getestet |
 
 ## Erster Umzug
 
@@ -24,8 +24,20 @@ scripts/db_dump.sh voll
 
 Als root per SSH anmelden. Läuft SSH nicht auf Port 22, vorher `export SSH_PORT=<Port>` setzen.
 
+Das Repo ist privat, der Server braucht deshalb einen Schlüssel mit Lesezugriff:
+
 ```bash
-git clone https://github.com/X1folta/wowforever-discord-bot.git /opt/wowbot
+apt-get update && apt-get install -y git
+```
+
+```bash
+ssh-keygen -t ed25519 -N "" -f /root/.ssh/id_ed25519 && cat /root/.ssh/id_ed25519.pub
+```
+
+Die ausgegebene Zeile auf GitHub unter [Settings, Deploy keys](https://github.com/X1folta/wowforever-discord-bot/settings/keys/new) eintragen, Schreibzugriff nicht aktivieren. Danach klonen und die Rückfrage zum Host mit `yes` bestätigen:
+
+```bash
+git clone git@github.com:X1folta/wowforever-discord-bot.git /opt/wowbot
 ```
 
 ```bash
@@ -38,7 +50,7 @@ bash /opt/wowbot/scripts/vps_setup.sh
 cd /opt/wowbot && cp .env.example .env && chmod 600 .env && nano .env
 ```
 
-`DISCORD_TOKEN`, `DISCORD_GUILD_ID` und `ANTHROPIC_API_KEY` eintragen. Für `POSTGRES_PASSWORD` ein neues Passwort wählen, zum Beispiel aus `openssl rand -hex 24`. `DATABASE_URL` wird auf dem Server nicht gebraucht.
+`DISCORD_TOKEN`, `DISCORD_GUILD_ID` und `ANTHROPIC_API_KEY` eintragen. Für `POSTGRES_PASSWORD` ein neues Passwort wählen, zum Beispiel aus `openssl rand -hex 24`. `REPORT_CHANNEL_ID` vom PC übernehmen, falls dort gesetzt. `DATABASE_URL` wird auf dem Server nicht gebraucht.
 
 ### 4. Vom PC: Dump hochladen
 
