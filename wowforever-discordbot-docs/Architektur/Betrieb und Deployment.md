@@ -17,7 +17,18 @@ Ablauf in [[deploy.sh]]: Pflichtwerte in `.env` prüfen, Datenbank starten, Imag
 - **Lokal:** [[docker-compose.yml]] startet `db` und `bot`, `ingest` nur im Profil `tools`.
 - **Schnelle Deploys:** [[Dockerfile]] hält Abhängigkeiten in einer eigenen Schicht. Eine reine Code-Änderung dauerte im Test 23 Sekunden.
 - **Neue Abhängigkeit:** Baut die Schicht neu, das dauert einige Minuten.
-- **Logs:** `docker compose logs --tail 50 bot`
+- **Logs:** `docker compose logs --tail 50 bot`, auf 3 Dateien mit je 20 MB begrenzt
+
+## Umzug und Updates
+Die Schritte stehen in `DEPLOY.md`. Die Daten wandern über drei Wege:
+
+| Skript | Zweck |
+|---|---|
+| `db_dump.sh voll` und `db_restore.sh` | Erster Umzug, ersetzt alles |
+| `db_dump.sh wissen` und `db_update_knowledge.sh` | Neue Spieldaten, Meldungen und Fakten bleiben |
+| `db_dump.sh nutzer` | Tägliche Sicherung der Nutzerdaten |
+
+Eingebettet wird immer auf dem PC mit GPU, der Server bekommt nur das Ergebnis. Grund: [[ADR-010 Wissen und Nutzerdaten trennen]].
 
 ## Regeln im Projekt
 - Der Nutzer committet und deployt selbst.

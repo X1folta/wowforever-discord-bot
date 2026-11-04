@@ -1,0 +1,107 @@
+# Deployment auf einem VPS
+
+Der Bot läuft in Docker. Er baut nur ausgehende Verbindungen auf und braucht keine offenen Ports.
+
+## Anforderungen
+
+| Ressource | Mindestens | Warum |
+|---|---|---|
+| RAM | 4 GB | Bot rund 800 MB, Datenbank rund 200 MB, Rest als Cache für den Suchindex |
+| Platte | 40 GB | Rund 9 GB belegt, dazu Platz für Updates und Sicherungen |
+| Betriebssystem | Debian 12 oder Ubuntu 24.04, x86_64 | Lokal nur auf x86_64 getestet |
+
+## Erster Umzug
+
+### 1. Auf dem PC: Daten sichern
+
+In Git Bash im Projektordner:
+
+```bash
+scripts/db_dump.sh voll
+```
+
+### 2. Auf dem Server: einrichten
+
+Als root per SSH anmelden. Läuft SSH nicht auf Port 22, vorher `export SSH_PORT=<Port>` setzen.
+
+```bash
+git clone https://github.com/X1folta/wowforever-discord-bot.git /opt/wowbot
+```
+
+```bash
+bash /opt/wowbot/scripts/vps_setup.sh
+```
+
+### 3. Konfiguration anlegen
+
+```bash
+cd /opt/wowbot && cp .env.example .env && chmod 600 .env && nano .env
+```
+
+`DISCORD_TOKEN`, `DISCORD_GUILD_ID` und `ANTHROPIC_API_KEY` eintragen. Für `POSTGRES_PASSWORD` ein neues Passwort wählen, zum Beispiel aus `openssl rand -hex 24`. `DATABASE_URL` wird auf dem Server nicht gebraucht.
+
+### 4. Vom PC: Dump hochladen
+
+```bash
+scp backups/wowbot-voll-DATUM.dump root@SERVER:/opt/wowbot/
+```
+
+### 5. Lokalen Bot stoppen
+
+Sonst antworten zwei Bots auf jede Frage.
+
+```bash
+docker compose stop bot
+```
+
+### 6. Auf dem Server: einspielen und starten
+
+```bash
+cd /opt/wowbot && bash scripts/db_restore.sh wowbot-voll-DATUM.dump --ersetzen
+```
+
+```bash
+bash scripts/deploy.sh
+```
+
+Beim ersten Start lädt der Bot das Modell (rund 4 GB), das dauert einige Minuten. Das Skript wartet auf den Login.
+
+## Nach dem Umzug
+
+Der Server führt ab jetzt Antworten, Feedback, Meldungen und Fakten. Einen vollen Dump nicht noch einmal einspielen, er würde sie überschreiben.
+
+**Code-Update:** Lokal committen und pushen, dann auf dem Server:
+
+```bash
+cd /opt/wowbot && git pull && bash scripts/deploy.sh
+```
+
+**Wissens-Update:** Das Einbetten braucht die GPU und läuft auf dem PC. Danach:
+
+```bash
+scripts/db_dump.sh wissen
+```
+
+```bash
+scp backups/wowbot-wissen-DATUM.dump root@SERVER:/opt/wowbot/
+```
+
+```bash
+cd /opt/wowbot && bash scripts/db_update_knowledge.sh wowbot-wissen-DATUM.dump
+```
+
+Meldungen und Fakten bleiben dabei erhalten. Solange der Index neu gebaut wird, warten Anfragen an den Bot.
+
+**Sicherung:** Einmal täglich die Nutzerdaten sichern und sieben Stände behalten. Mit `crontab -e` eintragen:
+
+```text
+0 4 * * * cd /opt/wowbot && bash scripts/db_dump.sh nutzer >/dev/null && ls -t backups/wowbot-nutzer-*.dump | tail -n +8 | xargs -r rm
+```
+
+Die Sicherung liegt auf demselben Server. Für den Schutz vor einem Serverausfall gelegentlich auf den PC kopieren.
+
+**Logs:**
+
+```bash
+docker compose logs --tail 50 bot
+```

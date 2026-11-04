@@ -1,7 +1,15 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    # Sonst füllen die Logs auf dem Server mit der Zeit die Platte.
+    max-size: 20m
+    max-file: "3"
+
 services:
   db:
     image: pgvector/pgvector:0.8.7-pg17
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: wowbot
       POSTGRES_USER: wowbot
@@ -20,6 +28,7 @@ services:
   bot:
     build: .
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     environment:
       DATABASE_URL: postgresql://wowbot:${POSTGRES_PASSWORD}@db:5432/wowbot

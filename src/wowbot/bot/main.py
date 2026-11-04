@@ -48,7 +48,9 @@ class WowBot(discord.Client):
         self.settings = settings
         self.tree = app_commands.CommandTree(self)
         self.pool = AsyncConnectionPool(
-            settings.database_url, min_size=1, max_size=4, open=False, configure=configure_async
+            settings.database_url, min_size=1, max_size=4, open=False, configure=configure_async,
+            # Nach einem Datenbank-Neustart sonst ein Fehler bei der ersten Frage.
+            check=AsyncConnectionPool.check_connection,
         )
         self.graph = None
 

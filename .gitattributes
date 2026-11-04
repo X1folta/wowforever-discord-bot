@@ -1,0 +1,2 @@
+# Sonst scheitern die Skripte auf dem Linux-Server an Windows-Zeilenenden.
+*.sh text eol=lf

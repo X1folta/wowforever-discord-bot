@@ -21,6 +21,8 @@ build/
 # Rohdaten werden beim Ingest geladen, nicht eingecheckt
 data/
 models/
+backups/
+*.dump
 
 # Lokale Claude-Einstellungen
 .claude/settings.local.json
