@@ -49,7 +49,7 @@ LAYOUT = (
     )),
     ("Sturmwind", None, (
         ("auktionshaus", TEXT, None, "Berufe und Handel: Wer baut mir das, wer braucht das?"),
-        ("kriegsrat", TEXT, None, "Raid-Termine und Anmeldungen"),
+        ("kriegsrat", TEXT, None, "Raid-Planung, die ersten Raids öffnen am 9. Dezember"),
     )),
     ("Karazhan", None, (
         ("bibliothek", TEXT, None, "/frag stellt Findus eine Frage"),
@@ -70,13 +70,17 @@ Hier trifft sich unsere Gilde für **World of Warcraft: Forever**. Start: <t:{LA
 
 **So geht es los**
 1. Wähle bei <#LEHRER> deinen Main, deine Gruppenrolle und deine Berufe.
-2. Setz dich ins Gasthaus <#GASTHAUS>. Raid-Termine stehen im <#KRIEGSRAT>.
+2. Setz dich ins Gasthaus <#GASTHAUS>. Die ersten Raids öffnen am 9. Dezember, geplant wird dann im <#KRIEGSRAT>.
 
 **Findus, unser Bot**
 - `/frag` beantwortet in der <#BIBLIOTHEK> Fragen zum Spiel auf Deutsch oder Englisch, die Antwort kommt im Thread mit Quellen.
+- Im Thread kannst du einfach weiterfragen, ohne `/frag`. Auch `@Findus` mit einer Frage funktioniert.
+- `[Itemname]` im Chat zeigt eine Karte des Gegenstands, auf Deutsch oder Englisch.
+- `/wer_kann` zeigt, wer einen Beruf, eine Klasse oder Gruppenrolle hat.
+- `/haiku` zeigt das Haiku des Tages, das er jeden Morgen in die Taverne schreibt.
 - 👍 oder 👎 unter einer Antwort hilft, ihn besser zu machen.
 - `/melden` meldet einen Fehler. Stimmt eine Meldung, gilt sie nach der Freigabe durch einen Admin.
-- `/wuerfeln` entscheidet, wer den Loot bekommt. Findus ist dabei völlig unbestechlich.
+- `/wuerfeln` würfelt wie im Spiel, zum Beispiel wenn ihr Loot auslosen wollt.
 Findus kann sich irren, gerade bei neuen Forever-Inhalten. Im Zweifel zählt, was im Spiel steht.
 
 **Wer spielt gerade?**

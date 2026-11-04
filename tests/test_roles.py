@@ -115,7 +115,7 @@ def test_statuses_fit_discord_limit():
 
 
 def test_roll_command_exists():
-    assert [command.name for command in fun_commands()] == ["wuerfeln"]
+    assert [command.name for command in fun_commands(MagicMock())] == ["wuerfeln", "haiku"]
 
 
 def test_flavor_follows_language_and_outcome():

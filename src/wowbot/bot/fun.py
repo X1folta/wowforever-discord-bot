@@ -1,9 +1,12 @@
 """Kleinigkeiten, damit der Bot nicht nur auf Fragen wartet."""
 
 import random
+from datetime import datetime, timezone
 
 import discord
 from discord import app_commands
+
+from wowbot.haiku import HaikuStore, format_haiku
 
 STATUSES = (
     "Würfelt Need auf alles",
@@ -54,7 +57,7 @@ def roll_comment(result: int, highest: int) -> str:
     return ""
 
 
-def fun_commands() -> list:
+def fun_commands(haikus: HaikuStore) -> list:
     @app_commands.command(name="wuerfeln", description="Würfeln wie im Spiel / Roll like in the game")
     @app_commands.describe(bis="Höchste Zahl, sonst 100")
     @app_commands.guild_only()
@@ -65,4 +68,11 @@ def fun_commands() -> list:
             f"🎲 **{name}** würfelt **{result}** (1 bis {bis}).{roll_comment(result, bis)}"
         )
 
-    return [wuerfeln]
+    @app_commands.command(name="haiku", description="Das WoW-Haiku des Tages / Today's WoW haiku")
+    @app_commands.guild_only()
+    async def haiku(interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        text = await haikus.today(datetime.now(timezone.utc).date())
+        await interaction.followup.send(format_haiku(text))
+
+    return [wuerfeln, haiku]

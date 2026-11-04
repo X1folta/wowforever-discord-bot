@@ -39,6 +39,15 @@ class GeneratedAnswer(BaseModel):
     )
 
 
+class FollowUp(BaseModel):
+    is_question: bool = Field(description="Ob die Nachricht eine Frage oder Bitte an den Bot ist")
+    question: str = Field(default="", description="Die eigenständige Frage in der Sprache der Nachricht")
+
+
+class Haiku(BaseModel):
+    text: str = Field(description="Das Haiku, genau drei Zeilen, ohne Überschrift")
+
+
 @dataclass(frozen=True)
 class Completion:
     parsed: BaseModel

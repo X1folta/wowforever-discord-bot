@@ -224,3 +224,25 @@ CREATE TABLE IF NOT EXISTS confirmed_facts (
     active     boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Items direkt aus dem Forever-Client, füllt sich beim ersten Start des Bots von selbst.
+CREATE TABLE IF NOT EXISTS client_items (
+    id             bigint PRIMARY KEY,
+    name_en        text NOT NULL,
+    name_de        text,
+    description    text,
+    description_de text,
+    quality        integer NOT NULL,
+    item_level     integer NOT NULL,
+    required_level integer NOT NULL,
+    inventory_type integer NOT NULL,
+    delay_ms       integer NOT NULL,
+    sell_price     bigint NOT NULL,
+    bonding        integer NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS daily_haikus (
+    day       date PRIMARY KEY,
+    text      text NOT NULL,
+    posted_at timestamptz
+);

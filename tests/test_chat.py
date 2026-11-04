@@ -1,0 +1,222 @@
+import asyncio
+import random
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import discord
+
+from wowbot.bot.chat import ANNOYED_LINES, POKE_LINES, ChatReactor, item_embed
+from wowbot.bot.main import THREAD_HISTORY, WowBot
+from wowbot.bot.roles import members_text, who_command
+from wowbot.followup import format_history, rewrite_followup
+from wowbot.haiku import day_context, format_haiku, is_due
+from wowbot.ingest.client_items import parse_items
+from wowbot.items import ClientItem, find_mentions, without_mentions
+from wowbot.llm import FollowUp
+
+
+class AlwaysReact(random.Random):
+    def random(self):
+        return 0.0
+
+
+class NeverReact(random.Random):
+    def random(self):
+        return 0.99
+
+
+def test_mentions_are_found_without_duplicates():
+    assert find_mentions("Hat wer [Milizdolch] und [milizdolch] oder [Thunderfury]?") == ["Milizdolch", "Thunderfury"]
+
+
+def test_links_code_and_numbers_are_not_items():
+    assert find_mentions("Siehe [Quelle](https://example.org) und `[Code]` und [123]") == []
+    assert find_mentions("```\n[Block]\n```") == []
+
+
+def test_mentions_are_limited_and_can_be_removed():
+    assert len(find_mentions("[aaa] [bbb] [ccc] [ddd]")) == 3
+    assert without_mentions("[Milizdolch] wer braucht das?") == "wer braucht das?"
+
+
+def _item(**changes):
+    values = dict(
+        id=1, name="Milizdolch", description="Scharf", quality=2, item_level=5, required_level=3,
+        inventory_type=13, delay_ms=1500, sell_price=24, bonding=1, url=None, lang="de",
+    )
+    return ClientItem(**{**values, **changes})
+
+
+def test_item_card_uses_rarity_color_and_language():
+    embed = item_embed(_item())
+    assert embed.color.value == 0x1EFF00
+    assert embed.title == "[Milizdolch]"
+    fields = {field.name: field.value for field in embed.fields}
+    assert fields["Platz"] == "Einhändig"
+    assert fields["Tempo"] == "1.50"
+    assert fields["Verkaufspreis"] == "24K"
+
+
+def test_item_card_skips_empty_values():
+    embed = item_embed(_item(required_level=0, delay_ms=0, sell_price=0, bonding=0, description=None, lang="en"))
+    names = [field.name for field in embed.fields]
+    assert names == ["Item Level", "Slot"]
+    assert embed.description is None
+
+
+def test_parse_items_merges_german_and_skips_nameless():
+    header = "ID,Display_lang,Description_lang,OverallQualityID,ItemLevel,RequiredLevel,InventoryType,ItemDelay,SellPrice,Bonding\n"
+    english = header + "5,Dagger,Sharp,2,10,3,13,1500,24,1\n6,,,0,0,0,0,0,0,0\n"
+    german = header + "5,Dolch,,2,10,3,13,1500,24,1\n"
+    assert parse_items(english, german) == [(5, "Dagger", "Dolch", "Sharp", None, 2, 10, 3, 13, 1500, 24, 1)]
+
+
+def test_reaction_needs_a_trigger_and_keeps_a_pause():
+    reactor = ChatReactor(AlwaysReact())
+    assert reactor.reaction(1, "schabernack", "Guten Morgen", 0) is None
+    assert reactor.reaction(1, "schabernack", "Das war ein Wipe", 0) == "🪦"
+    assert reactor.reaction(1, "schabernack", "Noch ein Wipe", 60) is None
+    assert reactor.reaction(2, "schabernack", "Wipe", 60) == "🪦"
+    assert reactor.reaction(1, "schabernack", "Wipe", 601) == "🪦"
+
+
+def test_reaction_is_only_sometimes():
+    assert ChatReactor(NeverReact()).reaction(1, "schabernack", "Wipe", 0) is None
+
+
+def test_quiet_channels_get_no_reactions_or_lines():
+    reactor = ChatReactor(AlwaysReact())
+    assert reactor.reaction(1, "ratssaal", "Wipe", 0) is None
+    assert reactor.line(1, "ratssaal", "ding 60", 0) is None
+
+
+def test_lines_are_rare():
+    reactor = ChatReactor()
+    assert "Stufe 60" in reactor.line(1, "lions-pride-inn", "DING 60!", 0)
+    assert reactor.line(1, "lions-pride-inn", "ding 60", 100) is None
+    assert reactor.line(1, "lions-pride-inn", "ding 60", 3601) is not None
+
+
+def test_word_boundaries_prevent_false_triggers():
+    reactor = ChatReactor(AlwaysReact())
+    assert reactor.reaction(1, "x", "ich wiped mir die Stirn nicht, sondern swiped", 0) == "🪦"
+    assert ChatReactor(AlwaysReact()).reaction(1, "x", "Goldhain ist schön", 0) is None
+    assert ChatReactor(AlwaysReact()).reaction(1, "x", "Kein Gold mehr", 0) == "💰"
+    assert ChatReactor(AlwaysReact()).reaction(1, "x", "Dingo und Wipeout", 0) is None
+
+
+def test_poking_too_often_annoys_him():
+    reactor = ChatReactor()
+    assert reactor.poke(1, 0) in POKE_LINES
+    assert reactor.poke(1, 10) in POKE_LINES
+    assert reactor.poke(1, 20) in ANNOYED_LINES
+    assert reactor.poke(2, 20) in POKE_LINES
+    assert reactor.poke(1, 500) in POKE_LINES
+
+
+def test_history_is_formatted_and_answers_shortened():
+    text = format_history([("Wer?", "x" * 1000), ("Wo?", "Dort")])
+    assert text.startswith("Frage: Wer?\nAntwort: xxx")
+    assert "x" * 601 not in text
+    assert text.endswith("Frage: Wo?\nAntwort: Dort")
+
+
+def test_rewrite_passes_history_and_message():
+    llm = MagicMock()
+    llm.complete = AsyncMock(return_value="ergebnis")
+    result = asyncio.run(rewrite_followup(llm, [("Wer ist Varian?", "Der König")], "und sein Sohn?"))
+    assert result == "ergebnis"
+    _, prompt, schema = llm.complete.await_args.args
+    assert "Wer ist Varian?" in prompt and "und sein Sohn?" in prompt
+    assert schema is FollowUp
+
+
+def test_haiku_is_due_once_after_the_post_time():
+    assert not is_due(datetime(2026, 11, 5, 7, 59, tzinfo=timezone.utc), False)
+    assert is_due(datetime(2026, 11, 5, 8, 0, tzinfo=timezone.utc), False)
+    assert not is_due(datetime(2026, 11, 5, 9, 0, tzinfo=timezone.utc), True)
+
+
+def test_haiku_context_and_format():
+    assert "Donnerstag" in day_context(date(2026, 11, 5))
+    assert "Tag 1 seit" in day_context(date(2026, 11, 5))
+    assert format_haiku("Eins\n\n Zwei \n*Drei*\n") == "**Haiku des Tages**\n*Eins*\n*Zwei*\n*Drei*"
+
+
+def test_members_text_lists_names_sorted_or_says_nobody():
+    assert members_text("Tank", ["bert", "Anna"]) == "**Tank:** Anna, bert"
+    assert "Niemand" in members_text("Tank", [])
+
+
+def test_who_command_rejects_foreign_roles():
+    interaction = MagicMock()
+    interaction.response.send_message = AsyncMock()
+    interaction.guild.roles = []
+    asyncio.run(who_command().callback(interaction, "Admin"))
+    assert interaction.response.send_message.await_args.kwargs["ephemeral"] is True
+
+
+def _bot():
+    bot = SimpleNamespace(
+        user=SimpleNamespace(id=9, mention="<@9>"),
+        reactor=ChatReactor(AlwaysReact()),
+        _post_item_cards=AsyncMock(),
+        _answer_followup=AsyncMock(),
+        _answer_mention=AsyncMock(),
+        _chat_along=AsyncMock(),
+    )
+    return bot
+
+
+def _message(bot, content, thread_owner=None, addressed=False):
+    channel = MagicMock(spec=discord.Thread if thread_owner else discord.TextChannel)
+    channel.owner_id = thread_owner
+    message = MagicMock()
+    message.channel, message.content = channel, content
+    message.mentions = [bot.user] if addressed else []
+    message.author.id = 1
+    message.reply = AsyncMock()
+    return message
+
+
+def _handle(bot, message):
+    asyncio.run(WowBot._handle_message(bot, message))
+
+
+def test_thread_message_becomes_followup():
+    bot = _bot()
+    _handle(bot, _message(bot, "und sein Sohn?", thread_owner=9))
+    bot._answer_followup.assert_awaited_once()
+    bot._chat_along.assert_not_awaited()
+
+
+def test_foreign_thread_is_only_chat():
+    bot = _bot()
+    _handle(bot, _message(bot, "und sein Sohn?", thread_owner=5))
+    bot._answer_followup.assert_not_awaited()
+    bot._chat_along.assert_awaited_once()
+
+
+def test_item_only_in_thread_is_no_followup():
+    bot = _bot()
+    _handle(bot, _message(bot, "[Milizdolch]", thread_owner=9))
+    bot._post_item_cards.assert_awaited_once()
+    bot._answer_followup.assert_not_awaited()
+
+
+def test_mention_with_text_is_a_question_and_alone_a_poke():
+    bot = _bot()
+    _handle(bot, _message(bot, "<@9> wer ist Varian?", addressed=True))
+    assert bot._answer_mention.await_args.args[1] == "wer ist Varian?"
+
+    bot = _bot()
+    message = _message(bot, "<@9>", addressed=True)
+    _handle(bot, message)
+    bot._answer_mention.assert_not_awaited()
+    assert message.reply.await_args.args[0] in POKE_LINES
+
+
+def test_thread_history_is_limited_to_the_thread():
+    assert "channel_id = %s" in THREAD_HISTORY
+    assert "LIMIT %s" in THREAD_HISTORY

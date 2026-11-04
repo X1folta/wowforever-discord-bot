@@ -20,6 +20,17 @@ Die Rolle `Gründervater` vergibt nur ein Admin von Hand. Sie schaltet den priva
 ## Lebendiger Bot
 `src/wowbot/bot/fun.py` enthält `/wuerfeln`, die Statustexte, die alle 20 Minuten wechseln, und einen kurzen Spruch unter jeder Antwort im Stil der Warcraft-3-Arbeiter. Der Spruch hängt der Code an und nicht das Modell, deshalb bleiben Antwort, gespeicherter Text und Goldset unberührt.
 
+## Chat
+`src/wowbot/bot/main.py` wertet jede Nachricht in dieser Reihenfolge aus:
+
+- **Item-Karten:** `[Name]` zeigt eine Karte in Seltenheitsfarbe, ein ähnlicher Name führt zu „Meinst du“, sonst bleibt er still. Daten: Tabelle `client_items` aus dem Forever-Client (wago.tools, Branch `wowf`), die sich beim ersten Start füllt.
+- **Nachfragen:** Im eigenen Thread schreibt `src/wowbot/followup.py` die Nachricht mit dem Verlauf zu einer eigenständigen Frage um und schickt sie durch den normalen Graphen. Dank und Gespräche der Nutzer untereinander bleiben unbeantwortet.
+- **Ansprache:** `@Findus` mit Text gilt als Frage, ohne Text kommt ein Spruch. Wer zu oft stupst, bekommt wie in Warcraft 3 genervte Antworten.
+- **Mitreden:** `src/wowbot/bot/chat.py` reagiert selten und meist nur mit einem Emoji, mit Pausen pro Kanal.
+
+## Haiku des Tages
+`src/wowbot/haiku.py` erzeugt pro Tag ein Haiku und speichert es in `daily_haikus`. Die Prüfung läuft halbstündlich statt zu einer festen Zeit, damit ein Neustart nichts verpasst und nichts doppelt postet.
+
 ## Bilder
 Das Profilbild liegt nur lokal unter `assets/` und ist per `.gitignore` ausgeschlossen, weil Warcraft-Icons Blizzard gehören. Das Server-Icon und der Servername werden von Hand gesetzt, damit der Bot kein Recht zum Verwalten des Servers braucht.
 

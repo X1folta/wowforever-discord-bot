@@ -118,6 +118,10 @@ Die Sicherung liegt auf demselben Server. Für den Schutz vor einem Serverausfal
 docker compose logs --tail 50 bot
 ```
 
+## Discord-Rechte im Developer Portal
+
+Der Bot liest Chat-Nachrichten und die Mitgliederliste. Im [Developer Portal](https://discord.com/developers/applications) unter Bot müssen deshalb **Message Content Intent** und **Server Members Intent** aktiviert sein. Fehlen sie, startet der Bot nicht.
+
 ## Discord-Server einrichten
 
 Legt Kanäle und Rollen an und setzt das Profilbild. Läuft auf dem PC, kann wiederholt werden und braucht keinen Neustart des Bots. Der Knopf im Rollenkanal antwortet erst, wenn der aktuelle Stand deployt ist.

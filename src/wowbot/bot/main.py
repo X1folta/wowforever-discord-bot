@@ -3,6 +3,9 @@ import itertools
 import logging
 import random
 import time
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
+from functools import partial
 
 import discord
 from discord import app_commands
@@ -10,16 +13,21 @@ from discord.ext import tasks
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from wowbot.bot.chat import ChatReactor, item_embed
 from wowbot.bot.commands import correction_commands
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.messages import card_embed, split_message
-from wowbot.bot.roles import RolePanel
+from wowbot.bot.roles import RolePanel, who_command
 from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
 from wowbot.db import apply_schema, configure_async
 from wowbot.embeddings import embed
+from wowbot.followup import rewrite_followup
 from wowbot.graph import build_graph
+from wowbot.haiku import HaikuStore, format_haiku, is_due
+from wowbot.ingest.client_items import load_items
+from wowbot.items import ItemLookup, find_mentions, without_mentions
 from wowbot.links import LinkResolver
 from wowbot.llm import AnthropicLLM
 from wowbot.retrieval import Retriever
@@ -28,6 +36,10 @@ from wowbot.sql_tools import SqlRunner
 
 log = logging.getLogger(__name__)
 FEEDBACK = {"👍": 1, "👎": -1}
+HAIKU_CHANNEL = "lions-pride-inn"
+HISTORY_SIZE = 3
+MIN_QUESTION_LENGTH = 3
+MAX_QUESTION_LENGTH = 500
 ERROR_TEXT = "Das hat gerade nicht geklappt. Bitte versuch es gleich nochmal. / Something went wrong, please try again."
 
 INSERT_ANSWER = """
@@ -41,6 +53,9 @@ UPSERT_FEEDBACK = """
     WHERE EXISTS (SELECT 1 FROM answers WHERE message_id = %(message)s)
     ON CONFLICT (message_id, user_id) DO UPDATE SET value = EXCLUDED.value, created_at = now()
 """
+THREAD_HISTORY = """
+    SELECT question, answer FROM answers WHERE channel_id = %s ORDER BY created_at DESC LIMIT %s
+"""
 DELETE_FEEDBACK = """
     DELETE FROM feedback WHERE message_id = %(message)s AND user_id = %(user)s AND value = %(value)s
 """
@@ -49,7 +64,11 @@ DELETE_FEEDBACK = """
 class WowBot(discord.Client):
     def __init__(self, settings: Settings):
         # Keine Pings durch Nutzereingaben oder Modelltext.
-        super().__init__(intents=discord.Intents.default(), allowed_mentions=discord.AllowedMentions.none())
+        # Beide Rechte müssen im Developer Portal aktiviert sein, sonst startet der Bot nicht.
+        intents = discord.Intents.default()
+        intents.message_content = True
+        intents.members = True
+        super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none())
         self.settings = settings
         self.tree = app_commands.CommandTree(self)
         self.pool = AsyncConnectionPool(
@@ -58,6 +77,12 @@ class WowBot(discord.Client):
             check=AsyncConnectionPool.check_connection,
         )
         self.graph = None
+        self.llm = None
+        self.items = ItemLookup(self.pool)
+        self.haikus = None
+        self.reactor = ChatReactor()
+        # Pro Thread nur eine Nachfrage gleichzeitig, sonst überholen sich die Antworten.
+        self.thread_locks: dict[int, asyncio.Lock] = {}
         self.statuses = itertools.cycle(random.sample(STATUSES, len(STATUSES)))
 
     async def setup_hook(self) -> None:
@@ -66,8 +91,11 @@ class WowBot(discord.Client):
         # Modell vorab laden, sonst läuft die erste Frage ins Warten.
         await asyncio.to_thread(embed, ["warmup"], self.settings.embedding_model)
         corrections = CorrectionStore(self.pool, self.settings.embedding_model)
+        self.llm = AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model)
+        self.haikus = HaikuStore(self.pool, self.llm)
+        await self._load_client_items()
         self.graph = build_graph(
-            AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model),
+            self.llm,
             Retriever(self.pool, self.settings.embedding_model),
             LinkResolver(self.pool),
             CardBuilder(self.pool),
@@ -81,11 +109,12 @@ class WowBot(discord.Client):
             corrections, self.settings.report_threshold, self.settings.report_channel_id
         ):
             self.tree.add_command(command)
-        for command in fun_commands():
+        for command in [*fun_commands(self.haikus), who_command()]:
             self.tree.add_command(command)
         # Der Knopf im Rollenkanal muss auch nach einem Neustart antworten.
         self.add_view(RolePanel())
         self.rotate_status.start()
+        self.post_haiku.start()
         # Guild-Sync wirkt sofort, globale Commands brauchen deutlich länger.
         if self.settings.discord_guild_id:
             guild = discord.Object(id=self.settings.discord_guild_id)
@@ -99,6 +128,7 @@ class WowBot(discord.Client):
 
     async def close(self) -> None:
         self.rotate_status.cancel()
+        self.post_haiku.cancel()
         await self.pool.close()
         await super().close()
 
@@ -112,6 +142,125 @@ class WowBot(discord.Client):
     @rotate_status.before_loop
     async def wait_for_login(self) -> None:
         await self.wait_until_ready()
+
+    # Halbstündlich prüfen statt zu einer festen Zeit, so kommt ein verpasstes Haiku nach einem Neustart nach.
+    @tasks.loop(minutes=30)
+    async def post_haiku(self) -> None:
+        now = datetime.now(timezone.utc)
+        if not is_due(now, await self.haikus.is_posted(now.date())):
+            return
+        channel = discord.utils.get(self.get_all_channels(), name=HAIKU_CHANNEL)
+        if channel is None:
+            log.warning("Kanal %s für das Haiku nicht gefunden", HAIKU_CHANNEL)
+            return
+        await channel.send(format_haiku(await self.haikus.today(now.date())))
+        await self.haikus.mark_posted(now.date())
+
+    @post_haiku.before_loop
+    async def wait_for_login_haiku(self) -> None:
+        await self.wait_until_ready()
+
+    @post_haiku.error
+    async def haiku_failed(self, error: BaseException) -> None:
+        # Sonst gäbe es nach einem einzigen Fehler nie wieder ein Haiku.
+        log.error("Haiku fehlgeschlagen", exc_info=error)
+        await asyncio.sleep(1800)
+        self.post_haiku.restart()
+
+    async def _load_client_items(self) -> None:
+        async with self.pool.connection() as conn:
+            row = await (await conn.execute("SELECT EXISTS (SELECT 1 FROM client_items)")).fetchone()
+        if row[0]:
+            return
+        try:
+            count = await asyncio.to_thread(load_items, self.settings.database_url)
+            log.info("%d Items aus dem Forever-Client geladen", count)
+        except Exception:
+            # Der Bot soll auch starten, wenn nur die Item-Karten fehlen.
+            log.exception("Items konnten nicht geladen werden")
+
+    async def on_message(self, message: discord.Message) -> None:
+        if message.author.bot or message.guild is None:
+            return
+        try:
+            await self._handle_message(message)
+        except Exception:
+            log.exception("Nachricht konnte nicht verarbeitet werden")
+
+    async def _handle_message(self, message: discord.Message) -> None:
+        channel, text = message.channel, message.content
+        mentions = find_mentions(text)
+        if mentions:
+            await self._post_item_cards(message, mentions)
+        own_thread = isinstance(channel, discord.Thread) and channel.owner_id == self.user.id
+        addressed = self.user in message.mentions
+        # Nur ein Item im Thread ist keine Nachfrage, die Karte reicht dann.
+        question = without_mentions(text.replace(self.user.mention, "").replace(f"<@!{self.user.id}>", "")).strip()
+        if own_thread and len(question) >= MIN_QUESTION_LENGTH:
+            await self._answer_followup(message, question[:MAX_QUESTION_LENGTH])
+        elif addressed and len(question) >= MIN_QUESTION_LENGTH:
+            await self._answer_mention(message, question[:MAX_QUESTION_LENGTH])
+        elif addressed:
+            await message.reply(self.reactor.poke(message.author.id, time.monotonic()), mention_author=False)
+        elif not mentions and not own_thread:
+            await self._chat_along(message)
+
+    async def _post_item_cards(self, message: discord.Message, names: list[str]) -> None:
+        for name in names:
+            item = await self.items.exact(name)
+            if item:
+                await message.reply(embed=item_embed(item), mention_author=False)
+                continue
+            suggestion = await self.items.suggestion(name)
+            if suggestion:
+                await message.reply(f"Meinst du **[{suggestion}]**?", mention_author=False)
+
+    async def _chat_along(self, message: discord.Message) -> None:
+        channel_name, now = getattr(message.channel, "name", ""), time.monotonic()
+        line = self.reactor.line(message.channel.id, channel_name, message.content, now)
+        if line:
+            await message.reply(line, mention_author=False)
+            return
+        emoji = self.reactor.reaction(message.channel.id, channel_name, message.content, now)
+        if emoji:
+            await message.add_reaction(emoji)
+
+    async def _answer_followup(self, message: discord.Message, text: str) -> None:
+        lock = self.thread_locks.setdefault(message.channel.id, asyncio.Lock())
+        async with lock, message.channel.typing():
+            async with self.pool.connection() as conn:
+                rows = await (await conn.execute(THREAD_HISTORY, (message.channel.id, HISTORY_SIZE))).fetchall()
+            # Die Abfrage liefert das Neueste zuerst, das Modell liest den Verlauf von oben nach unten.
+            rewritten = await rewrite_followup(self.llm, [tuple(row) for row in reversed(rows)], text)
+            if not rewritten.parsed.is_question or not rewritten.parsed.question.strip():
+                return
+            await self._run_question(
+                rewritten.parsed.question.strip(), message.author.id, message.channel.send,
+                extra_tokens=(rewritten.input_tokens, rewritten.output_tokens),
+            )
+
+    async def _answer_mention(self, message: discord.Message, question: str) -> None:
+        async with message.channel.typing():
+            thread = await open_answer_thread(message.channel, message, question[:90])
+            await self._run_question(question, message.author.id, (thread or message.channel).send)
+
+    async def _run_question(
+        self,
+        question: str,
+        user_id: int,
+        send: Callable[..., Awaitable[discord.Message]],
+        extra_tokens: tuple[int, int] = (0, 0),
+    ) -> None:
+        started = time.monotonic()
+        try:
+            state = await self.graph.ainvoke({"question": question})
+        except Exception:
+            log.exception("Frage fehlgeschlagen")
+            await send(ERROR_TEXT)
+            return
+        state["input_tokens"] += extra_tokens[0]
+        state["output_tokens"] += extra_tokens[1]
+        await post_answer(self, state, send, question, user_id, int((time.monotonic() - started) * 1000))
 
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
         await self._feedback(payload, UPSERT_FEEDBACK)
@@ -140,6 +289,41 @@ async def open_answer_thread(channel, header: discord.abc.Snowflake, name: str) 
         return None
 
 
+async def post_answer(
+    bot: WowBot,
+    state: dict,
+    send: Callable[..., Awaitable[discord.Message]],
+    question: str,
+    user_id: int,
+    latency_ms: int,
+) -> None:
+    message = None
+    parts = with_flavor(split_message(state["answer"]), state["language"], state.get("answered"))
+    for index, part in enumerate(parts):
+        # Die Karte hängt am letzten Teil. Links in <> erzeugen keine Vorschau.
+        extra = {}
+        if index == len(parts) - 1 and state.get("card"):
+            extra["embed"] = card_embed(state["card"])
+        message = await send(part, **extra)
+
+    async with bot.pool.connection() as conn:
+        await conn.execute(
+            INSERT_ANSWER,
+            (
+                message.id, message.channel.id, user_id, question, state["answer"],
+                state["language"], Jsonb(state["sources"]),
+                state["input_tokens"], state["output_tokens"], latency_ms,
+            ),
+        )
+    for emoji in FEEDBACK:
+        await message.add_reaction(emoji)
+    log.info(
+        "Antwort: lang=%s route=%s beantwortet=%s %d ms, %d/%d Tokens",
+        state["language"], state.get("route"), state.get("answered"), latency_ms,
+        state["input_tokens"], state["output_tokens"],
+    )
+
+
 def ask_command(bot: WowBot) -> app_commands.Command:
     @app_commands.command(name="frag", description="Frag den WoW-Forever-Bot / Ask the WoW Forever bot")
     @app_commands.describe(frage="Deine Frage auf Deutsch oder Englisch")
@@ -159,39 +343,11 @@ def ask_command(bot: WowBot) -> app_commands.Command:
         try:
             header = await interaction.followup.send(f"> {discord.utils.escape_markdown(frage)}", wait=True)
             thread = await open_answer_thread(interaction.channel, header, frage[:90])
-
-            message = None
-            parts = with_flavor(split_message(state["answer"]), state["language"], state.get("answered"))
-            for index, part in enumerate(parts):
-                # Die Karte hängt am letzten Teil. Links in <> erzeugen keine Vorschau.
-                extra = {}
-                if index == len(parts) - 1 and state.get("card"):
-                    extra["embed"] = card_embed(state["card"])
-                if thread:
-                    message = await thread.send(part, **extra)
-                else:
-                    message = await interaction.followup.send(part, wait=True, **extra)
-
-            async with bot.pool.connection() as conn:
-                await conn.execute(
-                    INSERT_ANSWER,
-                    (
-                        message.id, message.channel.id, interaction.user.id, frage, state["answer"],
-                        state["language"], Jsonb(state["sources"]),
-                        state["input_tokens"], state["output_tokens"], latency_ms,
-                    ),
-                )
-            for emoji in FEEDBACK:
-                await message.add_reaction(emoji)
+            send = thread.send if thread else partial(interaction.followup.send, wait=True)
+            await post_answer(bot, state, send, frage, interaction.user.id, latency_ms)
         except Exception:
             log.exception("Antwort konnte nicht zugestellt werden")
             await interaction.followup.send(ERROR_TEXT)
-            return
-        log.info(
-            "Antwort: lang=%s route=%s beantwortet=%s %d ms, %d/%d Tokens",
-            state["language"], state.get("route"), state.get("answered"), latency_ms,
-            state["input_tokens"], state["output_tokens"],
-        )
 
     return frag
 

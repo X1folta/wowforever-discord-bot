@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass
 
 import discord
+from discord import app_commands
 
 log = logging.getLogger(__name__)
 
@@ -122,3 +123,31 @@ class RolePanel(discord.ui.View):
     async def open_menu(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         owned = {role.name for role in interaction.user.roles}
         await interaction.response.send_message(summary(owned), view=RoleMenu(owned), ephemeral=True)
+
+
+def members_text(role_name: str, names: list[str]) -> str:
+    if not names:
+        return f"Niemand hat die Rolle **{role_name}** gewählt. Das Menü ist beim Klassenlehrer."
+    listed = ", ".join(discord.utils.escape_markdown(name) for name in sorted(names, key=str.casefold))
+    return f"**{role_name}:** {listed}"
+
+
+def who_command() -> app_commands.Command:
+    names = [role.name for group in ROLE_GROUPS for role in group.roles]
+
+    @app_commands.command(name="wer_kann", description="Wer hat diesen Beruf, diese Klasse oder Gruppenrolle?")
+    @app_commands.describe(rolle="Zum Beispiel Schneiderei, Tank oder Magier")
+    @app_commands.guild_only()
+    async def wer_kann(interaction: discord.Interaction, rolle: str) -> None:
+        role = discord.utils.get(interaction.guild.roles, name=rolle) if rolle in names else None
+        if role is None:
+            await interaction.response.send_message(f"Die Rolle {rolle} gibt es hier nicht.", ephemeral=True)
+            return
+        await interaction.response.send_message(members_text(role.name, [m.display_name for m in role.members]))
+
+    @wer_kann.autocomplete("rolle")
+    async def complete(_interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+        matches = [name for name in names if current.casefold() in name.casefold()]
+        return [app_commands.Choice(name=name, value=name) for name in matches[:25]]
+
+    return wer_kann
