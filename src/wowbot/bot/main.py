@@ -1,14 +1,19 @@
 import asyncio
+import itertools
 import logging
+import random
 import time
 
 import discord
 from discord import app_commands
+from discord.ext import tasks
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from wowbot.bot.commands import correction_commands
+from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.messages import card_embed, split_message
+from wowbot.bot.roles import RolePanel
 from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
@@ -53,6 +58,7 @@ class WowBot(discord.Client):
             check=AsyncConnectionPool.check_connection,
         )
         self.graph = None
+        self.statuses = itertools.cycle(random.sample(STATUSES, len(STATUSES)))
 
     async def setup_hook(self) -> None:
         await asyncio.to_thread(apply_schema, self.settings.database_url)
@@ -75,6 +81,11 @@ class WowBot(discord.Client):
             corrections, self.settings.report_threshold, self.settings.report_channel_id
         ):
             self.tree.add_command(command)
+        for command in fun_commands():
+            self.tree.add_command(command)
+        # Der Knopf im Rollenkanal muss auch nach einem Neustart antworten.
+        self.add_view(RolePanel())
+        self.rotate_status.start()
         # Guild-Sync wirkt sofort, globale Commands brauchen deutlich länger.
         if self.settings.discord_guild_id:
             guild = discord.Object(id=self.settings.discord_guild_id)
@@ -87,11 +98,20 @@ class WowBot(discord.Client):
         log.info("Slash-Commands synchronisiert: %s", [c.name for c in synced])
 
     async def close(self) -> None:
+        self.rotate_status.cancel()
         await self.pool.close()
         await super().close()
 
     async def on_ready(self) -> None:
         log.info("Eingeloggt als %s", self.user)
+
+    @tasks.loop(minutes=20)
+    async def rotate_status(self) -> None:
+        await self.change_presence(activity=discord.CustomActivity(name=next(self.statuses)))
+
+    @rotate_status.before_loop
+    async def wait_for_login(self) -> None:
+        await self.wait_until_ready()
 
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
         await self._feedback(payload, UPSERT_FEEDBACK)
@@ -141,7 +161,7 @@ def ask_command(bot: WowBot) -> app_commands.Command:
             thread = await open_answer_thread(interaction.channel, header, frage[:90])
 
             message = None
-            parts = split_message(state["answer"])
+            parts = with_flavor(split_message(state["answer"]), state["language"], state.get("answered"))
             for index, part in enumerate(parts):
                 # Die Karte hängt am letzten Teil. Links in <> erzeugen keine Vorschau.
                 extra = {}

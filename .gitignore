@@ -24,6 +24,9 @@ models/
 backups/
 *.dump
 
+# Warcraft-Icons gehören Blizzard und bleiben lokal
+assets/
+
 # Lokale Claude-Einstellungen
 .claude/settings.local.json
 

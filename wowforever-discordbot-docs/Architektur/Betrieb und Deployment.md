@@ -30,6 +30,9 @@ Die Schritte stehen in `DEPLOY.md`. Die Daten wandern über drei Wege:
 
 Eingebettet wird immer auf dem PC mit GPU, der Server bekommt nur das Ergebnis. Grund: [[ADR-010 Wissen und Nutzerdaten trennen]].
 
+## Discord-Server
+Kanäle, Rollen und Profilbild richtet `scripts/setup_discord.py` ein. Details: [[Discord-Server]].
+
 ## Regeln im Projekt
 - Der Nutzer committet und deployt selbst.
 - Container, Images und laufende Prozesse werden nur nach Freigabe geändert.

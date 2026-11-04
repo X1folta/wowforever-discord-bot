@@ -117,3 +117,13 @@ Die Sicherung liegt auf demselben Server. Für den Schutz vor einem Serverausfal
 ```bash
 docker compose logs --tail 50 bot
 ```
+
+## Discord-Server einrichten
+
+Legt Kanäle und Rollen an und setzt das Profilbild. Läuft auf dem PC, kann wiederholt werden und braucht keinen Neustart des Bots. Der Knopf im Rollenkanal antwortet erst, wenn der aktuelle Stand deployt ist.
+
+```bash
+.venv/Scripts/python.exe scripts/setup_discord.py
+```
+
+Fehlen dem Bot Rechte, gibt das Skript einen Link aus, über den du sie erteilst. Die ausgegebene `REPORT_CHANNEL_ID` trägst du in die `.env` auf dem Server ein. Ein neues Profilbild legst du als `assets/findus-avatar.png` ab und setzt es mit `--neues-bild`. Das Bild bleibt lokal und kommt nicht ins Repo. Server-Icon und Servername stellst du von Hand in den Servereinstellungen ein. Die Rolle `Gründervater` vergibst du ebenfalls von Hand.
