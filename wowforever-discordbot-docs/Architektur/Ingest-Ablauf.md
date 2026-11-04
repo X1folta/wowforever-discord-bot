@@ -15,5 +15,6 @@ tags:
 | 3. Fakten | [[facts.py]] | `entities.facts`, `zones` | Sekunden, kein Embedding |
 | 4. Wiki | [[wiki_links.py]] | `wiki_links`, Wiki-Werte in `facts` | rund 30 bis 45 Minuten, vor allem Wartezeit |
 | 5. Gebiete | [[areas.py]] | `areas` | Sekunden, kein Embedding |
+| 6. Wiki-Text | [[wiki_text.py]] | `entities` und `chunks` mit Art `wiki` | Download rund 1 Stunde, Einbetten wenige Minuten auf der GPU |
 
 Nur Schritt 2 embeddet. Das folgt aus [[ADR-003 Suchtext und Fakten trennen]]. Durch [[Hash-basierter Ingest]] verarbeitet er nur Geändertes.

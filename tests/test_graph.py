@@ -5,8 +5,8 @@ from wowbot.graph import MIXED_NOTICE, REFUSALS, SQL_SOURCE, build_graph, format
 from wowbot.links import LinkTarget
 from wowbot.llm import Completion, GeneratedAnswer, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch, ZoneInfo, choose_fuzzy
-from wowbot.provenance import STATUS_TEXT, FALLBACK, FOREVER_DATA, FOREVER_WIKI
-from wowbot.retrieval import Hit, fts_query, reciprocal_rank_fusion
+from wowbot.provenance import STATUS_TEXT, FALLBACK, FOREVER_DATA, FOREVER_WIKI, WIKI_FOREVER, WIKI_OTHER
+from wowbot.retrieval import Hit, focus_query, fts_query, limit_wiki_sections, reciprocal_rank_fusion
 from wowbot.sql_tools import UnsafeSql
 
 
@@ -88,12 +88,21 @@ class FakePlaces:
         return ZoneInfo(zone, ["Schlingendorntal"], 112, "https://wiki/STV_(Classic)")
 
 
+class FakeCorrections:
+    def __init__(self, facts=()):
+        self.facts = list(facts)
+
+    async def relevant(self, queries, lang):
+        return self.facts
+
+
 WIKI = LinkTarget("quest", 2, "Sharptalon's Claw", "Klaue von Scharfkralle", "https://wiki/a_(quest)")
 
 
-def run(llm, hits, targets=(), sql=None, places=()):
+def run(llm, hits, targets=(), sql=None, places=(), facts=()):
     graph = build_graph(
-        llm, FakeSearcher(hits), FakeLinker(targets), FakeCarder(), sql or FakeSql([]), FakePlaces(places), 8
+        llm, FakeSearcher(hits), FakeLinker(targets), FakeCarder(), sql or FakeSql([]), FakePlaces(places),
+        FakeCorrections(facts), 8,
     )
     return asyncio.run(graph.ainvoke({"question": "Frage?"}))
 
@@ -348,3 +357,115 @@ def test_fuzzy_ignores_weak_matches():
 def test_same_zone_under_two_names_is_no_ambiguity():
     rows = [("Stormwind", "Stormwind City", False, 0.67), ("Stormwind City", "Stormwind City", False, 0.47)]
     assert choose_fuzzy("Stormwing", rows).corrected_to == "Stormwind"
+
+
+def test_experience_query_says_values_are_incomplete():
+    plan = "SELECT count(*) FROM quests WHERE experience = 0"
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan])
+    assert "Erfahrung ist nur für einen Teil" in run(llm, [], sql=FakeSql([[{"count": 3}]]))["answer"]
+
+
+def test_money_query_has_no_questiedb_status():
+    plan = "SELECT money_copper FROM quests"
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan])
+    assert "QuestieDB" not in run(llm, [], sql=FakeSql([[{"money_copper": 100}]]))["answer"]
+
+
+def test_context_names_the_query_behind_a_number():
+    plan = "SELECT count(*) FROM quest_classes WHERE class = 'druid'"
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan])
+    run(llm, [], sql=FakeSql([[{"count": 86}]]))
+    assert f"Abfrage: {plan}" in llm.prompts[2]
+
+
+def wiki_hit(version="general", entity_id=7000, page=7):
+    return Hit(
+        "wiki", entity_id, "Molten Core", None, False, "1", "en", "Warcraft Wiki: Molten Core", 1.0,
+        {"version": version, "page_id": page, "url": "https://wiki/MC"},
+    )
+
+
+def test_wiki_answer_names_the_version_status():
+    reply = answer(ids=("wiki:7000",))
+    result = run(FakeLLM("de", reply), [wiki_hit()], [LinkTarget("wiki", 7000, "Molten Core", None, "https://wiki/MC", "Molten Core")])
+    assert STATUS_TEXT[WIKI_OTHER]["de"] in result["answer"]
+    assert result["card"] is None
+
+
+def test_forever_wiki_answer_has_forever_status():
+    reply = answer(ids=("wiki:7000",))
+    result = run(FakeLLM("en", reply), [wiki_hit("forever")], [LinkTarget("wiki", 7000, "Isle", None, "https://wiki/I", "Isle")])
+    assert STATUS_TEXT[WIKI_FOREVER]["en"] in result["answer"]
+
+
+def test_sections_of_one_page_share_a_link():
+    hits = [wiki_hit(entity_id=7000), wiki_hit(entity_id=7001)]
+    target = "https://wiki/MC"
+    targets = [LinkTarget("wiki", i, "Molten Core", None, target, "Molten Core") for i in (7000, 7001)]
+    result = run(FakeLLM("de", answer(ids=("wiki:7000", "wiki:7001"))), hits, targets)
+    assert result["answer"].count("Mehr im Warcraft Wiki") == 1
+    assert result["answer"].split("Mehr im Warcraft Wiki")[1].count(target) == 1
+
+
+def test_one_wiki_page_cannot_fill_all_places():
+    hits = [wiki_hit(entity_id=7000 + i) for i in range(6)] + [hit()]
+    kept = limit_wiki_sections(hits, 8)
+    assert len([h for h in kept if h.kind == "wiki"]) == 3 and any(h.kind == "quest" for h in kept)
+
+
+def test_game_name_is_removed_from_search_unless_nothing_else_remains():
+    assert focus_query("Warlock abilities in World of Warcraft: Forever") == "Warlock abilities in"
+    assert focus_query("WoW Forever") == "WoW Forever"
+    assert focus_query("Classic+ Hogger") == "Hogger"
+
+
+def test_empty_sql_result_falls_back_to_search():
+    llm = FakeLLM("de", answer(), route="sql")
+    result = run(llm, [hit()], sql=FakeSql([[]]))
+    assert result["answered"] is True and "ctx" in llm.prompts[-1]
+
+
+def test_english_refusal_drops_a_german_reason():
+    gap = GeneratedAnswer(answerable=False, answer="", source_ids=[], missing="Im Ergebnis fehlt eine Quest.")
+    result = run(FakeLLM("en", gap), [hit(lang="en")])
+    assert result["answer"] == REFUSALS["en"]
+
+
+def test_english_refusal_keeps_an_english_reason():
+    gap = GeneratedAnswer(answerable=False, answer="", source_ids=[], missing="My data has no such quest.")
+    assert "My data has no such quest." in run(FakeLLM("en", gap), [hit(lang="en")])["answer"]
+
+
+def test_forever_section_beats_a_slightly_better_retail_section():
+    general = Hit("wiki", 1, "Class", None, False, "1", "en", "c", 0.05, {"version": "general", "page_id": 1})
+    forever = Hit("wiki", 2, "Isle", None, False, "1", "en", "c", 0.04, {"version": "forever", "page_id": 2})
+    assert [h.id for h in limit_wiki_sections([general, forever], 8)] == [2, 1]
+
+
+FACT = Hit("fact", 5, "Bestätigte Angabe", None, False, "manual", "de", "Forever hat neun Klassen.", 1.0)
+
+
+def test_confirmed_fact_reaches_the_model_and_is_marked():
+    llm = FakeLLM("de", answer(ids=("fact:5",), text="Es gibt **neun** Klassen."))
+    result = run(llm, [hit()], facts=[FACT])
+    assert 'id="fact:5"' in llm.prompts[1] and "Forever hat neun Klassen." in llm.prompts[1]
+    assert result["answered"] is True and result["card"] is None
+    assert "von einem Admin dieses Servers bestätigte" in result["answer"]
+    assert {"kind": "fact", "id": 5} in result["sources"]
+
+
+def test_fact_also_counts_on_the_sql_route():
+    llm = FakeLLM("de", answer(ids=("fact:5", SQL_SOURCE)), route="sql", plans=["SELECT count(*) FROM quests"])
+    result = run(llm, [], sql=FakeSql([[{"count": 1}]]), facts=[FACT])
+    assert 'id="fact:5"' in llm.prompts[-1]
+    assert "von einem Admin" in result["answer"]
+
+
+def test_fact_not_cited_leaves_no_note():
+    result = run(FakeLLM("de", answer()), [hit()], facts=[FACT])
+    assert "von einem Admin" not in result["answer"]
+
+
+def test_only_a_fact_can_answer_without_any_search_hit():
+    result = run(FakeLLM("de", answer(ids=("fact:5",))), [], facts=[FACT])
+    assert result["answered"] is True and "Keine Wiki-Seite" not in result["answer"]

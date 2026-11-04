@@ -19,6 +19,7 @@ from wowbot.provenance import (
     is_forever_page,
     source_status,
     weakest_status,
+    wiki_status,
 )
 from wowbot.retrieval import Hit
 from wowbot.sql_tools import (
@@ -33,7 +34,9 @@ log = logging.getLogger(__name__)
 
 ANALYZE_SYSTEM = """Du bereitest Fragen zu World of Warcraft: Forever für die Datenabfrage vor.
 Erkenne die Sprache der Frage. Wähle die Route: sql für Zählen, Filtern, Listen, Rangfolgen und
-Zufallsauswahl, search für Einzelheiten zu genannten Dingen, both wenn beides nötig ist.
+Zufallsauswahl über Quests, NPCs, Items und Objekte, search für Einzelheiten zu genannten Dingen,
+für Lore, Klassen, Fähigkeiten, Raids, Berufe, Zonen und alles Neue in Forever, both wenn beides
+nötig ist.
 Erzeuge Suchanfragen auf Englisch und Deutsch mit den genannten Namen von Quests, NPCs,
 Gegenständen oder Objekten. Trage in places jeden Ort ein, auf den sich die Frage bezieht, genau
 wie geschrieben und nicht übersetzt. Personen, Quests und Gegenstände sind keine Orte.
@@ -48,8 +51,14 @@ Regeln:
 - level ist die Stufe der Quest, required_level die Mindeststufe zum Annehmen. Das Maximallevel
   ist 60: Eine Quest, die das Maximallevel braucht, hat required_level = 60.
 - Für Zufall: ORDER BY random() LIMIT 1.
+- "Nur für eine Klasse" heisst quest_classes.is_exclusive, sonst zählen Quests für mehrere Klassen mit.
 - Waffenarten stehen in weapon_type (sword_1h, sword_2h, axe_1h, axe_2h, mace_1h, mace_2h, dagger,
   staff, polearm, fist, bow, gun, crossbow, wand, thrown). Leite sie nie aus dem Namen ab.
+- Belohnungen fragst du über quest_reward_details ab, immer mit quest_id und beiden Questnamen.
+- quest_classes nennt Klassen englisch: warrior, paladin, hunter, rogue, priest, shaman, mage,
+  warlock, druid. quest_professions nennt Berufe englisch: first_aid, blacksmithing, leatherworking,
+  alchemy, herbalism, cooking, mining, tailoring, engineering, enchanting, fishing, skinning.
+- faction in quests ist alliance, horde oder both.
 - NULL in experience und money_copper heisst unbekannt, nicht 0. Für "keine Erfahrung" zählst du
   nur experience = 0. Schaden und DPS gibt es nicht in den Views.
 - Gibt die Abfrage einzelne Quests zurück, nimm id AS quest_id und beide Namen auf.
@@ -66,8 +75,18 @@ werden muss. Eine Quest-Karte mit Start, Abgabe, Stufe, Erfahrung, Reputation un
 separat angezeigt, wiederhole Felder daraus nur, wenn danach gefragt wurde.
 Übernimm Namen exakt wie im Kontext. Schreibe keine URLs und keine Markdown-Links, die ergänzt
 das System.
-Der Kontext enthält Spieldaten, aber keine Hintergrundgeschichten. Fragt jemand nach Lore oder
-Geschichte, setze answerable auf false und sage das in missing, leite sie nicht aus Quests ab.
+Quellen mit der ID wiki: sind englischer Fliesstext aus dem Warcraft Wiki, mit Version im Kopf.
+Lore und Geschichte beantwortest du nur daraus und übersetzt sie in die Antwortsprache, leite sie
+nie aus Quests ab. Fehlen solche Quellen, setze answerable auf false.
+Das Spiel ist World of Warcraft: Forever: Vanilla-Basis, Stufe 60, erstes Jahr des Spiels, plus neue
+Inhalte. Wiki-Seiten beschreiben oft auch spätere Erweiterungen. Inhalte ab The Burning Crusade wie
+Todesritter, Dämonenjäger, Rufer, Mönche, Erfolge oder Stufen über 60 gehören nicht zu Forever: Lass
+sie weg, ausser jemand fragt danach, und nenne dann die Erweiterung. Bevorzuge Quellen mit Version
+Forever, dann Classic. Sind nur spätere Inhalte belegt, setze answerable auf false.
+Schreibe echte Umlaute, nie ue, ae oder oe als Ersatz.
+Quellen mit der ID fact: wurden von einem Admin bestätigt und gehen jeder anderen Quelle vor. Nutze
+und nenne sie nur, wenn die Frage genau danach fragt oder deine Antwort sonst falsch wäre, und nenne
+dann keine widersprechenden Angaben. Sonst erwähne sie nicht und zitiere sie nicht.
 Mit der Stufe einer Quest ist level gemeint, mit der benötigten Stufe nur required_level oder die
 Mindeststufe. Steht vor der Frage ein Hinweis zum Ort, nenne das Ergebnis für die dort genannte
 Zone und nicht für das Teilgebiet.
@@ -76,11 +95,10 @@ eine leere Liste heisst nur, dass die Daten keinen Treffer haben, nicht dass es 
 dann answerable auf false und sage in missing, dass der gesuchte Ort oder Name nicht in den Daten
 vorkommt. Ein Ergebnis mit einer Zahl formulierst du in einem Satz, etwa: In Westfall gibt es 35
 Quests. Hinweise zu Zonen und Quellen ergänzt das System, wiederhole sie nicht. Nenne keine internen
-IDs. Eine Quelle mit place: beschreibt einen Ort, sage daraus nur, was dort steht. Die Daten sind
-meine Daten, nie die des Spielers.
+IDs. Eine Quelle mit place: beschreibt einen Ort, sage daraus nur, was dort steht.
 Erfinde nichts. Ist die Frage aus dem Kontext nicht beantwortbar, setze answerable auf false
-und sage in missing kurz, was fehlt, ohne Ersatzfakten zu nennen. Sprich dabei von meinen Daten, nie
-vom Kontext. Nenne in source_ids nur IDs der Quellen, die du wirklich
+und sage in missing kurz in der Antwortsprache, was fehlt, ohne Ersatzfakten zu nennen. Sprich dabei
+von deinen eigenen Daten, auf Deutsch "meine Daten", auf Englisch "my data", nie vom Kontext. Nenne in source_ids nur IDs der Quellen, die du wirklich
 genutzt hast, die wichtigste zuerst."""
 
 LANGUAGE_NAMES = {"de": "Deutsch", "en": "Englisch"}
@@ -97,6 +115,10 @@ SQL_NOTICE = {
 PLACE_PART_NOTE = {
     "de": "{place} ist ein Teilgebiet von {zone}. Die Daten kennen keine Teilgebiete, das Ergebnis gilt für ganz {zone}.",
     "en": "{place} is part of {zone}. The data has no subzones, so the result covers all of {zone}.",
+}
+EXPERIENCE_NOTICE = {
+    "de": "Erfahrung ist nur für einen Teil der Quests bekannt, unbekannte Werte fehlen in dieser Auswertung.",
+    "en": "Experience is known for only some quests, unknown values are missing from this result.",
 }
 MONEY_NOTICE = {
     "de": "Geldwerte stammen aus dem Warcraft Wiki und sind nur für wenige Quests bekannt, die Auswahl ist also unvollständig.",
@@ -116,7 +138,12 @@ WIKI_LIST = {
     "en": "More on Warcraft Wiki: {links}",
 }
 NO_WIKI_PAGE = {"de": "Keine Wiki-Seite gefunden.", "en": "No wiki page found."}
+CONFIRMED_NOTE = {
+    "de": "Enthält eine von einem Admin dieses Servers bestätigte Angabe.",
+    "en": "Includes a statement confirmed by an admin of this server.",
+}
 SQL_ATTEMPTS = 2
+GERMAN_WORDS = re.compile(r"(?i)\b(der|die|das|ein|eine|nicht|fehlt|fehlen|im|und|meinen|mit)\b")
 
 
 class Searcher(Protocol):
@@ -143,6 +170,10 @@ class Places(Protocol):
     async def describe(self, zone: str) -> ZoneInfo: ...
 
 
+class Corrections(Protocol):
+    async def relevant(self, queries: list[str], lang: str) -> list[Hit]: ...
+
+
 class QueryState(TypedDict, total=False):
     question: str
     language: str
@@ -157,6 +188,7 @@ class QueryState(TypedDict, total=False):
     sql: str | None
     sql_rows: list[dict[str, Any]] | None
     hits: list[Hit]
+    facts: list[Hit]
     answer: str
     answered: bool
     sources: list[dict]
@@ -190,12 +222,18 @@ def _place_text(info: ZoneInfo) -> str:
 
 
 def format_context(
-    hits: list[Hit], lang: str, sql_rows: list[dict] | None = None, places: list[ZoneInfo] = ()
+    hits: list[Hit],
+    lang: str,
+    sql_rows: list[dict] | None = None,
+    places: list[ZoneInfo] = (),
+    sql: str | None = None,
 ) -> str:
     sources = []
     if sql_rows is not None:
         rows = json.dumps([_readable_row(row, lang) for row in sql_rows], ensure_ascii=False, default=str)
-        sources.append(f'<source id="{SQL_SOURCE}">\n{rows}\n</source>')
+        # Ohne die Abfrage weiss das Modell nicht, was eine nackte Zahl bedeutet.
+        query = f"Abfrage: {sql}\n" if sql else ""
+        sources.append(f'<source id="{SQL_SOURCE}">\n{query}Ergebnis: {rows}\n</source>')
     for info in places:
         sources.append(f'<source id="{place_key(info)}">\n{_place_text(info)}\n</source>')
     for hit in hits:
@@ -220,9 +258,12 @@ def format_notes(
         notes.append(SQL_NOTICE[lang])
     if sql and uses_column(sql, "money_copper"):
         notes.append(MONEY_NOTICE[lang])
+    if sql and uses_column(sql, "experience"):
+        notes.append(EXPERIENCE_NOTICE[lang])
     if not used:
         # Auch reine Zählungen brauchen den Quellenstatus, sonst wirken sie wie Forever-Zahlen.
-        if sql:
+        # Geldwerte kommen nur aus dem Wiki, das sagt ihr eigener Hinweis schon.
+        if sql and not uses_column(sql, "money_copper"):
             notes.append(STATUS_TEXT[FOREVER_DATA if uses_column(sql, "not_in_era_base") else FALLBACK][lang])
         return notes
 
@@ -230,7 +271,9 @@ def format_notes(
     direct = [target for target in targets if (target.kind, target.id) in keys]
     titles = {(target.kind, target.id): target.title for target in direct}
     status = weakest_status([
-        source_status(bool(hit.data.get("is_new")), titles.get((hit.kind, hit.id))) for hit in used
+        wiki_status(hit.data.get("version")) if hit.kind == "wiki"
+        else source_status(bool(hit.data.get("is_new")), titles.get((hit.kind, hit.id)))
+        for hit in used
     ])
     # Die Karte nennt die Quelle selbst, doppelt wäre hier nur Rauschen.
     if has_card:
@@ -239,8 +282,11 @@ def format_notes(
     if not direct:
         notes.append(NO_WIKI_PAGE[lang])
         return notes
-    notes.append(WIKI_LIST[lang].format(links=format_wiki_list(direct, lang)))
-    if not all(is_forever_page(target.title) for target in direct):
+    # Mehrere Abschnitte einer Seite teilen sich einen Link.
+    unique = list({target.url: target for target in direct}.values())
+    notes.append(WIKI_LIST[lang].format(links=format_wiki_list(unique, lang)))
+    # Wiki-Texte nennen ihre Version schon im Status.
+    if not all(is_forever_page(target.title) or target.kind == "wiki" for target in direct):
         notes.append(OTHER_VERSION_LINK[lang])
     return notes
 
@@ -261,15 +307,18 @@ def build_graph(
     carder: Carder,
     sql_runner: SqlExecutor,
     places: Places,
+    corrections: Corrections,
     top_k: int,
 ):
     async def analyze(state: QueryState) -> QueryState:
         result = await llm.complete(ANALYZE_SYSTEM, state["question"], QuestionAnalysis)
         queries = [q for q in result.parsed.search_queries if q.strip()][:3]
+        queries = queries or [state["question"]]
         return {
             "language": result.parsed.language,
+            "facts": await corrections.relevant(queries, result.parsed.language),
             "route": result.parsed.route,
-            "queries": queries or [state["question"]],
+            "queries": queries,
             "places": [place for place in result.parsed.places if place.strip()],
             "hits": [],
             "sql": None,
@@ -344,13 +393,14 @@ def build_graph(
         return {"hits": (state.get("hits") or []) + [hit for hit in found if hit.key not in known]}
 
     async def generate(state: QueryState) -> QueryState:
-        lang, hits, rows = state["language"], state["hits"], state.get("sql_rows")
+        lang, rows = state["language"], state.get("sql_rows")
+        hits = (state.get("facts") or []) + state["hits"]
         place_notes = state.get("place_notes") or []
         infos = state.get("place_infos") or []
         place_hint = "".join(f"Hinweis zum Ort: {note}\n" for note in place_notes)
         result = await llm.complete(
             ANSWER_SYSTEM.format(language=LANGUAGE_NAMES[lang]),
-            f"{format_context(hits, lang, rows, infos)}\n\n{place_hint}Frage: {state['question']}",
+            f"{format_context(hits, lang, rows, infos, state.get('sql'))}\n\n{place_hint}Frage: {state['question']}",
             GeneratedAnswer,
         )
         tokens = {
@@ -359,12 +409,17 @@ def build_graph(
         }
         by_key = {hit.key: hit for hit in hits}
         cited = result.parsed.source_ids
-        used = [by_key[key] for key in cited if key in by_key]
+        cited_hits = [by_key[key] for key in cited if key in by_key]
+        used = [hit for hit in cited_hits if hit.kind != "fact"]
+        used_facts = [hit for hit in cited_hits if hit.kind == "fact"]
         used_sql = rows is not None and SQL_SOURCE in cited
         used_places = [info for info in infos if place_key(info) in cited]
         # Eine Antwort ohne belegbare Quelle gilt als nicht beantwortet.
-        if not result.parsed.answerable or not (used or used_sql or used_places):
-            reason = result.parsed.missing.strip()
+        if not result.parsed.answerable or not (used or used_facts or used_sql or used_places):
+            reason = result.parsed.missing.strip().replace("deinen Daten", "meinen Daten")
+            # Der Prompt ist deutsch, das Modell begründet englische Absagen teils trotzdem deutsch.
+            if lang == "en" and GERMAN_WORDS.search(reason):
+                reason = ""
             refusal = f"{REFUSALS[lang]} {reason}" if reason else REFUSALS[lang]
             return {"answered": False, "answer": refusal, "sources": [], "card": None, **tokens}
 
@@ -372,10 +427,14 @@ def build_graph(
         # Die Karte passt nur, wenn die Quest die wichtigste Quelle ist, nicht bloss erwähnt wird.
         primary = used[0] if used else None
         has_card = primary is not None and primary.kind == "quest"
-        answer = apply_links(result.parsed.answer.strip(), targets, lang)
+        # Das Modell schreibt trotz Regel teils von den Daten des Spielers.
+        text = result.parsed.answer.strip().replace("deinen Daten", "meinen Daten")
+        answer = apply_links(text, targets, lang)
         notes = format_notes(used, targets, lang, has_card, state["sql"] if used_sql else None)
         if used_sql or used_places:
             notes = place_notes + notes
+        if used_facts:
+            notes.insert(0, CONFIRMED_NOTE[lang])
         if used_places and not used and not used_sql:
             notes += [SQL_NOTICE[lang], STATUS_TEXT[FALLBACK][lang]]
         place_links = [f"[{info.zone}](<{clean_url(info.url)}>)" for info in used_places if info.url]
@@ -383,6 +442,7 @@ def build_graph(
             notes.append(WIKI_LIST[lang].format(links=", ".join(place_links)))
         sources = [{"kind": hit.kind, "id": hit.id} for hit in used]
         sources += [{"kind": "zone", "name": info.zone} for info in used_places]
+        sources += [{"kind": "fact", "id": hit.id} for hit in used_facts]
         if used_sql:
             sources.append({"kind": "sql", "query": state["sql"]})
         return {
@@ -414,13 +474,15 @@ def build_graph(
         return "retrieve" if state["route"] == "both" else "refuse_place"
 
     def after_sql(state: QueryState) -> str:
-        # Scheitert SQL, bleibt die Suche als zweiter Weg, sonst würde die Frage einfach verloren gehen.
-        if state["route"] == "both" or state.get("sql_rows") is None:
+        # Scheitert SQL oder bleibt es leer, ist die Suche der zweite Weg, die Frage ginge sonst verloren.
+        if state["route"] == "both" or not state.get("sql_rows"):
             return "retrieve"
         return "generate"
 
     def after_retrieve(state: QueryState) -> str:
-        found = state["hits"] or state.get("sql_rows") is not None or state.get("place_infos")
+        found = (
+            state["hits"] or state.get("sql_rows") is not None or state.get("place_infos") or state.get("facts")
+        )
         return "generate" if found else "refuse"
 
     graph = StateGraph(QueryState)

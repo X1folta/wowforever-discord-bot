@@ -103,3 +103,8 @@ def test_model_context_gets_the_same_facts_as_the_card():
     assert facts_text(hit, "de") == "Erfahrung: 2450"
     other = Hit("npc", 2, "A", None, False, "c", "de", "text", 1.0, {}, {"experience": 2450})
     assert facts_text(other, "de") == ""
+
+
+def test_fractional_reputation_from_forever_quests_is_shown():
+    facts = effective_facts({"reputation": [{"faction": "Horde", "value": 12.5}, {"faction": "A", "value": 50}]})
+    assert format_reputation_with_conflict(facts) == "+12.5 Horde, +50 A"

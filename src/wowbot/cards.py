@@ -80,7 +80,8 @@ def format_experience(facts: dict) -> str | None:
 def format_reputation(reputation: list[dict] | None) -> str | None:
     if not reputation:
         return None
-    return ", ".join(f"{entry['value']:+d} {entry['faction']}" for entry in reputation)
+    # Forever-Quests haben teils halbe Werte wie 12.5.
+    return ", ".join(f"{entry['value']:+g} {entry['faction']}" for entry in reputation)
 
 
 def format_reputation_with_conflict(facts: dict) -> str | None:

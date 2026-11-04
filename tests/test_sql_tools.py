@@ -95,3 +95,8 @@ def test_zone_filter_without_resolved_place_is_rejected():
 def test_uses_column():
     assert uses_column("SELECT count(*) FROM quests WHERE zone = 'x'", "zone")
     assert not uses_column("SELECT count(*) FROM quests", "zone")
+
+
+@pytest.mark.parametrize("view", ["quest_classes", "quest_professions", "quest_reward_details"])
+def test_new_views_are_allowed(view):
+    assert view in validate_sql(f"SELECT * FROM {view}")

@@ -35,7 +35,7 @@ class GeneratedAnswer(BaseModel):
     missing: str = Field(
         default="",
         description="Wenn nicht beantwortbar: ein kurzer Satz in der Antwortsprache, was in den Daten "
-        "fehlt. Sprich von meinen Daten, nie vom Kontext",
+        "fehlt. Nenne sie meine Daten oder my data, nie Kontext",
     )
 
 
@@ -52,7 +52,7 @@ class LLM(Protocol):
 
 class AnthropicLLM:
     def __init__(self, api_key: str, model: str):
-        self.client = anthropic.AsyncAnthropic(api_key=api_key, timeout=60.0)
+        self.client = anthropic.AsyncAnthropic(api_key=api_key, timeout=60.0, max_retries=4)
         self.model = model
 
     async def complete(self, system: str, user: str, schema: type[SchemaT]) -> Completion:

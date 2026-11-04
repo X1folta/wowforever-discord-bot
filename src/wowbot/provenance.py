@@ -3,10 +3,20 @@
 FOREVER_WIKI = "forever_wiki"
 FOREVER_DATA = "forever_data"
 FALLBACK = "fallback"
+WIKI_FOREVER = "wiki_forever"
+WIKI_OTHER = "wiki_other"
 # Die schwächste Quelle bestimmt den Hinweis, damit nichts sicherer wirkt, als es ist.
-STATUS_ORDER = (FALLBACK, FOREVER_DATA, FOREVER_WIKI)
+STATUS_ORDER = (WIKI_OTHER, FALLBACK, FOREVER_DATA, WIKI_FOREVER, FOREVER_WIKI)
 
 STATUS_TEXT = {
+    WIKI_FOREVER: {
+        "de": "Quelle: Forever-Inhalte im Warcraft Wiki (englisch, CC BY-SA 4.0).",
+        "en": "Source: Forever content on Warcraft Wiki (CC BY-SA 4.0).",
+    },
+    WIKI_OTHER: {
+        "de": "Quelle: Warcraft Wiki (englisch, CC BY-SA 4.0), keine Forever-Seite. Der Text kann eine andere Spielversion beschreiben.",
+        "en": "Source: Warcraft Wiki (CC BY-SA 4.0), not a Forever page. The text may describe another game version.",
+    },
     FOREVER_WIKI: {
         "de": "Quelle: Forever-Seite im Warcraft Wiki und QuestieDB.",
         "en": "Source: Forever page on Warcraft Wiki and QuestieDB.",
@@ -35,6 +45,10 @@ def source_status(is_new: bool, wiki_title: str | None) -> str:
         return FOREVER_WIKI
     # Einträge ausserhalb der Era-Basis stammen aus Forever-Spuren und Handkorrekturen.
     return FOREVER_DATA if is_new else FALLBACK
+
+
+def wiki_status(version: str | None) -> str:
+    return WIKI_FOREVER if version == "forever" else WIKI_OTHER
 
 
 def weakest_status(statuses: list[str]) -> str:

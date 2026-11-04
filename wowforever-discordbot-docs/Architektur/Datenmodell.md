@@ -18,9 +18,11 @@ Definiert in [[schema.sql]].
 | `areas` | Gebiete aus dem Spielclient mit deutschem Namen und Hauptzone, nur für die [[Ortsprüfung]] |
 | `answers` | Frage, Antwort, Sprache, Quellen, Tokens, Latenz |
 | `feedback` | 👍 und 👎 pro Antwort und Nutzer |
+| `reports`, `report_votes` | Meldungen und wer sie gemeldet hat, siehe [[Bestätigte Fakten]] |
+| `confirmed_facts` | Von Admins bestätigte Aussagen |
 
 ## Views in `bot_read`
-`quests`, `npcs`, `items`, `objects`, `quest_givers`, `quest_rewards`, `item_drops`. Nur diese sieht Text-to-SQL, Grund: [[Text-to-SQL-Absicherung]].
+`quests`, `npcs`, `items`, `objects`, `quest_givers`, `quest_rewards`, `item_drops`, `quest_classes`, `quest_professions`, `quest_reward_details`. Nur diese sieht Text-to-SQL, Grund: [[Text-to-SQL-Absicherung]].
 
 ## Indizes
 - HNSW auf `embedding` für Vektorsuche

@@ -7,9 +7,11 @@ from discord import app_commands
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from wowbot.bot.commands import correction_commands
 from wowbot.bot.messages import card_embed, split_message
 from wowbot.cards import CardBuilder
 from wowbot.config import Settings
+from wowbot.corrections import CorrectionStore
 from wowbot.db import apply_schema, configure_async
 from wowbot.embeddings import embed
 from wowbot.graph import build_graph
@@ -55,6 +57,7 @@ class WowBot(discord.Client):
         await self.pool.open(wait=True)
         # Modell vorab laden, sonst läuft die erste Frage ins Warten.
         await asyncio.to_thread(embed, ["warmup"], self.settings.embedding_model)
+        corrections = CorrectionStore(self.pool, self.settings.embedding_model)
         self.graph = build_graph(
             AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model),
             Retriever(self.pool, self.settings.embedding_model),
@@ -62,9 +65,14 @@ class WowBot(discord.Client):
             CardBuilder(self.pool),
             SqlRunner(self.pool),
             PlaceResolver(self.pool),
+            corrections,
             self.settings.retrieval_top_k,
         )
         self.tree.add_command(ask_command(self))
+        for command in correction_commands(
+            corrections, self.settings.report_threshold, self.settings.report_channel_id
+        ):
+            self.tree.add_command(command)
         # Guild-Sync wirkt sofort, globale Commands brauchen deutlich länger.
         if self.settings.discord_guild_id:
             guild = discord.Object(id=self.settings.discord_guild_id)

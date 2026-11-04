@@ -13,18 +13,22 @@ READER_ROLE = "wowbot_reader"
 READ_SCHEMA = "bot_read"
 ALLOWED_TABLES = {
     "quests", "npcs", "items", "objects", "quest_givers", "quest_rewards", "item_drops",
+    "quest_classes", "quest_professions", "quest_reward_details",
 }
 # Unbekannte Funktionen bleiben gesperrt, darunter pg_read_file, pg_sleep und set_config.
 ALLOWED_CUSTOM_FUNCTIONS = {"similarity", "unaccent"}
 
 SCHEMA_DESCRIPTION = """
-quests(id, name_en, name_de, level, required_level, zone, not_in_era_base, experience, money_copper, reward_item_count)
+quests(id, name_en, name_de, level, required_level, zone, not_in_era_base, experience, money_copper, reward_item_count, faction, required_quests, next_quest_id)
 npcs(id, name_en, name_de, title_en, title_de, min_level, max_level, friendly_to, zone)
 items(id, name_en, name_de, item_level, required_level, starts_quest_id, weapon_type)
 objects(id, name_en, name_de, zone)
 quest_givers(quest_id, npc_id)
 quest_rewards(quest_id, item_id)
 item_drops(item_id, npc_id)
+quest_classes(quest_id, class, is_exclusive)
+quest_professions(quest_id, profession, skill_level)
+quest_reward_details(quest_id, quest_name_en, quest_name_de, level, zone, faction, item_id, item_name_en, item_name_de, item_level, weapon_type)
 """
 
 

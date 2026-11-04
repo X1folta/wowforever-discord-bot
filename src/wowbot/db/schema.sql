@@ -72,7 +72,14 @@ SELECT e.id, e.name_en, e.name_de,
        (e.data->>'is_new')::boolean AS not_in_era_base,
        coalesce((e.facts->>'experience')::int, (e.facts->'wiki'->>'experience')::int) AS experience,
        (e.facts->'wiki'->>'money_copper')::int AS money_copper,
-       coalesce(jsonb_array_length(e.facts->'reward_items'), 0) AS reward_item_count
+       coalesce(jsonb_array_length(e.facts->'reward_items'), 0) AS reward_item_count,
+       -- Bitmasken aus QuestieDB: Allianz 77, Horde 178, ohne Angabe für beide.
+       CASE WHEN coalesce((e.data->>'requiredRaces')::bigint, 0) & 255 = 0 THEN 'both'
+            WHEN (e.data->>'requiredRaces')::bigint & 178 = 0 THEN 'alliance'
+            WHEN (e.data->>'requiredRaces')::bigint & 77 = 0 THEN 'horde'
+            ELSE 'both' END AS faction,
+       (e.data->>'preQuestSingle')::text AS required_quests,
+       (e.data->>'nextQuestInChain')::bigint AS next_quest_id
 FROM entities e
 LEFT JOIN zones z ON z.id = (e.data->>'zoneOrSort')::bigint
 WHERE e.kind = 'quest';
@@ -122,6 +129,34 @@ SELECT e.id AS quest_id, reward::bigint AS item_id
 FROM entities e, jsonb_array_elements_text(coalesce(e.facts->'reward_items', '[]')) AS reward
 WHERE e.kind = 'quest';
 
+CREATE OR REPLACE VIEW bot_read.quest_classes AS
+SELECT e.id AS quest_id, c.class,
+       (e.data->>'requiredClasses')::bigint & 1503 = c.bit AS is_exclusive
+FROM entities e
+JOIN (VALUES (1, 'warrior'), (2, 'paladin'), (4, 'hunter'), (8, 'rogue'), (16, 'priest'),
+             (64, 'shaman'), (128, 'mage'), (256, 'warlock'), (1024, 'druid')) AS c(bit, class)
+  ON (e.data->>'requiredClasses')::bigint & c.bit <> 0
+WHERE e.kind = 'quest';
+
+CREATE OR REPLACE VIEW bot_read.quest_professions AS
+SELECT e.id AS quest_id, p.profession, (e.data->'requiredSkill'->>1)::int AS skill_level
+FROM entities e
+JOIN (VALUES (129, 'first_aid'), (164, 'blacksmithing'), (165, 'leatherworking'), (171, 'alchemy'),
+             (182, 'herbalism'), (185, 'cooking'), (186, 'mining'), (197, 'tailoring'),
+             (202, 'engineering'), (333, 'enchanting'), (356, 'fishing'), (393, 'skinning'))
+     AS p(skill, profession)
+  ON (e.data->'requiredSkill'->>0)::int = p.skill
+WHERE e.kind = 'quest' AND jsonb_typeof(e.data->'requiredSkill') = 'array';
+
+-- Fertiger Join, damit das Modell Belohnungsfragen nicht selbst zusammensetzen muss.
+CREATE OR REPLACE VIEW bot_read.quest_reward_details AS
+SELECT q.id AS quest_id, q.name_en AS quest_name_en, q.name_de AS quest_name_de, q.level, q.zone,
+       q.faction, i.id AS item_id, i.name_en AS item_name_en, i.name_de AS item_name_de,
+       i.item_level, i.weapon_type
+FROM bot_read.quest_rewards r
+JOIN bot_read.quests q ON q.id = r.quest_id
+JOIN bot_read.items i ON i.id = r.item_id;
+
 CREATE OR REPLACE VIEW bot_read.item_drops AS
 SELECT e.id AS item_id, npc::bigint AS npc_id
 FROM entities e, jsonb_array_elements_text(
@@ -158,4 +193,34 @@ CREATE TABLE IF NOT EXISTS feedback (
     value      smallint NOT NULL CHECK (value IN (-1, 1)),
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (message_id, user_id)
+);
+
+-- Meldungen von Nutzern. Ihr Text erreicht das Modell erst als bestätigter Fakt.
+CREATE TABLE IF NOT EXISTS reports (
+    id         bigserial PRIMARY KEY,
+    text       text NOT NULL,
+    embedding  vector(1024) NOT NULL,
+    channel_id bigint,
+    message_id bigint,
+    status     text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'confirmed', 'rejected')),
+    decided_by bigint,
+    decided_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS report_votes (
+    report_id  bigint NOT NULL REFERENCES reports (id) ON DELETE CASCADE,
+    user_id    bigint NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (report_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS confirmed_facts (
+    id         bigserial PRIMARY KEY,
+    statement  text NOT NULL,
+    embedding  vector(1024) NOT NULL,
+    author_id  bigint NOT NULL,
+    report_id  bigint REFERENCES reports (id),
+    active     boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now()
 );

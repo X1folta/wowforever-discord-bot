@@ -12,6 +12,10 @@ RRF_K = 60
 CANDIDATES = 30
 # Unterhalb davon gilt ein reiner Vektortreffer als kein Kontext.
 MIN_COSINE = 0.40
+# Sonst füllen die Abschnitte einer einzigen Wiki-Seite alle Plätze.
+MAX_SECTIONS_PER_PAGE = 3
+# Neutrale Wiki-Seiten beschreiben meist den Stand von Retail, das passt selten zu Forever.
+VERSION_WEIGHT = {"forever": 1.5, "classic": 1.25, "general": 0.8}
 
 VECTOR_SQL = """
     SELECT kind, entity_id, 1 - (embedding <=> %(vector)s::vector) AS cosine
@@ -63,6 +67,13 @@ class Hit:
         return f"{self.kind}:{self.id}"
 
 
+def focus_query(text: str) -> str:
+    # Das Spiel selbst zu nennen sagt nichts aus und zieht sonst immer die Forever-Hauptseite nach oben.
+    focused = re.sub(r"(?i)(?<!\w)(world of warcraft|wow|forever|classic\+?)(?!\w):?", " ", text)
+    focused = " ".join(focused.split())
+    return focused if re.search(r"\w{3,}", focused) else text
+
+
 def fts_query(text: str) -> str | None:
     words = {word.lower() for word in re.findall(r"\w{3,}", text)}
     return " | ".join(f"'{word}'" for word in sorted(words)) or None
@@ -90,6 +101,7 @@ class Retriever:
         return select_language(rows, {key: 1.0}, lang, [key])
 
     async def search(self, queries: list[str], lang: str, top_k: int) -> list[Hit]:
+        queries = list(dict.fromkeys(focus_query(query) for query in queries))
         vectors = await asyncio.to_thread(embed, queries, self.model_name)
         rankings: list[list[tuple[str, int]]] = []
         best_cosine = 0.0
@@ -120,14 +132,31 @@ class Retriever:
                 return []
 
             scores = reciprocal_rank_fusion(rankings)
-            top = sorted(scores, key=scores.get, reverse=True)[:top_k]
+            top = sorted(scores, key=scores.get, reverse=True)[: top_k * 4]
             rows = await (
                 await conn.execute(
                     HITS_SQL, {"kinds": [k for k, _ in top], "ids": [i for _, i in top]}
                 )
             ).fetchall()
 
-        return select_language(rows, scores, lang, top)
+        return limit_wiki_sections(select_language(rows, scores, lang, top), top_k)
+
+
+def _weighted(hit: Hit) -> float:
+    return hit.score * (VERSION_WEIGHT.get(hit.data.get("version"), 1.0) if hit.kind == "wiki" else 1.0)
+
+
+def limit_wiki_sections(hits: list[Hit], top_k: int) -> list[Hit]:
+    kept: list[Hit] = []
+    per_page: dict[int, int] = {}
+    for hit in sorted(hits, key=_weighted, reverse=True):
+        if hit.kind == "wiki":
+            page = hit.data.get("page_id")
+            per_page[page] = per_page.get(page, 0) + 1
+            if per_page[page] > MAX_SECTIONS_PER_PAGE:
+                continue
+        kept.append(hit)
+    return kept[:top_k]
 
 
 def select_language(rows, scores, lang: str, order: list[tuple[str, int]]) -> list[Hit]:

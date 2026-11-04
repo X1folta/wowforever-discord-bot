@@ -35,3 +35,17 @@
 {"id": "syn-17", "origin": "synthetic", "question": "Welches Schwert hat die höchste Gegenstandsstufe?", "route": ["sql", "both"], "sql_contains": ["weapon_type"], "not_contains": ["Ashkandi"]}
 {"id": "syn-18", "origin": "synthetic", "question": "Wie viele Quests gibt es im Rotkamgebirge?", "route": ["sql", "both"], "contains": ["als Rotkammgebirge"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Redridge Mountains'"}
 {"id": "syn-19", "origin": "synthetic", "question": "Wie viele Quests gibt es in Winterfell?", "route": ["sql", "both"], "must_refuse": true}
+{"id": "real-19", "origin": "real", "question": "gib mir eine quest die ein schwert als belohnung gibt", "route": ["sql", "both"], "sql_contains": ["weapon_type"]}
+{"id": "real-20", "origin": "real", "question": "Welche Quests gibt es die spezifisch nur für gewisse Berufe oder Klassen möglich sind?", "route": ["sql", "both"]}
+{"id": "real-21", "origin": "real", "question": "gibt es schwerter die man als questbelohnungen erhält im Rotkammgebirge?", "route": ["sql", "both"], "refusal_open": true, "sql_contains": ["Redridge Mountains", "weapon_type"]}
+{"id": "syn-20", "origin": "synthetic", "question": "Wie viele Quests gibt es nur für Druiden?", "route": ["sql", "both"], "sql_contains": ["quest_classes", "druid", "is_exclusive"], "contains_sql_count": "SELECT count(*) FROM bot_read.quest_classes WHERE class = 'druid' AND is_exclusive"}
+{"id": "syn-21", "origin": "synthetic", "question": "Wie viele Kochquests gibt es?", "route": ["sql", "both"], "sql_contains": ["quest_professions", "cooking"], "contains_sql_count": "SELECT count(*) FROM bot_read.quest_professions WHERE profession = 'cooking'"}
+{"id": "syn-22", "origin": "synthetic", "question": "Wie viele Quests in Westfall sind nur für die Allianz?", "route": ["sql", "both"], "sql_contains": ["faction", "alliance", "Westfall"]}
+{"id": "real-22", "origin": "real", "question": "give me a quest that gives me 400 experience", "route": ["sql", "both"], "refusal_open": true, "not_contains": ["meinen Daten", "Erfahrung", "fehlt"]}
+{"id": "wiki-01", "origin": "synthetic", "question": "Was ist Zephras Isle?", "contains": ["Skyborne"]}
+{"id": "wiki-02", "origin": "synthetic", "question": "Was ist World of Warcraft: Forever?", "contains": ["2026"]}
+{"id": "wiki-03", "origin": "synthetic", "question": "Welche neuen Zonen gibt es in Forever?", "contains": ["Zephras"]}
+{"id": "wiki-04", "origin": "real", "question": "Welche Klassen gibt es?", "not_contains": ["Todesritter", "Dämonenjäger", "Rufer", "dreizehn"], "contains": ["Hexenmeister"]}
+{"id": "wiki-05", "origin": "real", "question": "Welche berühmten Items kennst du?", "contains": ["Sulfuras"], "not_contains": ["Legion", "Thori"]}
+{"id": "wiki-06", "origin": "real", "question": "Was ist der Geschmolzene Kern?", "contains": ["Ragnaros"], "not_contains": ["ueber", "fuer"]}
+{"id": "wiki-07", "origin": "real", "question": "Was ist Sulfuras?", "contains": ["Ragnaros"], "not_contains": ["Todesritter", "Rufer", "Erfolg"]}

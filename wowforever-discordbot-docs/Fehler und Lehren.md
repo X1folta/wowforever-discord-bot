@@ -29,6 +29,12 @@ Echte Fehler aus der Entwicklung. Gut geeignet für Interviewantworten nach dem 
 | 1468 Quests ohne Erfahrung | `NULL` wurde wie 0 gezählt, wirklich 0 haben nur 3, bei 1465 ist es unbekannt | Regel im Prompt und Goldset-Prüfung | Unbekannt ist nicht null |
 | Zonen-Hinweis bei jeder Frage | Regel „Zählungen sind Untergrenzen“ stand fest im Prompt | Hinweise nur noch aus Code, abhängig vom SQL | Was immer gilt, gehört nicht in den Prompt, sondern an die passende Stelle |
 | Schlingendorntal nicht gefunden | Zonen sind keine Entitäten, die Ortsprüfung lief nur für SQL | Ortsprüfung auf allen Routen, Zone als eigene Quelle | Eine Lösung pro Route lässt die andere offen |
+| Bot behauptete, Klassenangaben fehlten | 870 Klassen- und 232 Berufsquests lagen in `data`, die Views zeigten sie nicht | Eigene Views, fertiger Join für Belohnungen | Was das Modell nicht sieht, gilt für den Nutzer als nicht vorhanden |
+| Absturz bei manchen Zufallsquests | 176 Reputationswerte sind Kommazahlen wie 12.5, das Format erwartete ganze Zahlen | Format korrigiert, Test ergänzt, siehe [[cards.py]] | Der Fehler trat nur zufällig auf und zeigte sich erst im Goldset-Lauf |
+| Nackte Zahl im Kontext | Das Modell sah nur `quest_count: 86` und lehnte ab | Abfrage steht jetzt mit im Kontext | Ein Ergebnis ohne Frage hat keine Bedeutung |
+| 13 Klassen in einem Spiel mit Stufe 60 | Neutrale Wiki-Seiten beschreiben Retail, das Modell übernahm sie trotz Prompt-Regel | Versionsgewicht in der Suche, weiter offen: bestätigte Grundfakten | Eine Prompt-Regel ersetzt keine passende Quelle |
+| GPU langsamer als CPU gemessen | Ungleiche Textmengen im Test, vermutlich auch die Grafik im Prozessor statt der 7900 XTX | Gleiche Texte, `device_id` fest | Benchmarks nur mit gleicher Last vergleichen |
+| Ingest brach scheinbar ein | Nicht die GPU, sondern die ersten Schreibvorgänge in die Datenbank | Zeiten getrennt protokolliert | Erst messen, dann die Ursache benennen |
 | Interne Klammern in Antworten | Suchtext-Format wurde wörtlich übernommen | Umformatieren beim Kontextaufbau, kein Neu-Embedding | Trenne Speicherformat und Anzeige |
 
 ## Prozessfehler
