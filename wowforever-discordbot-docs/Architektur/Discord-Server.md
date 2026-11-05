@@ -12,6 +12,9 @@ Der Aufbau liegt als Code vor, damit er wiederholbar und nachvollziehbar bleibt.
 ## Einrichtung
 `scripts/setup_discord.py` legt Rollen und Kanäle an, setzt das Profilbild und postet Willkommenstext und Rollenknopf. Das Skript nutzt nur die REST-API und braucht keinen zweiten Login neben dem laufenden Bot. Beim erneuten Lauf passt es Vorhandenes an, statt es doppelt anzulegen. Bestehende Kanäle werden umbenannt, nichts wird gelöscht.
 
+## Handbuch
+Der Kanal `findus-handbuch` erklärt den Nutzern alle Funktionen. Der Text liegt in `scripts/setup_discord.py` und wird beim Lauf des Skripts aktualisiert.
+
 ## Rollen
 Definiert in `src/wowbot/bot/roles.py`: 9 Klassen mit Farbe, Tank, Heiler und DPS sowie 12 Berufe. Die Klasse gilt als Main und ist auf eine begrenzt, weil Discord die Namensfarbe nach der obersten Rolle wählt und diese Reihenfolge für alle gleich ist. Nutzer wählen über einen dauerhaften Knopf, das persönliche Menü zeigt die eigenen Rollen vorausgewählt.
 
@@ -27,6 +30,9 @@ Die Rolle `Gründervater` vergibt nur ein Admin von Hand. Sie schaltet den priva
 - **Nachfragen:** Im eigenen Thread schreibt `src/wowbot/followup.py` die Nachricht mit dem Verlauf zu einer eigenständigen Frage um und schickt sie durch den normalen Graphen. Dank und Gespräche der Nutzer untereinander bleiben unbeantwortet.
 - **Ansprache:** `@Findus` mit Text gilt als Frage, ohne Text kommt ein Spruch. Wer zu oft stupst, bekommt wie in Warcraft 3 genervte Antworten.
 - **Mitreden:** `src/wowbot/bot/chat.py` reagiert selten und meist nur mit einem Emoji, mit Pausen pro Kanal.
+
+## Emojis
+`scripts/upload_emojis.py` lädt Warcraft-3-Icons einmalig zu Discord: Bot-Emojis für die sprechenden Einheiten und Reaktionen, Server-Emojis für den Chat. Der Bot lädt beim Start nur die Liste seiner Emojis. Fehlt sie, spricht er seine Sätze als reinen Text. `LINE_UNITS` in `src/wowbot/bot/chat.py` ordnet jedem Spruch seine Einheit zu.
 
 ## Haiku des Tages
 `src/wowbot/haiku.py` erzeugt pro Tag ein Haiku und speichert es in `daily_haikus`. Die Prüfung läuft halbstündlich statt zu einer festen Zeit, damit ein Neustart nichts verpasst und nichts doppelt postet.

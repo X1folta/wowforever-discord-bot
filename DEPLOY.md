@@ -130,4 +130,6 @@ Legt Kanäle und Rollen an und setzt das Profilbild. Läuft auf dem PC, kann wie
 .venv/Scripts/python.exe scripts/setup_discord.py
 ```
 
+Die Warcraft-3-Emojis lädt `scripts/upload_emojis.py` hoch, ebenfalls vom PC aus. Der Bot holt sie beim Start von Discord, auf dem Server liegen keine Bilder.
+
 Fehlen dem Bot Rechte, gibt das Skript einen Link aus, über den du sie erteilst. Die ausgegebene `REPORT_CHANNEL_ID` trägst du in die `.env` auf dem Server ein. Ein neues Profilbild legst du als `assets/findus-avatar.png` ab und setzt es mit `--neues-bild`. Das Bild bleibt lokal und kommt nicht ins Repo. Server-Icon und Servername stellst du von Hand in den Servereinstellungen ein. Die Rolle `Gründervater` vergibst du ebenfalls von Hand.

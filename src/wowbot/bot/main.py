@@ -13,7 +13,9 @@ from discord.ext import tasks
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from wowbot.bot.chat import CONFIRM_EMOJI, ChatReactor, item_embed, suggested_item, suggestion_text
+from wowbot.bot.chat import (
+    CONFIRM_EMOJI, ChatReactor, item_embed, reaction_icon, suggested_item, suggestion_text, with_speaker,
+)
 from wowbot.bot.commands import correction_commands
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.messages import card_embed, split_message
@@ -81,6 +83,7 @@ class WowBot(discord.Client):
         self.items = ItemLookup(self.pool)
         self.haikus = None
         self.reactor = ChatReactor()
+        self.unit_emojis: dict[str, str] = {}
         # Pro Thread nur eine Nachfrage gleichzeitig, sonst überholen sich die Antworten.
         self.thread_locks: dict[int, asyncio.Lock] = {}
         self.statuses = itertools.cycle(random.sample(STATUSES, len(STATUSES)))
@@ -94,6 +97,7 @@ class WowBot(discord.Client):
         self.llm = AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model)
         self.haikus = HaikuStore(self.pool, self.llm)
         await self._load_client_items()
+        await self._load_emojis()
         self.graph = build_graph(
             self.llm,
             Retriever(self.pool, self.settings.embedding_model),
@@ -167,6 +171,14 @@ class WowBot(discord.Client):
         await asyncio.sleep(1800)
         self.post_haiku.restart()
 
+    async def _load_emojis(self) -> None:
+        try:
+            self.unit_emojis = {emoji.name: str(emoji) for emoji in await self.fetch_application_emojis()}
+            log.info("%d Emojis geladen", len(self.unit_emojis))
+        except discord.HTTPException:
+            # Ohne Icons sagt er seine Sprüche einfach als Text.
+            log.exception("Emojis konnten nicht geladen werden")
+
     async def _load_client_items(self) -> None:
         async with self.pool.connection() as conn:
             row = await (await conn.execute("SELECT EXISTS (SELECT 1 FROM client_items)")).fetchone()
@@ -203,7 +215,8 @@ class WowBot(discord.Client):
         elif addressed and len(question) >= MIN_QUESTION_LENGTH:
             await self._answer_mention(message, question[:MAX_QUESTION_LENGTH])
         elif addressed:
-            await message.reply(self.reactor.poke(message.author.id, time.monotonic()), mention_author=False)
+            line = self.reactor.poke(message.author.id, time.monotonic())
+            await message.reply(with_speaker(line, self.unit_emojis), mention_author=False)
         elif not mentions and not own_thread:
             await self._chat_along(message)
 
@@ -222,11 +235,11 @@ class WowBot(discord.Client):
         channel_name, now = getattr(message.channel, "name", ""), time.monotonic()
         line = self.reactor.line(message.channel.id, channel_name, message.content, now)
         if line:
-            await message.reply(line, mention_author=False)
+            await message.reply(with_speaker(line, self.unit_emojis), mention_author=False)
             return
         emoji = self.reactor.reaction(message.channel.id, channel_name, message.content, now)
         if emoji:
-            await message.add_reaction(emoji)
+            await message.add_reaction(reaction_icon(emoji, self.unit_emojis))
 
     async def _answer_followup(self, message: discord.Message, text: str) -> None:
         lock = self.thread_locks.setdefault(message.channel.id, asyncio.Lock())
@@ -325,7 +338,7 @@ async def post_answer(
     latency_ms: int,
 ) -> None:
     message = None
-    parts = with_flavor(split_message(state["answer"]), state["language"], state.get("answered"))
+    parts = with_flavor(split_message(state["answer"]), state["language"], state.get("answered"), bot.unit_emojis)
     for index, part in enumerate(parts):
         # Die Karte hängt am letzten Teil. Links in <> erzeugen keine Vorschau.
         extra = {}

@@ -7,7 +7,6 @@ Aufruf: python scripts/setup_discord.py [--neues-bild]
 import base64
 import sys
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -17,7 +16,6 @@ from wowbot.config import Settings
 
 API = "https://discord.com/api/v10"
 AVATAR = Path(__file__).parent.parent / "assets" / "findus-avatar.png"
-LAUNCH = int(datetime(2026, 11, 4, 23, 0, tzinfo=timezone.utc).timestamp())
 
 CATEGORY, TEXT, VOICE = 4, 0, 2
 VIEW, SEND, EMBED, ADD_REACTIONS, READ_HISTORY = 1 << 10, 1 << 11, 1 << 14, 1 << 6, 1 << 16
@@ -52,6 +50,7 @@ LAYOUT = (
         ("kriegsrat", TEXT, None, "Raid-Planung, die ersten Raids öffnen am 9. Dezember"),
     )),
     ("Karazhan", None, (
+        ("findus-handbuch", TEXT, READ_ONLY, "Was Findus kann und wie man ihn bedient"),
         ("bibliothek", TEXT, None, "/frag stellt Findus eine Frage"),
         ("das-verlies", TEXT, PRIVATE, "Meldungen, die auf eine Entscheidung warten"),
     )),
@@ -65,26 +64,36 @@ LAYOUT = (
     )),
 )
 
-WELCOME = f"""# Willkommen in Goldhain!
-Hier trifft sich unsere Gilde für **World of Warcraft: Forever**. Start: <t:{LAUNCH}:F> (<t:{LAUNCH}:R>).
+WELCOME = """# Willkommen in Goldhain!
+Hier trifft sich unsere Gilde für **World of Warcraft: Forever**.
 
 **So geht es los**
 1. Wähle bei <#LEHRER> deinen Main, deine Gruppenrolle und deine Berufe.
 2. Setz dich ins Gasthaus <#GASTHAUS>. Die ersten Raids öffnen am 9. Dezember, geplant wird dann im <#KRIEGSRAT>.
+3. Fragen zum Spiel beantwortet unser Bot Findus in der <#BIBLIOTHEK>. Was er sonst noch kann, steht im <#HANDBUCH>."""
 
-**Findus, unser Bot**
-- `/frag` beantwortet in der <#BIBLIOTHEK> Fragen zum Spiel auf Deutsch oder Englisch, die Antwort kommt im Thread mit Quellen.
-- Im Thread kannst du einfach weiterfragen, ohne `/frag`. Auch `@Findus` mit einer Frage funktioniert.
-- `[Itemname]` im Chat zeigt eine Karte des Gegenstands, auf Deutsch oder Englisch.
-- `/wer_kann` zeigt, wer einen Beruf, eine Klasse oder Gruppenrolle hat.
-- `/haiku` zeigt das Haiku des Tages, das er jeden Morgen in die Taverne schreibt.
-- 👍 oder 👎 unter einer Antwort hilft, ihn besser zu machen.
-- `/melden` meldet einen Fehler. Stimmt eine Meldung, gilt sie nach der Freigabe durch einen Admin.
-- `/wuerfeln` würfelt wie im Spiel, zum Beispiel wenn ihr Loot auslosen wollt.
+HANDBOOK = """# Findus, zu Diensten
+Findus kennt World of Warcraft: Forever und antwortet auf Deutsch oder Englisch, je nachdem, wie du fragst.
+
+**Fragen stellen**
+- `/frag Wer gibt die Quest Die Klaue von Scharfkralle?` Die Antwort kommt mit Quellen im Thread.
+- Im Thread schreibst du einfach weiter, zum Beispiel `und wo finde ich ihn?`. Einfach mitreden geht auch, auf ein Danke antwortet er nicht.
+- `@Findus wer ist Thrall?` funktioniert in jedem Kanal.
+
+**Items zeigen**
+- Schreib den Namen in eckigen Klammern, etwa `[Milizdolch]` oder `[Militia Dagger]`, dann kommt eine Karte.
+- Bei einem Tippfehler fragt er nach. Ein Klick auf ✅ zeigt dann die Karte.
+
+**Sonst noch**
+- `/wer_kann Schneiderei` zeigt, wer einen Beruf, eine Klasse oder eine Gruppenrolle gewählt hat.
+- `/wuerfeln` würfelt wie im Spiel, `/wuerfeln bis:10` bis zur gewünschten Zahl.
+- `/haiku` zeigt das Haiku des Tages, das er auch jeden Morgen ins Gasthaus schreibt.
+- `@Findus` allein ruft ihn. Stups ihn nicht zu oft an, das mag er gar nicht.
+
+**Wenn er sich irrt**
 Findus kann sich irren, gerade bei neuen Forever-Inhalten. Im Zweifel zählt, was im Spiel steht.
-
-**Wer spielt gerade?**
-Discord zeigt das Spiel neben deinem Namen, wenn du unter *Einstellungen, Aktivitäts-Privatsphäre* die Aktivitätsanzeige einschaltest."""
+- 👍 oder 👎 unter einer Antwort hilft, ihn besser zu machen.
+- `/melden` meldet einen Fehler. Stimmt die Meldung, gilt sie nach der Freigabe durch einen Admin auch für alle künftigen Antworten."""
 
 PANEL_TEXT = """# Beim Klassenlehrer
 Klick auf den Knopf, nur du siehst dein Menü. Du kannst alles jederzeit ändern.
@@ -258,11 +267,12 @@ def main() -> None:
     welcome = WELCOME
     for placeholder, name in (
         ("LEHRER", "klassenlehrer"), ("GASTHAUS", "lions-pride-inn"),
-        ("KRIEGSRAT", "kriegsrat"), ("BIBLIOTHEK", "bibliothek"),
+        ("KRIEGSRAT", "kriegsrat"), ("BIBLIOTHEK", "bibliothek"), ("HANDBUCH", "findus-handbuch"),
     ):
         welcome = welcome.replace(f"#{placeholder}", f"#{channels[name]['id']}")
     upsert_message(api, channels["anschlagbrett"]["id"], bot_id, welcome)
     upsert_message(api, channels["klassenlehrer"]["id"], bot_id, PANEL_TEXT, PANEL_COMPONENTS)
+    upsert_message(api, channels["findus-handbuch"]["id"], bot_id, HANDBOOK)
 
     print("Fertig.")
     print("REPORT_CHANNEL_ID =", channels["das-verlies"]["id"])

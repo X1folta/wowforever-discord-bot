@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import discord
 from discord import app_commands
 
+from wowbot.bot.chat import with_speaker
 from wowbot.haiku import HaikuStore, format_haiku
 
 STATUSES = (
@@ -56,9 +57,11 @@ FLAVOR = {
 }
 
 
-def with_flavor(parts: list[str], language: str, answered: bool, limit: int = 2000) -> list[str]:
+def with_flavor(
+    parts: list[str], language: str, answered: bool, emojis: dict[str, str] | None = None, limit: int = 2000
+) -> list[str]:
     lines = FLAVOR.get(language, FLAVOR["en"])[bool(answered)]
-    line = f"\n-# {random.choice(lines)}"
+    line = f"\n-# {with_speaker(random.choice(lines), emojis or {})}"
     # Passt der Spruch nicht mehr, fällt er weg, die Antwort geht vor.
     if not parts or len(parts[-1]) + len(line) > limit:
         return parts

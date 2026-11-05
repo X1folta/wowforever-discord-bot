@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 
 from wowbot.bot.chat import (
-    ANNOYED_LINES, CONFIRM_EMOJI, POKE_LINES, ChatReactor, item_embed, suggested_item, suggestion_text,
+    ANNOYED_LINES, CONFIRM_EMOJI, LINE_UNITS, POKE_LINES, ChatReactor, item_embed, reaction_icon, suggested_item,
+    suggestion_text, with_speaker,
 )
 from wowbot.bot.main import THREAD_HISTORY, WowBot
 from wowbot.bot.roles import members_text, who_command
@@ -163,6 +164,7 @@ def _bot():
     bot = SimpleNamespace(
         user=SimpleNamespace(id=9),
         reactor=ChatReactor(AlwaysReact()),
+        unit_emojis={},
         _post_item_cards=AsyncMock(),
         _answer_followup=AsyncMock(),
         _answer_mention=AsyncMock(),
@@ -251,6 +253,46 @@ def test_poking_with_the_role_also_annoys_him():
         _handle(bot, message)
         replies.append(message.reply.await_args.args[0])
     assert replies[-1] in ANNOYED_LINES
+
+
+def test_speaker_icon_matches_the_unit():
+    emojis = {"footman": "<:footman:1>", "peasant": "<:peasant:2>"}
+    assert with_speaker("It's only a flesh wound.", emojis) == "<:footman:1> It's only a flesh wound."
+    assert with_speaker("Ja, Meister?", emojis) == "<:peasant:2> Ja, Meister?"
+
+
+def test_speaker_without_icons_stays_plain():
+    assert with_speaker("Orders?", {}) == "Orders?"
+    assert with_speaker("Orders?", {"peasant": "<:peasant:2>"}) == "Orders?"
+
+
+def test_mapped_lines_really_exist():
+    from wowbot.bot.fun import FLAVOR
+
+    lines = {*POKE_LINES, *ANNOYED_LINES}
+    lines |= {line for language in FLAVOR.values() for group in language.values() for line in group}
+    assert set(LINE_UNITS) <= lines
+
+
+def test_reaction_prefers_the_icon():
+    assert reaction_icon("💰", {"goldmine": "<:goldmine:3>"}) == "<:goldmine:3>"
+    assert reaction_icon("💰", {}) == "💰"
+    assert reaction_icon("🎉", {"goldmine": "<:goldmine:3>"}) == "🎉"
+
+
+def test_poke_reply_shows_the_speaker():
+    bot = _bot()
+    bot.unit_emojis = {name: f"<:{name}:1>" for name in ("peasant", "footman", "knight", "priest", "sorceress", "grunt")}
+    message = _message(bot, "<@9>", addressed=True)
+    _handle(bot, message)
+    assert message.reply.await_args.args[0].startswith("<:")
+
+
+def test_flavor_carries_the_icon():
+    from wowbot.bot.fun import with_flavor
+
+    parts = with_flavor(["Antwort"], "en", False, {"worker": "<:worker:1>", "peasant": "<:peasant:2>"})
+    assert parts[0].split("\n-# ")[1].startswith("<:")
 
 
 def test_thread_history_is_limited_to_the_thread():

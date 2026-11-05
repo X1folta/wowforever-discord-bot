@@ -9,7 +9,7 @@ from wowbot.items import ClientItem
 from wowbot.cards import format_money
 
 # Hier soll er nur auf ausdrückliche Ansprache reagieren.
-QUIET_CHANNELS = {"das-verlies", "ratssaal", "anschlagbrett", "stadtausrufer", "klassenlehrer"}
+QUIET_CHANNELS = {"das-verlies", "ratssaal", "anschlagbrett", "stadtausrufer", "klassenlehrer", "findus-handbuch"}
 REACTION_CHANCE = 0.5
 REACTION_PAUSE = 10 * 60
 LINE_PAUSE = 60 * 60
@@ -61,7 +61,43 @@ ANNOYED_LINES = (
     "You don't get out much, do you?",
     "Why don't you bother someone else with your incessant clicking.",
 )
+# Welche Einheit einen Spruch sagt, zeigt Findus mit ihrem Icon. Eigene Sätze spricht der Bauer.
+LINE_UNITS = {
+    "Orders?": "footman",
+    "Say the word.": "footman",
+    "It's only a flesh wound.": "footman",
+    "Sire?": "knight",
+    "Dost thou speak unto me?": "knight",
+    "By the gods you're annoying!": "knight",
+    'I never say "Ni"!': "knight",
+    "Where's me drink?": "rifleman",
+    "Is my aid required?": "priest",
+    "Scalpel, sponge, magic wand!": "priest",
+    "I am your servant.": "priest",
+    "I have been chosen by the big metal hand in the sky!": "priest",
+    "Die eiserne Hand im Himmel hat mich auserwählt.": "priest",
+    "Help me help you.": "sorceress",
+    "Click me baby, one more time.": "sorceress",
+    "Maybe you should get a strategy guide.": "sorceress",
+    "You don't get out much, do you?": "sorceress",
+    "Why don't you bother someone else with your incessant clicking.": "worker",
+    "Probability of success: Zero.": "worker",
+    "Erfolgswahrscheinlichkeit: null.": "worker",
+    "Zug zug.": "grunt",
+}
+DEFAULT_UNIT = "peasant"
+# Passt ein Warcraft-Icon, ersetzt es das normale Emoji. Fehlt es, bleibt das normale.
+ICON_REACTIONS = {"💰": "goldmine", "🍗": "chicken", "🪦": "ankh", "🐟": "murloc"}
 CONFIRM_EMOJI = "✅"
+
+
+def with_speaker(line: str, emojis: dict[str, str]) -> str:
+    icon = emojis.get(LINE_UNITS.get(line, DEFAULT_UNIT))
+    return f"{icon} {line}" if icon else line
+
+
+def reaction_icon(emoji: str, emojis: dict[str, str]) -> str:
+    return emojis.get(ICON_REACTIONS.get(emoji, ""), emoji)
 SUGGESTION = re.compile(r"^Meinst du \*\*\[(.+?)\]\*\*\?")
 
 
