@@ -8,7 +8,7 @@ import discord
 
 from wowbot.bot.chat import (
     ANNOYED_LINES, CONFIRM_EMOJI, LINE_UNITS, POKE_LINES, WELCOME_HINTS, WELCOMES, ChatReactor, WelcomeWriter,
-    item_embed, reaction_icon, suggested_item,
+    item_embed, murlocify, reaction_icon, suggested_item,
     suggestion_text, with_speaker,
 )
 from wowbot.bot.main import THREAD_HISTORY, WowBot
@@ -169,6 +169,7 @@ def _bot():
         _post_item_cards=AsyncMock(),
         _answer_followup=AsyncMock(),
         _answer_mention=AsyncMock(),
+        _try_steward=AsyncMock(return_value=False),
         _chat_along=AsyncMock(),
     )
     return bot
@@ -353,6 +354,96 @@ def test_bots_are_not_greeted():
     member.guild.text_channels = [channel]
     asyncio.run(WowBot.on_member_join(_join_bot(), member))
     channel.send.assert_not_awaited()
+
+
+def test_admin_order_goes_to_the_steward_and_stops_there():
+    bot = _bot()
+    bot._try_steward = AsyncMock(return_value=True)
+    message = _message(bot, "<@9> mach einen Event", addressed=True)
+    message.author.guild_permissions.administrator = True
+    _handle(bot, message)
+    bot._try_steward.assert_awaited_once()
+    bot._answer_mention.assert_not_awaited()
+
+
+def test_admin_question_falls_through_to_the_answer():
+    bot = _bot()
+    message = _message(bot, "<@9> wer ist Varian?", addressed=True)
+    message.author.guild_permissions.administrator = True
+    _handle(bot, message)
+    bot._answer_mention.assert_awaited_once()
+
+
+def test_non_admins_never_reach_the_steward():
+    bot = _bot()
+    message = _message(bot, "<@9> steck ihn ins Verlies", addressed=True)
+    message.author.guild_permissions.administrator = False
+    _handle(bot, message)
+    bot._try_steward.assert_not_awaited()
+    bot._answer_mention.assert_awaited_once()
+
+
+def test_murloc_keeps_punctuation_and_line_breaks():
+    text = murlocify("Hallo Leute!\nwer kommt mit?")
+    first, second = text.split("\n")
+    assert first.endswith("!") and second.endswith("?")
+    assert "Hallo" not in text and "kommt" not in text
+
+
+def test_murloc_is_stable_per_word():
+    assert murlocify("Gold") == murlocify("gold")
+
+
+def test_murloc_removes_pings_and_links():
+    text = murlocify("<@5> <@&7> <#3> <:peasant:1> schau https://example.org")
+    assert "<" not in text and "http" not in text
+
+
+def test_murloc_never_returns_nothing_and_respects_the_limit():
+    assert murlocify("<@5>")
+    assert len(murlocify("wort " * 2000)) <= 2000
+    assert murlocify("123 !!!") == "123 !!!"
+
+
+def _cursed_message(**changes):
+    channel = MagicMock(spec=discord.TextChannel)
+    hook = MagicMock()
+    hook.name = "Findus Murloc"
+    hook.send = AsyncMock()
+    channel.webhooks = AsyncMock(return_value=[hook])
+    values = dict(content="Hallo Leute", attachments=[])
+    message = MagicMock()
+    message.channel = channel
+    message.delete = AsyncMock()
+    for key, value in {**values, **changes}.items():
+        setattr(message, key, value)
+    return message, hook
+
+
+def test_curse_reposts_under_the_users_name_and_then_deletes():
+    message, hook = _cursed_message()
+    asyncio.run(WowBot._speak_murloc(SimpleNamespace(), message))
+    kwargs = hook.send.await_args.kwargs
+    assert kwargs["username"] == message.author.display_name
+    assert "Hallo" not in hook.send.await_args.args[0]
+    message.delete.assert_awaited_once()
+
+
+def test_curse_keeps_messages_with_attachments():
+    message, hook = _cursed_message(attachments=["bild"])
+    asyncio.run(WowBot._speak_murloc(SimpleNamespace(), message))
+    hook.send.assert_not_awaited()
+    message.delete.assert_not_awaited()
+
+
+def test_failed_repost_keeps_the_original():
+    message, hook = _cursed_message()
+    hook.send = AsyncMock(side_effect=RuntimeError)
+    try:
+        asyncio.run(WowBot._speak_murloc(SimpleNamespace(), message))
+    except RuntimeError:
+        pass
+    message.delete.assert_not_awaited()
 
 
 def test_thread_history_is_limited_to_the_thread():

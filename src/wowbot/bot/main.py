@@ -14,13 +14,14 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from wowbot.bot.chat import (
-    CONFIRM_EMOJI, ChatReactor, WelcomeWriter, item_embed, reaction_icon, suggested_item, suggestion_text,
+    CONFIRM_EMOJI, ChatReactor, WelcomeWriter, item_embed, murlocify, reaction_icon, suggested_item, suggestion_text,
     with_speaker,
 )
 from wowbot.bot.commands import correction_commands
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.messages import card_embed, split_message
 from wowbot.bot.roles import RolePanel, who_command
+from wowbot.bot.steward import ConfirmView, PlanError, Steward, preview
 from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
@@ -42,6 +43,7 @@ FEEDBACK = {"👍": 1, "👎": -1}
 HAIKU_CHANNEL = "lions-pride-inn"
 TEACHER_CHANNEL = "klassenlehrer"
 HANDBOOK_CHANNEL = "findus-handbuch"
+MURLOC_WEBHOOK = "Findus Murloc"
 HISTORY_SIZE = 3
 MIN_QUESTION_LENGTH = 3
 MAX_QUESTION_LENGTH = 500
@@ -88,6 +90,7 @@ class WowBot(discord.Client):
         self.reactor = ChatReactor()
         self.unit_emojis: dict[str, str] = {}
         self.welcomes = WelcomeWriter()
+        self.steward = None
         # Pro Thread nur eine Nachfrage gleichzeitig, sonst überholen sich die Antworten.
         self.thread_locks: dict[int, asyncio.Lock] = {}
         self.statuses = itertools.cycle(random.sample(STATUSES, len(STATUSES)))
@@ -100,6 +103,8 @@ class WowBot(discord.Client):
         corrections = CorrectionStore(self.pool, self.settings.embedding_model)
         self.llm = AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model)
         self.haikus = HaikuStore(self.pool, self.llm)
+        self.steward = Steward(self.pool, self.llm)
+        await self.steward.load_cursed()
         await self._load_client_items()
         await self._load_emojis()
         self.graph = build_graph(
@@ -123,6 +128,7 @@ class WowBot(discord.Client):
         self.add_view(RolePanel())
         self.rotate_status.start()
         self.post_haiku.start()
+        self.finish_timed_actions.start()
         # Guild-Sync wirkt sofort, globale Commands brauchen deutlich länger.
         if self.settings.discord_guild_id:
             guild = discord.Object(id=self.settings.discord_guild_id)
@@ -137,6 +143,7 @@ class WowBot(discord.Client):
     async def close(self) -> None:
         self.rotate_status.cancel()
         self.post_haiku.cancel()
+        self.finish_timed_actions.cancel()
         await self.pool.close()
         await super().close()
 
@@ -174,6 +181,21 @@ class WowBot(discord.Client):
         log.error("Haiku fehlgeschlagen", exc_info=error)
         await asyncio.sleep(1800)
         self.post_haiku.restart()
+
+    @tasks.loop(seconds=30)
+    async def finish_timed_actions(self) -> None:
+        await self.steward.run_due(self, datetime.now(timezone.utc))
+
+    @finish_timed_actions.before_loop
+    async def wait_for_login_timed(self) -> None:
+        await self.wait_until_ready()
+
+    @finish_timed_actions.error
+    async def timed_actions_failed(self, error: BaseException) -> None:
+        # Sonst käme nach einem Fehler niemand mehr aus dem Verlies.
+        log.error("Zeitaufgaben fehlgeschlagen", exc_info=error)
+        await asyncio.sleep(60)
+        self.finish_timed_actions.restart()
 
     async def _load_emojis(self) -> None:
         try:
@@ -220,9 +242,31 @@ class WowBot(discord.Client):
         if message.author.bot or message.guild is None:
             return
         try:
-            await self._handle_message(message)
+            if message.author.id in self.steward.cursed:
+                await self._speak_murloc(message)
+            else:
+                await self._handle_message(message)
         except Exception:
             log.exception("Nachricht konnte nicht verarbeitet werden")
+
+    async def _speak_murloc(self, message: discord.Message) -> None:
+        channel = message.channel
+        parent = channel.parent if isinstance(channel, discord.Thread) else channel
+        # Bilder würden beim Löschen verloren gehen, solche Nachrichten bleiben stehen.
+        if message.attachments or not message.content or not isinstance(parent, discord.TextChannel):
+            return
+        hooks = await parent.webhooks()
+        hook = discord.utils.get(hooks, name=MURLOC_WEBHOOK) or await parent.create_webhook(name=MURLOC_WEBHOOK)
+        extra = {"thread": channel} if channel is not parent else {}
+        # Erst senden, dann löschen: Scheitert das Senden, bleibt die Nachricht erhalten.
+        await hook.send(
+            murlocify(message.content),
+            username=message.author.display_name,
+            avatar_url=message.author.display_avatar.url,
+            allowed_mentions=discord.AllowedMentions.none(),
+            **extra,
+        )
+        await message.delete()
 
     async def _handle_message(self, message: discord.Message) -> None:
         channel, text = message.channel, message.content
@@ -238,12 +282,27 @@ class WowBot(discord.Client):
         if own_thread and len(question) >= MIN_QUESTION_LENGTH:
             await self._answer_followup(message, question[:MAX_QUESTION_LENGTH])
         elif addressed and len(question) >= MIN_QUESTION_LENGTH:
-            await self._answer_mention(message, question[:MAX_QUESTION_LENGTH])
+            # Aufträge nimmt er nur von Admins an, alle anderen stellen eine normale Frage.
+            if not (message.author.guild_permissions.administrator and await self._try_steward(message, question)):
+                await self._answer_mention(message, question[:MAX_QUESTION_LENGTH])
         elif addressed:
             line = self.reactor.poke(message.author.id, time.monotonic())
             await message.reply(with_speaker(line, self.unit_emojis), mention_author=False)
         elif not mentions and not own_thread:
             await self._chat_along(message)
+
+    async def _try_steward(self, message: discord.Message, text: str) -> bool:
+        targets = [member for member in message.mentions if member.id != self.user.id]
+        try:
+            action = await self.steward.plan(text, targets, datetime.now(timezone.utc))
+        except PlanError as error:
+            await message.reply(str(error), mention_author=False)
+            return True
+        if action is None:
+            return False
+        view = ConfirmView(self.steward, action, message.author.id)
+        view.message = await message.reply(preview(action), view=view, mention_author=False)
+        return True
 
     async def _post_item_cards(self, message: discord.Message, names: list[str]) -> None:
         for name in names:

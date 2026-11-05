@@ -246,3 +246,16 @@ CREATE TABLE IF NOT EXISTS daily_haikus (
     text      text NOT NULL,
     posted_at timestamptz
 );
+
+-- Zeitlich begrenzte Aufträge an den Verwalter, überleben dadurch einen Neustart.
+CREATE TABLE IF NOT EXISTS timed_actions (
+    id         bigserial PRIMARY KEY,
+    kind       text NOT NULL,
+    guild_id   bigint NOT NULL,
+    channel_id bigint,
+    user_id    bigint,
+    payload    jsonb NOT NULL DEFAULT '{}',
+    due_at     timestamptz NOT NULL,
+    done       boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS timed_actions_due ON timed_actions (due_at) WHERE NOT done;

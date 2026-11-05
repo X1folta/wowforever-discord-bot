@@ -2,6 +2,7 @@
 
 import random
 import re
+import zlib
 
 import discord
 
@@ -9,7 +10,7 @@ from wowbot.items import ClientItem
 from wowbot.cards import format_money
 
 # Hier soll er nur auf ausdrückliche Ansprache reagieren.
-QUIET_CHANNELS = {"das-verlies", "ratssaal", "anschlagbrett", "stadtausrufer", "klassenlehrer", "findus-handbuch"}
+QUIET_CHANNELS = {"hinterzimmer", "ratssaal", "anschlagbrett", "stadtausrufer", "klassenlehrer", "findus-handbuch"}
 REACTION_CHANCE = 0.5
 REACTION_PAUSE = 10 * 60
 LINE_PAUSE = 60 * 60
@@ -128,6 +129,27 @@ class WelcomeWriter:
         text = scene.format(name=name)
         hint = self.rng.choice(WELCOME_HINTS).format(teacher=teacher, handbook=handbook)
         return f"{icon} {text}\n{hint}" if icon else f"{text}\n{hint}"
+
+
+MURLOC_SOUNDS = ("Mrgl", "Mrglgl", "Glrgl", "Mmrrgl", "Aaugh", "Rglgl", "Blrgl", "Mrrgh", "Gurgl", "Mglrmgl")
+MESSAGE_LIMIT = 2000
+LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
+
+
+def _murloc_word(token: str) -> str:
+    # Vom Wort abhängig statt zufällig, so klingt dasselbe Wort immer gleich.
+    if token.startswith("http") or not LETTER.search(token):
+        return token if not token.startswith("http") else MURLOC_SOUNDS[0]
+    sound = MURLOC_SOUNDS[zlib.crc32(token.casefold().encode("utf-8")) % len(MURLOC_SOUNDS)]
+    ending = re.search(r"[.,!?:;]+$", token)
+    return sound + (ending.group(0) if ending else "")
+
+
+def murlocify(text: str) -> str:
+    # Erwähnungen und eigene Emojis fallen weg, sonst pingt der Murloc im Namen des Nutzers.
+    cleaned = re.sub(r"<[@#:a][^>]*>", "", text)
+    lines = [" ".join(_murloc_word(token) for token in line.split()) for line in cleaned.splitlines()]
+    return "\n".join(lines).strip()[:MESSAGE_LIMIT] or MURLOC_SOUNDS[0] + "!"
 
 
 def with_speaker(line: str, emojis: dict[str, str]) -> str:

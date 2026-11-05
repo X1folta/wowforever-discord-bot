@@ -1,0 +1,371 @@
+"""Findus als Verwalter: Admins beauftragen ihn frei, ausgeführt wird erst nach einem Klick.
+
+Das Modell schlägt nur eine der festen Aktionen vor. Was erlaubt ist, entscheidet dieser Code.
+"""
+
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import discord
+from psycopg.types.json import Jsonb
+from psycopg_pool import AsyncConnectionPool
+
+from wowbot.bot.roles import JAIL_ROLE
+from wowbot.llm import LLM, StewardPlan
+
+log = logging.getLogger(__name__)
+
+SWISS_TIME = ZoneInfo("Europe/Zurich")
+WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+DEFAULT_MINUTES = 10
+MAX_PENALTY_MINUTES = 60
+EVENT_HOURS = 2
+POLL_HOURS = 24
+MAX_POLL_OPTIONS = 10
+CONFIRM_SECONDS = 300
+ANNOUNCE_CHANNEL = "stadtausrufer"
+JAIL_TEXT_CHANNEL = "das-verlies"
+JAIL_VOICE_CHANNEL = "Die Zelle"
+SHEEP_NAME = "Schaf"
+
+SYSTEM = """Du bist der Verwalter eines WoW-Gildenservers auf Discord. Ein Admin gibt dir einen Auftrag.
+Jetzt ist {now} in der Schweiz.
+
+Wähle genau eine Aktion:
+- event: Termin im Discord-Kalender. title, when, optional location und text.
+- poll: Umfrage. title ist die Frage, options die Antworten.
+- announce: Ankündigung. Formuliere text selbst, kurz und mit etwas WoW-Flair, keine erfundenen Fakten. channel nur, wenn genannt.
+- reminder: Erinnerung zu einem Zeitpunkt. when und text. channel nur, wenn genannt.
+- jail: Eine erwähnte Person für minutes Minuten ins Verlies stecken. text ist der Haftgrund, falls genannt.
+- release: Eine erwähnte Person aus dem Verlies holen oder eine Verwandlung aufheben.
+- polymorph: Eine erwähnte Person für minutes Minuten in ein Schaf verwandeln.
+- murloc: Eine erwähnte Person spricht für minutes Minuten nur noch Murloc.
+- none: Es ist eine Frage zum Spiel oder kein Auftrag.
+
+when ist Ortszeit im Format YYYY-MM-DDTHH:MM. Löse "Samstag" oder "morgen" vom heutigen Datum aus auf.
+Fehlt eine Uhrzeit, lass when leer. Erfinde keine Personen, Zeiten oder Orte."""
+
+
+class PlanError(Exception):
+    """Der Auftrag lässt sich nicht ausführen, der Text geht an den Admin."""
+
+
+@dataclass(frozen=True)
+class Action:
+    kind: str
+    title: str = ""
+    text: str = ""
+    location: str = ""
+    when: datetime | None = None
+    options: tuple[str, ...] = ()
+    minutes: int = 0
+    channel: str = ""
+    target: object = None
+    ping: bool = field(default=False)
+
+
+def now_text(now: datetime) -> str:
+    local = now.astimezone(SWISS_TIME)
+    return f"{WEEKDAYS[local.weekday()]}, {local:%Y-%m-%d %H:%M}"
+
+
+def format_when(when: datetime) -> str:
+    local = when.astimezone(SWISS_TIME)
+    return f"{WEEKDAYS[local.weekday()]}, {local:%d.%m.%Y um %H:%M}"
+
+
+def parse_when(value: str, now: datetime) -> datetime:
+    try:
+        when = datetime.fromisoformat(value.strip()).replace(tzinfo=SWISS_TIME)
+    except ValueError as error:
+        raise PlanError("Wann genau, Meister? Mir fehlt das Datum oder die Uhrzeit.") from error
+    if when <= now:
+        raise PlanError(f"{format_when(when)} ist schon vorbei, Meister.")
+    return when.astimezone(timezone.utc)
+
+
+def _penalty_minutes(minutes: int) -> int:
+    if minutes <= 0:
+        return DEFAULT_MINUTES
+    return min(minutes, MAX_PENALTY_MINUTES)
+
+
+def build_action(plan: StewardPlan, targets: list, wants_everyone: bool, now: datetime) -> Action | None:
+    """Macht aus dem Vorschlag eine geprüfte Aktion. None heisst, es war kein Auftrag."""
+    kind = plan.action
+    if kind == "none":
+        return None
+    title = plan.title.strip()
+    # Pings setzt nur der Code, das Modell schreibt sie teils trotzdem in den Text.
+    text = plan.text.replace("@everyone", "").replace("@here", "").strip()
+    channel = plan.channel.strip().lstrip("#").casefold()
+    if kind == "event":
+        if not title:
+            raise PlanError("Wie soll der Event heissen, Meister?")
+        return Action(kind, title=title[:100], text=text[:1000], location=plan.location.strip()[:100],
+                      when=parse_when(plan.when, now))
+    if kind == "poll":
+        options = tuple(dict.fromkeys(option.strip()[:55] for option in plan.options if option.strip()))
+        if not title or len(options) < 2:
+            raise PlanError("Für eine Umfrage brauche ich eine Frage und mindestens zwei Antworten.")
+        return Action(kind, title=title[:300], options=options[:MAX_POLL_OPTIONS])
+    if kind == "announce":
+        if not text:
+            raise PlanError("Was soll ich ausrufen, Meister?")
+        # Ein Ping an alle zählt nur, wenn der Admin ihn selbst verlangt hat, nicht das Modell.
+        return Action(kind, text=text[:1900], channel=channel or ANNOUNCE_CHANNEL, ping=wants_everyone)
+    if kind == "reminder":
+        if not text:
+            raise PlanError("Woran soll ich erinnern, Meister?")
+        return Action(kind, text=text[:1500], when=parse_when(plan.when, now), channel=channel)
+    if kind in ("jail", "polymorph", "murloc", "release"):
+        # Die Person kommt nur aus einer echten Erwähnung, nie aus dem Modelltext.
+        if len(targets) != 1:
+            raise PlanError("Bitte erwähne genau eine Person mit @, Meister.")
+        minutes = 0 if kind == "release" else _penalty_minutes(plan.minutes)
+        return Action(kind, text=text[:200], minutes=minutes, target=targets[0])
+    raise PlanError("Das kann ich nicht, Meister.")
+
+
+def preview(action: Action) -> str:
+    kind = action.kind
+    if kind == "event":
+        lines = [f"**Event:** {action.title}", f"**Wann:** {format_when(action.when)}"]
+        if action.location:
+            lines.append(f"**Ort:** {action.location}")
+        if action.text:
+            lines.append(f"**Beschreibung:** {action.text}")
+    elif kind == "poll":
+        lines = [f"**Umfrage:** {action.title}", *[f"- {option}" for option in action.options]]
+    elif kind == "announce":
+        ping = " mit Ping an alle" if action.ping else ""
+        lines = [f"**Ankündigung in {action.channel}{ping}:**", action.text]
+    elif kind == "reminder":
+        lines = [f"**Erinnerung:** {format_when(action.when)}", action.text]
+    elif kind == "jail":
+        lines = [f"**Verlies:** {action.target.mention} für {action.minutes} Minuten"]
+        if action.text:
+            lines.append(f"**Grund:** {action.text}")
+    elif kind == "polymorph":
+        lines = [f"**Schaf:** {action.target.mention} für {action.minutes} Minuten"]
+    elif kind == "murloc":
+        lines = [f"**Murloc-Fluch:** {action.target.mention} für {action.minutes} Minuten"]
+    else:
+        lines = [f"**Freilassen:** {action.target.mention}"]
+    return "\n".join(lines)
+
+
+def target_problem(member) -> str | None:
+    if member.bot:
+        return "An Bots vergreife ich mich nicht, Meister."
+    if member.guild_permissions.administrator:
+        return "Admins stehen über dem Gesetz. Das Verlies und das Schaf wirken bei ihnen nicht."
+    return None
+
+
+class Steward:
+    def __init__(self, pool: AsyncConnectionPool, llm: LLM):
+        self.pool = pool
+        self.llm = llm
+        # Muss bei jeder Nachricht schnell gehen, deshalb im Speicher statt per Datenbankabfrage.
+        self.cursed: set[int] = set()
+
+    async def load_cursed(self) -> None:
+        async with self.pool.connection() as conn:
+            rows = await (
+                await conn.execute("SELECT user_id FROM timed_actions WHERE kind = 'murloc' AND NOT done")
+            ).fetchall()
+        self.cursed = {row[0] for row in rows}
+
+    async def plan(self, text: str, targets: list, now: datetime) -> Action | None:
+        result = await self.llm.complete(SYSTEM.format(now=now_text(now)), text, StewardPlan)
+        return build_action(result.parsed, targets, "everyone" in text.casefold(), now)
+
+    async def _schedule(self, kind: str, guild_id: int, channel_id: int | None, user_id: int | None,
+                        payload: dict, due: datetime) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO timed_actions (kind, guild_id, channel_id, user_id, payload, due_at)
+                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                (kind, guild_id, channel_id, user_id, Jsonb(payload), due),
+            )
+
+    async def execute(self, action: Action, guild: discord.Guild, source, now: datetime) -> str:
+        return await getattr(self, f"_do_{action.kind}")(action, guild, source, now)
+
+    def _channel(self, guild: discord.Guild, name: str):
+        return discord.utils.get(guild.text_channels, name=name)
+
+    async def _do_event(self, action: Action, guild, _source, _now) -> str:
+        await guild.create_scheduled_event(
+            name=action.title,
+            start_time=action.when,
+            end_time=action.when + timedelta(hours=EVENT_HOURS),
+            location=action.location or "Azeroth",
+            description=action.text or discord.utils.MISSING,
+            entity_type=discord.EntityType.external,
+            privacy_level=discord.PrivacyLevel.guild_only,
+        )
+        return f"Job's done. Der Event **{action.title}** steht im Kalender."
+
+    async def _do_poll(self, action: Action, _guild, source, _now) -> str:
+        poll = discord.Poll(question=action.title, duration=timedelta(hours=POLL_HOURS))
+        for option in action.options:
+            poll.add_answer(text=option)
+        await source.send(poll=poll)
+        return "Job's done. Die Umfrage läuft 24 Stunden."
+
+    async def _do_announce(self, action: Action, guild, _source, _now) -> str:
+        channel = self._channel(guild, action.channel)
+        if channel is None:
+            raise PlanError(f"Den Kanal {action.channel} finde ich nicht, Meister.")
+        mentions = discord.AllowedMentions(everyone=action.ping)
+        await channel.send(f"@everyone\n{action.text}" if action.ping else action.text, allowed_mentions=mentions)
+        return f"Job's done. Steht in {channel.mention}."
+
+    async def _do_reminder(self, action: Action, guild, source, _now) -> str:
+        channel = self._channel(guild, action.channel) if action.channel else source
+        if channel is None:
+            raise PlanError(f"Den Kanal {action.channel} finde ich nicht, Meister.")
+        await self._schedule("reminder", guild.id, channel.id, None, {"text": action.text}, action.when)
+        return f"Wird gemacht, Meister. Ich erinnere am {format_when(action.when)}."
+
+    async def _do_jail(self, action: Action, guild, _source, now) -> str:
+        member = action.target
+        problem = target_problem(member)
+        if problem:
+            raise PlanError(problem)
+        role = discord.utils.get(guild.roles, name=JAIL_ROLE)
+        if role is None:
+            raise PlanError(f"Die Rolle {JAIL_ROLE} fehlt, Meister.")
+        await member.add_roles(role, reason=f"Verlies: {action.text or 'ohne Grund'}")
+        cell = discord.utils.get(guild.voice_channels, name=JAIL_VOICE_CHANNEL)
+        if cell and member.voice and member.voice.channel:
+            await member.move_to(cell, reason="Verlies")
+        await self._schedule("jail", guild.id, None, member.id, {}, now + timedelta(minutes=action.minutes))
+        jail = self._channel(guild, JAIL_TEXT_CHANNEL)
+        reason = f" Grund: {action.text}" if action.text else ""
+        if jail:
+            await jail.send(
+                f"Die Wache schliesst hinter {member.mention} ab. {action.minutes} Minuten im Verlies.{reason}",
+                allowed_mentions=discord.AllowedMentions(users=[member]),
+            )
+        return f"Job's done. {member.mention} sitzt {action.minutes} Minuten im Verlies."
+
+    async def _do_polymorph(self, action: Action, guild, _source, now) -> str:
+        member = action.target
+        problem = target_problem(member)
+        if problem:
+            raise PlanError(problem)
+        # Den alten Namen merken, Discord kennt ihn danach nicht mehr.
+        await self._schedule("polymorph", guild.id, None, member.id, {"nick": member.nick},
+                             now + timedelta(minutes=action.minutes))
+        await member.edit(nick=SHEEP_NAME, reason="Polymorph")
+        return f"Mäh. {member.mention} ist für {action.minutes} Minuten ein Schaf."
+
+    async def _do_murloc(self, action: Action, guild, _source, now) -> str:
+        member = action.target
+        problem = target_problem(member)
+        if problem:
+            raise PlanError(problem)
+        await self._schedule("murloc", guild.id, None, member.id, {}, now + timedelta(minutes=action.minutes))
+        self.cursed.add(member.id)
+        return f"Mrglglgl! {member.mention} spricht {action.minutes} Minuten nur noch Murloc."
+
+    async def _do_release(self, action: Action, guild, _source, _now) -> str:
+        async with self.pool.connection() as conn:
+            rows = await (await conn.execute(
+                """UPDATE timed_actions SET done = true
+                   WHERE guild_id = %s AND user_id = %s AND NOT done AND kind IN ('jail', 'polymorph', 'murloc')
+                   RETURNING kind, payload""",
+                (guild.id, action.target.id),
+            )).fetchall()
+        if not rows:
+            return f"{action.target.mention} sitzt nirgends ein, Meister."
+        for kind, payload in rows:
+            await self._undo(kind, payload, guild, action.target)
+        return f"{action.target.mention} ist wieder frei."
+
+    async def _undo(self, kind: str, payload: dict, guild, member) -> None:
+        if kind == "jail":
+            role = discord.utils.get(guild.roles, name=JAIL_ROLE)
+            if role:
+                await member.remove_roles(role, reason="Verlies abgesessen")
+        elif kind == "polymorph":
+            await member.edit(nick=payload.get("nick"), reason="Polymorph vorbei")
+        elif kind == "murloc":
+            self.cursed.discard(member.id)
+
+    async def run_due(self, client: discord.Client, now: datetime) -> None:
+        async with self.pool.connection() as conn:
+            rows = await (await conn.execute(
+                """SELECT id, kind, guild_id, channel_id, user_id, payload FROM timed_actions
+                   WHERE NOT done AND due_at <= %s ORDER BY due_at""",
+                (now,),
+            )).fetchall()
+        for row_id, kind, guild_id, channel_id, user_id, payload in rows:
+            # Auch wenn die Person weg ist, darf der Fluch nicht bestehen bleiben.
+            if kind == "murloc":
+                self.cursed.discard(user_id)
+            try:
+                await self._finish(client, kind, guild_id, channel_id, user_id, payload)
+            except discord.HTTPException:
+                log.exception("Aufgabe %s konnte nicht beendet werden", row_id)
+            # Auch nach einem Fehler erledigt, sonst versucht er es ewig. Wer gegangen ist, bleibt gegangen.
+            async with self.pool.connection() as conn:
+                await conn.execute("UPDATE timed_actions SET done = true WHERE id = %s", (row_id,))
+
+    async def _finish(self, client, kind, guild_id, channel_id, user_id, payload) -> None:
+        if kind == "reminder":
+            channel = client.get_channel(channel_id)
+            if channel:
+                await channel.send(f"Erinnerung, Meister: {payload['text']}")
+            return
+        guild = client.get_guild(guild_id)
+        member = guild.get_member(user_id) if guild else None
+        if member:
+            await self._undo(kind, payload, guild, member)
+
+
+class ConfirmView(discord.ui.View):
+    """Nur wer den Auftrag gegeben hat, kann ihn bestätigen."""
+
+    def __init__(self, steward: Steward, action: Action, author_id: int):
+        super().__init__(timeout=CONFIRM_SECONDS)
+        self.steward = steward
+        self.action = action
+        self.author_id = author_id
+        self.message: discord.Message | None = None
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        allowed = interaction.user.id == self.author_id and interaction.permissions.administrator
+        if not allowed:
+            await interaction.response.send_message("Das entscheidet, wer den Auftrag gegeben hat.", ephemeral=True)
+        return allowed
+
+    async def on_timeout(self) -> None:
+        if self.message:
+            await self.message.edit(content="Abgelaufen, es ist nichts passiert.", view=None)
+
+    @discord.ui.button(label="Ausführen", style=discord.ButtonStyle.success)
+    async def confirm(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        self.stop()
+        await interaction.response.defer()
+        try:
+            text = await self.steward.execute(
+                self.action, interaction.guild, interaction.channel, datetime.now(timezone.utc)
+            )
+        except PlanError as error:
+            text = str(error)
+        except discord.HTTPException:
+            log.exception("Auftrag fehlgeschlagen")
+            text = "That's it. I'm dead. Das hat nicht geklappt, vermutlich fehlt mir ein Recht."
+        mentions = discord.AllowedMentions.none()
+        await interaction.edit_original_response(content=text, view=None, allowed_mentions=mentions)
+
+    @discord.ui.button(label="Abbrechen", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
+        self.stop()
+        await interaction.response.edit_message(content="Abgebrochen, es ist nichts passiert.", view=None)

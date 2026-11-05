@@ -31,6 +31,13 @@ Die Rolle `Gründervater` vergibt nur ein Admin von Hand. Sie schaltet den priva
 - **Ansprache:** `@Findus` mit Text gilt als Frage, ohne Text kommt ein Spruch. Wer zu oft stupst, bekommt wie in Warcraft 3 genervte Antworten.
 - **Mitreden:** `src/wowbot/bot/chat.py` reagiert selten und meist nur mit einem Emoji, mit Pausen pro Kanal.
 
+## Verwalter
+`src/wowbot/bot/steward.py` nimmt von Admins Aufträge in normaler Sprache an: Event, Umfrage, Ankündigung, Erinnerung, Verlies, Schaf, Murloc-Fluch und Freilassen. Das Modell wählt nur eine dieser festen Aktionen aus. Die Grenzen liegen im Code: Personen kommen nur aus echten Erwähnungen, ein Ping an alle nur aus dem Text des Admins, Strafen dauern höchstens 60 Minuten, und ausgeführt wird erst nach dem Klick der Person, die den Auftrag gab.
+
+Beim Murloc-Fluch sendet Findus den übersetzten Text per Webhook unter dem Namen der Person und löscht erst danach das Original. Nachrichten mit Anhängen bleiben stehen. Der Originaltext wird nirgends gespeichert.
+
+Zeitlich begrenztes steht in `timed_actions`, damit ein Neustart niemanden im Verlies vergisst. Direkt im Bot statt über einen MCP-Server, weil der Bot die Discord-Verbindung schon hat und ein offener Werkzeugkasten genau die Grenzen aufweichen würde.
+
 ## Begrüssung
 Neue Mitglieder begrüsst Findus in `lions-pride-inn` mit einer zufälligen Szene aus dem Gasthaus und einem Hinweis auf Rollen und Handbuch. Die eigene Begrüssung von Discord ist deshalb abgeschaltet.
 

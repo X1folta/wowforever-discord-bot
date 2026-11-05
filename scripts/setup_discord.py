@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from wowbot.bot.roles import FOUNDER_ROLE, PANEL_BUTTON_ID, ROLE_GROUPS
+from wowbot.bot.roles import FOUNDER_ROLE, JAIL_ROLE, PANEL_BUTTON_ID, ROLE_GROUPS
 from wowbot.config import Settings
 
 API = "https://discord.com/api/v10"
@@ -21,11 +21,17 @@ CATEGORY, TEXT, VOICE = 4, 0, 2
 VIEW, SEND, EMBED, ADD_REACTIONS, READ_HISTORY = 1 << 10, 1 << 11, 1 << 14, 1 << 6, 1 << 16
 ATTACH, MANAGE_CHANNELS, MANAGE_ROLES = 1 << 15, 1 << 4, 1 << 28
 PUBLIC_THREADS, PRIVATE_THREADS, SEND_IN_THREADS = 1 << 35, 1 << 36, 1 << 38
+CONNECT, SPEAK, MOVE_MEMBERS, MANAGE_NICKNAMES = 1 << 20, 1 << 21, 1 << 24, 1 << 27
+CREATE_EXPRESSIONS, CREATE_EVENTS, SEND_POLLS = 1 << 43, 1 << 44, 1 << 49
+MANAGE_MESSAGES, MANAGE_WEBHOOKS = 1 << 13, 1 << 29
 BOT_PERMISSIONS = (
     VIEW | SEND | EMBED | ATTACH | ADD_REACTIONS | READ_HISTORY
     | MANAGE_CHANNELS | MANAGE_ROLES | PUBLIC_THREADS | SEND_IN_THREADS
+    | CONNECT | MOVE_MEMBERS | MANAGE_NICKNAMES | CREATE_EXPRESSIONS | CREATE_EVENTS | SEND_POLLS
+    | MANAGE_MESSAGES | MANAGE_WEBHOOKS
 )
-BOT_CHANNEL_RIGHTS = VIEW | SEND | EMBED | READ_HISTORY
+BOT_CHANNEL_RIGHTS = VIEW | SEND | EMBED | READ_HISTORY | SEND_POLLS
+JAIL_RIGHTS = VIEW | SEND | READ_HISTORY | CONNECT | SPEAK
 
 # Vorhandene Kategorien und Kanäle werden umbenannt statt gelöscht.
 RENAMES = {
@@ -33,9 +39,11 @@ RENAMES = {
     (CATEGORY, "sprachkanäle"): "Am Lagerfeuer",
     (TEXT, "allgemein"): "lions-pride-inn",
     (VOICE, "allgemein"): "Lion's Pride Inn",
+    # Das Verlies wird zum Timeout-Kanal, die Meldungen behalten ihren Kanal unter neuem Namen.
+    (TEXT, "das-verlies"): "hinterzimmer",
 }
 
-READ_ONLY, PRIVATE, FOUNDERS = "read_only", "private", "founders"
+READ_ONLY, PRIVATE, FOUNDERS, JAIL = "read_only", "private", "founders", "jail"
 LAYOUT = (
     ("Goldhain", None, (
         ("anschlagbrett", TEXT, READ_ONLY, "Was hier wo läuft"),
@@ -48,11 +56,13 @@ LAYOUT = (
     ("Sturmwind", None, (
         ("auktionshaus", TEXT, None, "Berufe und Handel: Wer baut mir das, wer braucht das?"),
         ("kriegsrat", TEXT, None, "Raid-Planung, die ersten Raids öffnen am 9. Dezember"),
+        ("das-verlies", TEXT, JAIL, "Hier sitzt, wer es verdient hat. Die anderen dürfen spotten."),
+        ("Die Zelle", VOICE, JAIL, None),
     )),
     ("Karazhan", None, (
         ("findus-handbuch", TEXT, READ_ONLY, "Was Findus kann und wie man ihn bedient"),
         ("bibliothek", TEXT, None, "/frag stellt Findus eine Frage"),
-        ("das-verlies", TEXT, PRIVATE, "Meldungen, die auf eine Entscheidung warten"),
+        ("hinterzimmer", TEXT, PRIVATE, "Meldungen, die auf eine Entscheidung warten"),
     )),
     ("Am Lagerfeuer", None, (
         ("Lion's Pride Inn", VOICE, None, None),
@@ -138,8 +148,12 @@ def invite_url(bot_id: str, guild_id: str) -> str:
     )
 
 
-def sync_roles(api: Api, guild_id: str, roles: list[dict]) -> str:
+def sync_roles(api: Api, guild_id: str, roles: list[dict]) -> tuple[str, str]:
     existing = {role["name"]: role for role in roles}
+    jail = existing.get(JAIL_ROLE)
+    if jail is None:
+        jail = api.call("POST", f"/guilds/{guild_id}/roles", json={"name": JAIL_ROLE})
+        print("Rolle angelegt:", JAIL_ROLE)
     founder = existing.get(FOUNDER_ROLE)
     if founder is None:
         founder = api.call("POST", f"/guilds/{guild_id}/roles", json={"name": FOUNDER_ROLE})
@@ -155,29 +169,31 @@ def sync_roles(api: Api, guild_id: str, roles: list[dict]) -> str:
             elif current["mentionable"] != body["mentionable"] or current["color"] != body["color"]:
                 api.call("PATCH", f"/guilds/{guild_id}/roles/{current['id']}", json=body)
                 print("Rolle angepasst:", definition.name)
-    return founder["id"]
+    return founder["id"], jail["id"]
 
 
-def overwrites(mode: str | None, guild_id: str, bot_id: str, founder_id: str) -> list[dict] | None:
+def overwrites(mode: str | None, guild_id: str, bot_id: str, founder_id: str, jail_id: str) -> list[dict]:
+    bot = {"id": bot_id, "type": 1, "allow": str(BOT_CHANNEL_RIGHTS | CONNECT), "deny": "0"}
+    if mode == JAIL:
+        return [{"id": jail_id, "type": 0, "allow": str(JAIL_RIGHTS), "deny": "0"}, bot]
+    # Überall sonst sehen Gefangene nichts.
+    locked = {"id": jail_id, "type": 0, "allow": "0", "deny": str(VIEW)}
     if mode == READ_ONLY:
         deny = SEND | PUBLIC_THREADS | PRIVATE_THREADS | SEND_IN_THREADS
-    elif mode == PRIVATE:
-        deny = VIEW
-    elif mode == FOUNDERS:
+        return [{"id": guild_id, "type": 0, "allow": "0", "deny": str(deny)}, locked, bot]
+    if mode == PRIVATE:
+        return [{"id": guild_id, "type": 0, "allow": "0", "deny": str(VIEW)}, locked, bot]
+    if mode == FOUNDERS:
         return [
             {"id": guild_id, "type": 0, "allow": "0", "deny": str(VIEW)},
             {"id": founder_id, "type": 0, "allow": str(VIEW), "deny": "0"},
-            {"id": bot_id, "type": 1, "allow": str(BOT_CHANNEL_RIGHTS), "deny": "0"},
+            locked,
+            bot,
         ]
-    else:
-        return None
-    return [
-        {"id": guild_id, "type": 0, "allow": "0", "deny": str(deny)},
-        {"id": bot_id, "type": 1, "allow": str(BOT_CHANNEL_RIGHTS), "deny": "0"},
-    ]
+    return [locked]
 
 
-def sync_channels(api: Api, guild_id: str, bot_id: str, founder_id: str) -> dict[str, dict]:
+def sync_channels(api: Api, guild_id: str, bot_id: str, founder_id: str, jail_id: str) -> dict[str, dict]:
     channels = api.call("GET", f"/guilds/{guild_id}/channels")
 
     def find(kind: int, name: str) -> dict | None:
@@ -193,15 +209,14 @@ def sync_channels(api: Api, guild_id: str, bot_id: str, founder_id: str) -> dict
     result, order, position = {}, [], 0
     for category_name, category_mode, children in LAYOUT:
         category = find(CATEGORY, category_name)
-        category_rights = overwrites(category_mode, guild_id, bot_id, founder_id)
+        category_rights = overwrites(category_mode, guild_id, bot_id, founder_id, jail_id)
         if category is None:
             body = {"name": category_name, "type": CATEGORY}
-            if category_rights:
-                body["permission_overwrites"] = category_rights
+            body["permission_overwrites"] = category_rights
             category = api.call("POST", f"/guilds/{guild_id}/channels", json=body)
             channels.append(category)
             print("Kategorie angelegt:", category_name)
-        elif category_rights:
+        else:
             api.call("PATCH", f"/channels/{category['id']}", json={"permission_overwrites": category_rights})
         order.append({"id": category["id"], "position": position})
         position += 1
@@ -209,9 +224,7 @@ def sync_channels(api: Api, guild_id: str, bot_id: str, founder_id: str) -> dict
             body = {"name": name, "type": kind, "parent_id": category["id"]}
             if topic:
                 body["topic"] = topic
-            permission = overwrites(mode, guild_id, bot_id, founder_id)
-            if permission:
-                body["permission_overwrites"] = permission
+            body["permission_overwrites"] = overwrites(mode, guild_id, bot_id, founder_id, jail_id)
             channel = find(kind, name)
             if channel is None:
                 channel = api.call("POST", f"/guilds/{guild_id}/channels", json=body)
@@ -261,8 +274,8 @@ def main() -> None:
         print(invite_url(bot_id, guild_id))
         sys.exit(2)
 
-    founder_id = sync_roles(api, guild_id, roles)
-    channels = sync_channels(api, guild_id, bot_id, founder_id)
+    founder_id, jail_id = sync_roles(api, guild_id, roles)
+    channels = sync_channels(api, guild_id, bot_id, founder_id, jail_id)
 
     welcome = WELCOME
     for placeholder, name in (
@@ -275,7 +288,7 @@ def main() -> None:
     upsert_message(api, channels["findus-handbuch"]["id"], bot_id, HANDBOOK)
 
     print("Fertig.")
-    print("REPORT_CHANNEL_ID =", channels["das-verlies"]["id"])
+    print("REPORT_CHANNEL_ID =", channels["hinterzimmer"]["id"])
 
 
 if __name__ == "__main__":

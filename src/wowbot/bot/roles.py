@@ -28,6 +28,8 @@ class RoleGroup:
 
 # Vergibt nur ein Admin von Hand, deshalb nicht im Menü. Schaltet den privaten Bereich frei.
 FOUNDER_ROLE = "Gründervater"
+# Vergibt nur der Verwalter, sperrt alles ausser dem Verlies.
+JAIL_ROLE = "Gefangener"
 
 # Discord färbt Namen nach der obersten Rolle mit Farbe. Mit nur einem Main bleibt die Farbe eindeutig.
 ROLE_GROUPS = (

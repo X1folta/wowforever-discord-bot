@@ -48,6 +48,17 @@ class Haiku(BaseModel):
     text: str = Field(description="Das Haiku, genau drei Zeilen, ohne Überschrift")
 
 
+class StewardPlan(BaseModel):
+    action: Literal["event", "poll", "announce", "reminder", "jail", "release", "polymorph", "murloc", "none"]
+    title: str = Field(default="", description="Name des Events oder Frage der Umfrage")
+    when: str = Field(default="", description="Ortszeit als YYYY-MM-DDTHH:MM, leer wenn nicht genannt")
+    location: str = Field(default="", description="Ort des Events")
+    text: str = Field(default="", description="Ankündigung, Erinnerung, Beschreibung oder Haftgrund")
+    options: list[str] = Field(default_factory=list, description="Antworten der Umfrage")
+    minutes: int = Field(default=0, description="Dauer in Minuten, 0 wenn nicht genannt")
+    channel: str = Field(default="", description="Kanalname ohne #, nur wenn ausdrücklich genannt")
+
+
 @dataclass(frozen=True)
 class Completion:
     parsed: BaseModel

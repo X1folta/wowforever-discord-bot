@@ -12,6 +12,7 @@ dependencies = [
   "pydantic-settings==2.16.2",
   "sentence-transformers==6.2.0",
   "sqlglot==30.29.0",
+  "tzdata==2026.6",
 ]
 
 [project.optional-dependencies]
