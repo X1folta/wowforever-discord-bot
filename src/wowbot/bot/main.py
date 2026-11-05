@@ -14,7 +14,8 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from wowbot.bot.chat import (
-    CONFIRM_EMOJI, ChatReactor, item_embed, reaction_icon, suggested_item, suggestion_text, with_speaker,
+    CONFIRM_EMOJI, ChatReactor, WelcomeWriter, item_embed, reaction_icon, suggested_item, suggestion_text,
+    with_speaker,
 )
 from wowbot.bot.commands import correction_commands
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
@@ -39,6 +40,8 @@ from wowbot.sql_tools import SqlRunner
 log = logging.getLogger(__name__)
 FEEDBACK = {"👍": 1, "👎": -1}
 HAIKU_CHANNEL = "lions-pride-inn"
+TEACHER_CHANNEL = "klassenlehrer"
+HANDBOOK_CHANNEL = "findus-handbuch"
 HISTORY_SIZE = 3
 MIN_QUESTION_LENGTH = 3
 MAX_QUESTION_LENGTH = 500
@@ -84,6 +87,7 @@ class WowBot(discord.Client):
         self.haikus = None
         self.reactor = ChatReactor()
         self.unit_emojis: dict[str, str] = {}
+        self.welcomes = WelcomeWriter()
         # Pro Thread nur eine Nachfrage gleichzeitig, sonst überholen sich die Antworten.
         self.thread_locks: dict[int, asyncio.Lock] = {}
         self.statuses = itertools.cycle(random.sample(STATUSES, len(STATUSES)))
@@ -190,6 +194,27 @@ class WowBot(discord.Client):
         except Exception:
             # Der Bot soll auch starten, wenn nur die Item-Karten fehlen.
             log.exception("Items konnten nicht geladen werden")
+
+    async def on_member_join(self, member: discord.Member) -> None:
+        if member.bot:
+            return
+        channel = discord.utils.get(member.guild.text_channels, name=HAIKU_CHANNEL)
+        if channel is None:
+            log.warning("Kanal %s für die Begrüssung nicht gefunden", HAIKU_CHANNEL)
+            return
+        teacher = discord.utils.get(member.guild.text_channels, name=TEACHER_CHANNEL)
+        handbook = discord.utils.get(member.guild.text_channels, name=HANDBOOK_CHANNEL)
+        text = self.welcomes.write(
+            member.mention,
+            teacher.mention if teacher else TEACHER_CHANNEL,
+            handbook.mention if handbook else HANDBOOK_CHANNEL,
+            self.unit_emojis,
+        )
+        try:
+            # Sonst gilt keine Erwähnung als Ping, die neue Person soll es aber merken.
+            await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[member]))
+        except discord.HTTPException:
+            log.exception("Begrüssung konnte nicht gesendet werden")
 
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot or message.guild is None:

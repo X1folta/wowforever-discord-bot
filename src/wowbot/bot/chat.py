@@ -91,6 +91,45 @@ ICON_REACTIONS = {"💰": "goldmine", "🍗": "chicken", "🪦": "ankh", "🐟":
 CONFIRM_EMOJI = "✅"
 
 
+# Kleine Szenen im Gasthaus, jede mit der Einheit, die darin vorkommt.
+WELCOMES = (
+    ("peasant", "{name} stolpert durch die Tür des Lion's Pride Inn und fragt als Erstes nach Arbeit. *Ready to work.*"),
+    ("peasant", "Gastwirt Farley zapft ein Bier für {name}. Das erste geht aufs Haus, die Reparaturkosten nicht."),
+    ("peasant", "{name} ist da. Der Bauer an der Tür nickt nur: *More work?*"),
+    ("footman", "Die Wache von Goldhain meldet: {name} ist eingetroffen. *Ready for action.*"),
+    ("footman", "Auf dem Anschlagbrett hängt ein neues Plakat, und {name} steht davor. *Uncle Lothar wants you.*"),
+    ("knight", "Ein Ritter hält vor dem Gasthaus und kündigt {name} an. *I await your command.*"),
+    ("knight", "{name} grüsst den Ritter am Kamin. Der schaut nicht einmal auf: *Dost thou speak unto me?*"),
+    ("rifleman", "{name} setzt sich neben den Zwerg an der Theke. Der stellt nur eine Frage: *Where's me drink?*"),
+    ("priest", "{name} kommt mit ein paar Kratzern in Goldhain an. Der Priester sieht kurz hin: *What ails you?*"),
+    ("sorceress", "Die Zauberin in der Ecke mustert {name} von oben bis unten. *This better be good.*"),
+    ("worker", "Ein Blutelf rechnet gerade etwas aus, als {name} hereinkommt. *You're interrupting my calculations!*"),
+    ("grunt", "Ein Grunt hat {name} bis nach Goldhain verfolgt und musste leider draussen warten. *Zug zug.*"),
+)
+WELCOME_HINTS = (
+    "Der {teacher} wartet schon und will wissen, was dein Main ist. Was Findus kann, steht im {handbook}.",
+    "Erster Auftrag: Main beim {teacher} wählen. Zweiter Auftrag: kurz ins {handbook} schauen. Belohnung: 0 Kupfer und Ehre.",
+    "Lauf beim {teacher} vorbei und wähl deinen Main. Findus' Bedienungsanleitung liegt im {handbook}.",
+    "Sag dem {teacher}, was du spielst, dann färbt sich dein Name. Alles über Findus steht im {handbook}.",
+)
+
+
+class WelcomeWriter:
+    """Merkt sich die letzte Szene, damit zwei Neue hintereinander nicht dieselbe bekommen."""
+
+    def __init__(self, rng: random.Random | None = None):
+        self.rng = rng or random.Random()
+        self.last: tuple[str, str] | None = None
+
+    def write(self, name: str, teacher: str, handbook: str, emojis: dict[str, str]) -> str:
+        unit, scene = self.rng.choice([welcome for welcome in WELCOMES if welcome != self.last])
+        self.last = (unit, scene)
+        icon = emojis.get(unit)
+        text = scene.format(name=name)
+        hint = self.rng.choice(WELCOME_HINTS).format(teacher=teacher, handbook=handbook)
+        return f"{icon} {text}\n{hint}" if icon else f"{text}\n{hint}"
+
+
 def with_speaker(line: str, emojis: dict[str, str]) -> str:
     icon = emojis.get(LINE_UNITS.get(line, DEFAULT_UNIT))
     return f"{icon} {line}" if icon else line

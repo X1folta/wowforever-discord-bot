@@ -31,6 +31,9 @@ Die Rolle `Gründervater` vergibt nur ein Admin von Hand. Sie schaltet den priva
 - **Ansprache:** `@Findus` mit Text gilt als Frage, ohne Text kommt ein Spruch. Wer zu oft stupst, bekommt wie in Warcraft 3 genervte Antworten.
 - **Mitreden:** `src/wowbot/bot/chat.py` reagiert selten und meist nur mit einem Emoji, mit Pausen pro Kanal.
 
+## Begrüssung
+Neue Mitglieder begrüsst Findus in `lions-pride-inn` mit einer zufälligen Szene aus dem Gasthaus und einem Hinweis auf Rollen und Handbuch. Die eigene Begrüssung von Discord ist deshalb abgeschaltet.
+
 ## Emojis
 `scripts/upload_emojis.py` lädt Warcraft-3-Icons einmalig zu Discord: Bot-Emojis für die sprechenden Einheiten und Reaktionen, Server-Emojis für den Chat. Der Bot lädt beim Start nur die Liste seiner Emojis. Fehlt sie, spricht er seine Sätze als reinen Text. `LINE_UNITS` in `src/wowbot/bot/chat.py` ordnet jedem Spruch seine Einheit zu.
 

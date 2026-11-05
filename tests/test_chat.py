@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 
 from wowbot.bot.chat import (
-    ANNOYED_LINES, CONFIRM_EMOJI, LINE_UNITS, POKE_LINES, ChatReactor, item_embed, reaction_icon, suggested_item,
+    ANNOYED_LINES, CONFIRM_EMOJI, LINE_UNITS, POKE_LINES, WELCOME_HINTS, WELCOMES, ChatReactor, WelcomeWriter,
+    item_embed, reaction_icon, suggested_item,
     suggestion_text, with_speaker,
 )
 from wowbot.bot.main import THREAD_HISTORY, WowBot
@@ -293,6 +294,65 @@ def test_flavor_carries_the_icon():
 
     parts = with_flavor(["Antwort"], "en", False, {"worker": "<:worker:1>", "peasant": "<:peasant:2>"})
     assert parts[0].split("\n-# ")[1].startswith("<:")
+
+
+def test_welcome_names_the_person_and_both_channels():
+    text = WelcomeWriter().write("<@5>", "<#1>", "<#2>", {})
+    assert "<@5>" in text and "<#1>" in text and "<#2>" in text
+
+
+def test_welcome_shows_the_icon_of_the_unit_in_the_scene():
+    emojis = {unit: f"<:{unit}:1>" for unit, _ in WELCOMES}
+    writer = WelcomeWriter()
+    text = writer.write("<@5>", "<#1>", "<#2>", emojis)
+    assert text.startswith(f"<:{writer.last[0]}:1> ")
+
+
+def test_welcome_never_repeats_the_same_scene_twice_in_a_row():
+    writer = WelcomeWriter(random.Random(3))
+    scenes = []
+    for _ in range(200):
+        writer.write("<@5>", "<#1>", "<#2>", {})
+        scenes.append(writer.last)
+    assert all(first != second for first, second in zip(scenes, scenes[1:]))
+    assert len(set(scenes)) == len(WELCOMES)
+
+
+def test_welcome_texts_fit_discord_and_all_have_the_placeholder():
+    assert all("{name}" in scene for _, scene in WELCOMES)
+    assert all("{teacher}" in hint and "{handbook}" in hint for hint in WELCOME_HINTS)
+    longest = max(len(scene) for _, scene in WELCOMES) + max(len(hint) for hint in WELCOME_HINTS)
+    assert longest < 2000
+
+
+def _join_bot():
+    return SimpleNamespace(welcomes=WelcomeWriter(), unit_emojis={})
+
+
+def test_join_greets_in_the_inn_and_pings_only_the_person():
+    channel = MagicMock()
+    channel.name = "lions-pride-inn"
+    channel.send = AsyncMock()
+    member = MagicMock()
+    member.bot = False
+    member.id = 5
+    member.mention = "<@5>"
+    member.guild.text_channels = [channel]
+    asyncio.run(WowBot.on_member_join(_join_bot(), member))
+    text = channel.send.await_args.args[0]
+    assert "<@5>" in text
+    assert channel.send.await_args.kwargs["allowed_mentions"].users == [member]
+
+
+def test_bots_are_not_greeted():
+    channel = MagicMock()
+    channel.name = "lions-pride-inn"
+    channel.send = AsyncMock()
+    member = MagicMock()
+    member.bot = True
+    member.guild.text_channels = [channel]
+    asyncio.run(WowBot.on_member_join(_join_bot(), member))
+    channel.send.assert_not_awaited()
 
 
 def test_thread_history_is_limited_to_the_thread():
