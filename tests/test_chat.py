@@ -161,7 +161,7 @@ def test_who_command_rejects_foreign_roles():
 
 def _bot():
     bot = SimpleNamespace(
-        user=SimpleNamespace(id=9, mention="<@9>"),
+        user=SimpleNamespace(id=9),
         reactor=ChatReactor(AlwaysReact()),
         _post_item_cards=AsyncMock(),
         _answer_followup=AsyncMock(),
@@ -171,12 +171,15 @@ def _bot():
     return bot
 
 
-def _message(bot, content, thread_owner=None, addressed=False):
+def _message(bot, content, thread_owner=None, addressed=False, role_addressed=False):
     channel = MagicMock(spec=discord.Thread if thread_owner else discord.TextChannel)
     channel.owner_id = thread_owner
     message = MagicMock()
     message.channel, message.content = channel, content
     message.mentions = [bot.user] if addressed else []
+    role = SimpleNamespace(id=77)
+    message.guild.self_role = role
+    message.role_mentions = [role] if role_addressed else []
     message.author.id = 1
     message.reply = AsyncMock()
     return message
@@ -217,6 +220,37 @@ def test_mention_with_text_is_a_question_and_alone_a_poke():
     _handle(bot, message)
     bot._answer_mention.assert_not_awaited()
     assert message.reply.await_args.args[0] in POKE_LINES
+
+
+def test_bot_role_mention_counts_as_being_addressed():
+    bot = _bot()
+    message = _message(bot, "<@&77>", role_addressed=True)
+    _handle(bot, message)
+    assert message.reply.await_args.args[0] in POKE_LINES
+
+    bot = _bot()
+    _handle(bot, _message(bot, "<@&77> wer ist Varian?", role_addressed=True))
+    assert bot._answer_mention.await_args.args[1] == "wer ist Varian?"
+
+
+def test_other_role_mentions_are_ignored():
+    bot = _bot()
+    message = _message(bot, "<@&55>")
+    message.role_mentions = [SimpleNamespace(id=55)]
+    _handle(bot, message)
+    bot._chat_along.assert_awaited_once()
+    message.reply.assert_not_awaited()
+
+
+def test_poking_with_the_role_also_annoys_him():
+    bot = _bot()
+    bot.reactor = ChatReactor()
+    replies = []
+    for _ in range(3):
+        message = _message(bot, "<@&77>", role_addressed=True)
+        _handle(bot, message)
+        replies.append(message.reply.await_args.args[0])
+    assert replies[-1] in ANNOYED_LINES
 
 
 def test_thread_history_is_limited_to_the_thread():

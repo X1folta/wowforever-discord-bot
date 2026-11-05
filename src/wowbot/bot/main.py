@@ -193,9 +193,11 @@ class WowBot(discord.Client):
         if mentions:
             await self._post_item_cards(message, mentions)
         own_thread = isinstance(channel, discord.Thread) and channel.owner_id == self.user.id
-        addressed = self.user in message.mentions
+        # Discord schlägt beim Tippen von @Findus auch die Rolle des Bots vor, die zählt genauso.
+        self_role = message.guild.self_role
+        addressed = self.user in message.mentions or (self_role is not None and self_role in message.role_mentions)
         # Nur ein Item im Thread ist keine Nachfrage, die Karte reicht dann.
-        question = without_mentions(text.replace(self.user.mention, "").replace(f"<@!{self.user.id}>", "")).strip()
+        question = without_mentions(strip_self_mentions(text, self.user.id, self_role.id if self_role else None))
         if own_thread and len(question) >= MIN_QUESTION_LENGTH:
             await self._answer_followup(message, question[:MAX_QUESTION_LENGTH])
         elif addressed and len(question) >= MIN_QUESTION_LENGTH:
@@ -295,6 +297,11 @@ class WowBot(discord.Client):
         params = {"message": payload.message_id, "user": payload.user_id, "value": value}
         async with self.pool.connection() as conn:
             await conn.execute(sql, params)
+
+
+def strip_self_mentions(text: str, user_id: int, role_id: int | None) -> str:
+    text = text.replace(f"<@{user_id}>", "").replace(f"<@!{user_id}>", "")
+    return text.replace(f"<@&{role_id}>", "").strip() if role_id else text.strip()
 
 
 async def open_answer_thread(channel, header: discord.abc.Snowflake, name: str) -> discord.Thread | None:
