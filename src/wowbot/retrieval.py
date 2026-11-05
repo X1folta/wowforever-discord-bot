@@ -15,7 +15,7 @@ MIN_COSINE = 0.40
 # Sonst füllen die Abschnitte einer einzigen Wiki-Seite alle Plätze.
 MAX_SECTIONS_PER_PAGE = 3
 # Neutrale Wiki-Seiten beschreiben meist den Stand von Retail, das passt selten zu Forever.
-VERSION_WEIGHT = {"forever": 1.5, "classic": 1.25, "general": 0.8}
+VERSION_WEIGHT = {"forever": 1.5, "classic": 1.25, "lore": 1.0, "general": 0.8}
 
 VECTOR_SQL = """
     SELECT kind, entity_id, 1 - (embedding <=> %(vector)s::vector) AS cosine

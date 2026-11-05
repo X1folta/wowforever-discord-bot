@@ -13,7 +13,7 @@ from discord.ext import tasks
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from wowbot.bot.chat import ChatReactor, item_embed
+from wowbot.bot.chat import CONFIRM_EMOJI, ChatReactor, item_embed, suggested_item, suggestion_text
 from wowbot.bot.commands import correction_commands
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.messages import card_embed, split_message
@@ -213,7 +213,8 @@ class WowBot(discord.Client):
                 continue
             suggestion = await self.items.suggestion(name)
             if suggestion:
-                await message.reply(f"Meinst du **[{suggestion}]**?", mention_author=False)
+                reply = await message.reply(suggestion_text(suggestion), mention_author=False)
+                await reply.add_reaction(CONFIRM_EMOJI)
 
     async def _chat_along(self, message: discord.Message) -> None:
         channel_name, now = getattr(message.channel, "name", ""), time.monotonic()
@@ -263,7 +264,26 @@ class WowBot(discord.Client):
         await post_answer(self, state, send, question, user_id, int((time.monotonic() - started) * 1000))
 
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
+        if str(payload.emoji) == CONFIRM_EMOJI:
+            try:
+                await self._confirm_suggestion(payload)
+            except Exception:
+                log.exception("Vorschlag konnte nicht bestätigt werden")
+            return
         await self._feedback(payload, UPSERT_FEEDBACK)
+
+    async def _confirm_suggestion(self, payload: discord.RawReactionActionEvent) -> None:
+        if payload.user_id == self.user.id:
+            return
+        # Der Name steht im Text, so klappt die Bestätigung auch nach einem Neustart.
+        message = await self.get_partial_messageable(payload.channel_id).fetch_message(payload.message_id)
+        name = suggested_item(message.content) if message.author.id == self.user.id else None
+        item = await self.items.exact(name) if name else None
+        if item is None:
+            return
+        # Die Nachfrage wird zur Karte, ein zweiter Klick findet dann keinen Vorschlag mehr.
+        await message.edit(content=None, embed=item_embed(item))
+        await message.remove_reaction(CONFIRM_EMOJI, self.user)
 
     async def on_raw_reaction_remove(self, payload: discord.RawReactionActionEvent) -> None:
         await self._feedback(payload, DELETE_FEEDBACK)

@@ -28,15 +28,51 @@ REACTIONS = (
 LINES = (
     (re.compile(r"\bding\s*60\b", re.IGNORECASE), "Stufe 60! Jetzt fängt die Arbeit erst an, Meister."),
     (re.compile(r"\b(mehr|more)\s+gold\b", re.IGNORECASE), "Dafür fehlt uns das Gold, Meister."),
-    (re.compile(r"\b(arbeit,?\s+arbeit|work,?\s+work)\b", re.IGNORECASE), "Arbeit, Arbeit."),
+    (re.compile(r"\b(arbeit,?\s+arbeit|work,?\s+work)\b", re.IGNORECASE), "More work?"),
+    (re.compile(r"\bzug,?\s+zug\b", re.IGNORECASE), "Zug zug."),
 )
-POKE_LINES = ("Ja, Meister?", "Zu Befehl?", "Was gibt es zu tun?", "Bereit zur Arbeit.")
+# Sprüche der Allianz aus Warcraft 3, die berühmten Originale bleiben englisch. Von der Horde nur "Zug zug".
+POKE_LINES = (
+    "Ja, Meister?",
+    "Yes, milord?",
+    "What is it?",
+    "More work?",
+    "Orders?",
+    "Say the word.",
+    "Sire?",
+    "Is my aid required?",
+    "Help me help you.",
+    "Zug zug.",
+)
 ANNOYED_LINES = (
     "Hör auf, mich zu stupsen!",
     "Ich hab auch noch Holz zu hacken.",
-    "Hast du nichts Besseres zu tun, Meister?",
-    "Noch einmal, und ich gehe zur Horde.",
+    "You're the king? Well, I didn't vote for you.",
+    "Help! Help! I'm being repressed!",
+    "A horse kicked me once. It hurt.",
+    "It's only a flesh wound.",
+    "Dost thou speak unto me?",
+    "By the gods you're annoying!",
+    'I never say "Ni"!',
+    "Where's me drink?",
+    "Scalpel, sponge, magic wand!",
+    "Click me baby, one more time.",
+    "Maybe you should get a strategy guide.",
+    "You don't get out much, do you?",
+    "Why don't you bother someone else with your incessant clicking.",
 )
+CONFIRM_EMOJI = "✅"
+SUGGESTION = re.compile(r"^Meinst du \*\*\[(.+?)\]\*\*\?")
+
+
+def suggestion_text(name: str) -> str:
+    return f"Meinst du **[{name}]**? {CONFIRM_EMOJI} zeigt die Karte."
+
+
+def suggested_item(content: str) -> str | None:
+    match = SUGGESTION.match(content)
+    return match.group(1) if match else None
+
 
 QUALITY_COLORS = {
     0: 0x9D9D9D, 1: 0xFFFFFF, 2: 0x1EFF00, 3: 0x0070DD, 4: 0xA335EE, 5: 0xFF8000, 6: 0xE6CC80, 7: 0x00CCFF,

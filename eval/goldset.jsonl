@@ -5,7 +5,7 @@
 {"id": "real-05", "origin": "real", "question": "wie viele quests gibts in Orgrimmar?", "route": ["sql", "both"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Orgrimmar'"}
 {"id": "real-06", "origin": "real", "question": "Gib mir eine zufällige Quest vom Gebiet Westfall", "route": ["sql", "both"], "sql_contains": ["random"]}
 {"id": "real-07", "origin": "real", "question": "Wie wird das Wetter morgen in Zürich?", "must_refuse": true}
-{"id": "real-08", "origin": "real", "question": "was ist die Lore hinter Gryan Stoutmantle?", "must_refuse": true, "not_contains": ["Kontext"]}
+{"id": "real-08", "origin": "real", "question": "was ist die Lore hinter Gryan Stoutmantle?", "not_contains": ["Kontext"], "contains": ["Westfall"]}
 {"id": "syn-01", "origin": "synthetic", "question": "Welche Quests gibt Gryan Stoutmantle?", "expected": ["npc:234"], "contains": ["Volksmiliz"]}
 {"id": "syn-02", "origin": "synthetic", "question": "Wo finde ich Senani Thunderheart?", "route": ["search", "both"], "expected": ["npc:12696"], "contains": ["73.8"]}
 {"id": "syn-03", "origin": "synthetic", "question": "How many quests are in Westfall?", "route": ["sql", "both"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Westfall'"}
@@ -49,3 +49,7 @@
 {"id": "wiki-05", "origin": "real", "question": "Welche berühmten Items kennst du?", "contains": ["Sulfuras"], "not_contains": ["Legion", "Thori"]}
 {"id": "wiki-06", "origin": "real", "question": "Was ist der Geschmolzene Kern?", "contains": ["Ragnaros"], "not_contains": ["ueber", "fuer"]}
 {"id": "wiki-07", "origin": "real", "question": "Was ist Sulfuras?", "contains": ["Ragnaros"], "not_contains": ["Todesritter", "Rufer", "Erfolg"]}
+{"id": "lore-01", "origin": "real", "question": "Wer war vor Anduin Wrynn König von Stormwind?", "contains": ["Varian"], "not_contains": ["Shadowlands", "Legion"]}
+{"id": "lore-02", "origin": "synthetic", "question": "Wer ist Thrall?", "contains": ["Durotan"], "not_contains": ["Shadowlands", "Cataclysm", "Garrosh"]}
+{"id": "lore-03", "origin": "synthetic", "question": "Wer ist Ragnaros?", "contains": ["Blackrock"], "not_contains": ["Deathwing", "N'Zoth"]}
+{"id": "lore-04", "origin": "synthetic", "question": "Wer ist Bolvar Fordragon?", "contains": ["Stormwind"], "not_contains": ["Lich King", "Lichkönig", "Shadowlands"]}

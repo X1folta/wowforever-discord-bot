@@ -20,20 +20,38 @@ STATUSES = (
     "Beantwortet Fragen mit /frag",
     "Hat die Flasche vergessen",
     "Ja, Meister?",
-    "Arbeit, Arbeit",
     "Braucht mehr Gold",
     "Muss mehr Farmen bauen",
+    "Zug zug",
+    "Job's done.",
+    "Where's me drink?",
+    "Locked and loaded.",
+    "Uncle Lothar wants you.",
 )
 
-# Im Stil der Warcraft-3-Arbeiter. Steht neben der Antwort, damit sie selbst sachlich bleibt.
+# Sprüche der Allianz aus Warcraft 3, dazu nur "Zug zug" von der Horde. Die englischen sind die Originale.
+# Stehen neben der Antwort, damit sie selbst sachlich bleibt.
 FLAVOR = {
     "de": {
-        True: ("Arbeit erledigt!", "Zu Befehl, Meister.", "Wird gemacht, Meister.", "Noch mehr Arbeit?"),
-        False: ("Das kann ich nicht, Meister.", "Dafür fehlt mir das Gold.", "Da bin ich überfragt, Meister."),
+        True: (
+            "Arbeit erledigt!",
+            "Die eiserne Hand im Himmel hat mich auserwählt.",
+            "Wird gemacht, Meister.",
+            "Noch mehr Arbeit?",
+        ),
+        False: ("Das kann ich nicht, Meister.", "Dafür fehlt mir das Gold.", "Erfolgswahrscheinlichkeit: null."),
     },
     "en": {
-        True: ("Job's done!", "Yes, milord.", "Right away, milord.", "More work?"),
-        False: ("I can't do that, milord.", "Not enough gold for that.", "That's beyond me, milord."),
+        True: (
+            "Job's done.",
+            "Yes, milord.",
+            "Right-o.",
+            "Off I go, then!",
+            "Zug zug.",
+            "I am your servant.",
+            "I have been chosen by the big metal hand in the sky!",
+        ),
+        False: ("Probability of success: Zero.", "No one else available...", "That's it. I'm dead."),
     },
 }
 

@@ -6,7 +6,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 
-from wowbot.bot.chat import ANNOYED_LINES, POKE_LINES, ChatReactor, item_embed
+from wowbot.bot.chat import (
+    ANNOYED_LINES, CONFIRM_EMOJI, POKE_LINES, ChatReactor, item_embed, suggested_item, suggestion_text,
+)
 from wowbot.bot.main import THREAD_HISTORY, WowBot
 from wowbot.bot.roles import members_text, who_command
 from wowbot.followup import format_history, rewrite_followup
@@ -220,3 +222,63 @@ def test_mention_with_text_is_a_question_and_alone_a_poke():
 def test_thread_history_is_limited_to_the_thread():
     assert "channel_id = %s" in THREAD_HISTORY
     assert "LIMIT %s" in THREAD_HISTORY
+
+
+def test_suggestion_text_can_be_read_back():
+    assert suggested_item(suggestion_text("Iras Dolch")) == "Iras Dolch"
+    assert suggested_item("Meinst du das ernst?") is None
+    assert suggested_item("") is None
+
+
+def _confirm_bot(content, author_id=9, item="karte"):
+    message = MagicMock()
+    message.content = content
+    message.author.id = author_id
+    message.edit = AsyncMock()
+    message.remove_reaction = AsyncMock()
+    messageable = MagicMock()
+    messageable.fetch_message = AsyncMock(return_value=message)
+    bot = SimpleNamespace(
+        user=SimpleNamespace(id=9),
+        get_partial_messageable=MagicMock(return_value=messageable),
+        items=SimpleNamespace(exact=AsyncMock(return_value=_item() if item else None)),
+    )
+    return bot, message
+
+
+def _payload(user_id=1):
+    return SimpleNamespace(user_id=user_id, channel_id=2, message_id=3, emoji=CONFIRM_EMOJI)
+
+
+def test_confirming_turns_the_suggestion_into_the_card():
+    bot, message = _confirm_bot(suggestion_text("Milizdolch"))
+    asyncio.run(WowBot._confirm_suggestion(bot, _payload()))
+    bot.items.exact.assert_awaited_once_with("Milizdolch")
+    assert message.edit.await_args.kwargs["content"] is None
+    assert message.edit.await_args.kwargs["embed"].title == "[Milizdolch]"
+    message.remove_reaction.assert_awaited_once()
+
+
+def test_bots_own_reaction_does_not_confirm():
+    bot, message = _confirm_bot(suggestion_text("Milizdolch"))
+    asyncio.run(WowBot._confirm_suggestion(bot, _payload(user_id=9)))
+    message.edit.assert_not_awaited()
+
+
+def test_other_messages_are_not_touched():
+    bot, message = _confirm_bot("Meinst du **[Milizdolch]**?", author_id=5)
+    asyncio.run(WowBot._confirm_suggestion(bot, _payload()))
+    message.edit.assert_not_awaited()
+
+    bot, message = _confirm_bot("Normale Antwort")
+    asyncio.run(WowBot._confirm_suggestion(bot, _payload()))
+    message.edit.assert_not_awaited()
+
+
+def test_no_horde_lines_except_zug_zug():
+    horde = ("orc", "me busy", "what you want", "something need doing", "work, work", "bear ass", "leet", "hoot")
+    from wowbot.bot.fun import FLAVOR, STATUSES
+
+    lines = [*POKE_LINES, *ANNOYED_LINES, *STATUSES]
+    lines += [line for language in FLAVOR.values() for group in language.values() for line in group]
+    assert not [line for line in lines if any(word in line.lower() for word in horde)]

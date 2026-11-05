@@ -1,3 +1,5 @@
+from wowbot.ingest.wiki_lore import cut_to_classic, prepare, select_titles
+from wowbot.ingest.wiki_text import build_rows
 from wowbot.ingest.wiki_text import MAX_CHARS, build_rows, category_pages, page_version, split_page
 from wowbot.ingest.areas import parse_areas
 from wowbot.ingest.documents import Catalog, build_document
@@ -111,3 +113,76 @@ def test_other_versions_keep_only_the_first_sections():
     page = {"page_id": 1, "title": "Ragnaros", "url": "u", "revision": 1, "text": text}
     assert len(build_rows({**page, "version": "general"})) == 12
     assert len(build_rows({**page, "version": "forever"})) == 30
+
+
+LORE_PAGE = """Thrall is the former Warchief of the Horde. He was raised by Blackmoore. He rescued the Darkspear trolls.
+A later paragraph about Garrosh and everything after.
+== Biography ==
+=== Lord of the Clans ===
+Thrall freed the orcs.
+=== Cycle of Hatred ===
+Peace with Jaina.
+=== The Burning Crusade ===
+He went to Outland.
+=== Cycle Two ===
+Text after the cut stays out.
+== Quests ==
+A retail quest list.
+== World of Warcraft ==
+Thrall rules Orgrimmar.
+"""
+
+
+def test_lore_is_cut_at_the_first_later_heading():
+    text = cut_to_classic(LORE_PAGE)
+    assert "Thrall freed the orcs." in text and "Peace with Jaina." in text
+    assert "Outland" not in text and "after the cut" not in text
+
+
+def test_lore_keeps_only_story_sections():
+    text = cut_to_classic(LORE_PAGE)
+    assert "retail quest" not in text
+    assert "Thrall rules Orgrimmar." in text
+
+
+def test_lore_intro_keeps_the_first_paragraph_without_later_facts():
+    text = cut_to_classic(LORE_PAGE)
+    assert "raised by Blackmoore" in text and "Darkspear" in text
+    assert "former Warchief" not in text and "Garrosh" not in text
+
+
+def test_burning_legion_is_not_a_later_heading():
+    assert "Fought the Legion." in cut_to_classic("== Biography ==\n=== The Burning Legion ===\nFought the Legion.")
+    assert "Late." not in cut_to_classic("== Biography ==\n=== Legion ===\nLate.")
+
+
+def test_long_pages_without_biography_are_no_characters():
+    page = {"title": "Murloc", "url": "u", "page_id": 1, "revision": 1, "version": "general",
+            "text": "Murlocs live at the coast. " * 1000 + "\n== History ==\nOld."}
+    assert prepare(page) is None
+
+
+def test_prepared_pages_get_the_lore_version_and_keep_all_sections():
+    body = ("Thrall freed the orcs. " * 60 + "\n") * 20
+    page = {"title": "Thrall", "url": "u", "page_id": 1, "revision": 1, "version": "general",
+            "text": f"Thrall is an orc.\n== Biography ==\n{body}"}
+    prepared = prepare(page)
+    assert prepared["version"] == "lore"
+    rows = build_rows(prepared)
+    assert len(rows) > 12
+    assert "Version: Hintergrund, Stand bis Classic" in rows[0]["content"]
+    assert rows[0]["data"]["version"] == "lore"
+
+
+def test_selection_takes_long_pages_bosses_and_the_fixed_list():
+    titles = select_titles(["Long", "Short", "Boss"], {"Boss"}, {"Long": 20000, "Short": 100, "Boss": 100})
+    assert "Long" in titles and "Boss" in titles and "Llane Wrynn" in titles
+    assert "Short" not in titles
+
+
+def test_selection_drops_races_and_keeps_fixed_pages_without_biography():
+    titles = select_titles(["Murloc", "Thrall"], set(), {"Murloc": 90000, "Thrall": 90000})
+    assert "Murloc" not in titles and "Thrall" in titles
+    page = {"requested": "Rexxar", "title": "Rexxar", "url": "u", "page_id": 1, "revision": 1, "version": "general",
+            "text": "Rexxar is a half-ogre. " * 1000 + "\n== History ==\nOld."}
+    assert prepare(page) is not None

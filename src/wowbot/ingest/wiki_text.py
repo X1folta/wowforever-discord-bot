@@ -44,7 +44,10 @@ MAX_SECTIONS = 999
 EMBED_BATCH = 32
 WRITE_EVERY = 256
 REQUEST_PAUSE_SECONDS = 0.3
-VERSION_LABELS = {"forever": "Forever", "classic": "Classic", "general": "keine bestimmte Version"}
+VERSION_LABELS = {
+    "forever": "Forever", "classic": "Classic", "general": "keine bestimmte Version",
+    "lore": "Hintergrund, Stand bis Classic",
+}
 
 
 def page_version(title: str, categories: list[str]) -> str:
@@ -210,7 +213,8 @@ def fetch_all(titles: list[str], cache_path: Path) -> list[dict]:
 def build_rows(page: dict) -> list[dict]:
     rows = []
     sections = split_page(page["text"])
-    if page["version"] != "forever":
+    # Figurenseiten sind schon auf die passende Zeit gekürzt.
+    if page["version"] not in ("forever", "lore"):
         sections = sections[:MAX_SECTIONS_OTHER_VERSIONS]
     for index, (section, body) in enumerate(sections):
         content = chunk_text(page["title"], page["version"], section, body)

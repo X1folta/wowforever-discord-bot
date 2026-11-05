@@ -18,3 +18,8 @@ tags:
 | 6. Wiki-Text | [[wiki_text.py]] | `entities` und `chunks` mit Art `wiki` | Download rund 1 Stunde, Einbetten wenige Minuten auf der GPU |
 
 Nur Schritt 2 embeddet. Das folgt aus [[ADR-003 Suchtext und Fakten trennen]]. Durch [[Hash-basierter Ingest]] verarbeitet er nur Geändertes.
+
+## Figuren auf dem Stand von Classic
+`src/wowbot/ingest/wiki_lore.py` lädt Figurenseiten nach, die sonst fehlen. Das Wiki hat keine Classic-Kategorie für Lore, die Auswahl nutzt deshalb lange Wiki-Seiten unserer NPCs, Bosse und eine kurze feste Liste. Jede Seite wird bis zur ersten Überschrift einer späteren Erweiterung gekürzt und mit der Version `lore` gespeichert. Vorhandene Seiten bleiben unberührt.
+
+Der Schnitt arbeitet mit Überschriften und ist nicht perfekt, einzelne Comic-Abschnitte spielen zeitlich später.
