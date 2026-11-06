@@ -20,7 +20,7 @@ Der Dump ist MySQL-SQL. Statt einen MySQL-Container zu starten, zerlegt ein Rege
 - `mincountOrRef` negativ: Verweis auf `reference_loot_template`, `maxcount`-mal ausgewürfelt. Das Item zählt, wenn es mindestens einmal kommt.
 - Mehrere Wege zum selben Item werden als „mindestens einer greift“ kombiniert.
 - Quellen: NPCs (`LootId`), Taschendiebstahl, Kürschnern, Objekte vom Typ 3 und 25 über `data1`, Behälter-Items.
-- Chancen unter 0,0001 % fallen weg, sonst hängen Weltdrops als Rauschen an tausenden NPCs.
+- Chancen unter 0,01 % fallen weg, sonst hängen Weltdrops als Rauschen an tausenden NPCs.
 
 ## Grenzen
 - Classic-Schätzungen der Emulator-Community, keine offiziellen Zahlen. Forever kann abweichen, neue Forever-Items fehlen ganz.

@@ -16,4 +16,6 @@ tags:
 
 **Lizenz:** GPL-3.0 für die Datenbank, die Spielinhalte gehören laut COPYRIGHT.md Blizzard und sind nur nicht-kommerziell genutzt. Die Einschätzung ist keine Rechtsberatung.
 
-Code: [[cmangos_loot.py]]
+**Erster Test im Discord (2026-11-06):** Zwei Prompt-Fehler, die Daten selbst stimmten.
+- Die Analyse hielt "Kupfervorkommen" für einen Ort, die Ortsprüfung brach dann mit "finde ich nicht als Ort" ab. Der Analyse-Prompt nennt Erzvorkommen, Kräuter, Truhen und Fischschwärme jetzt ausdrücklich als Objekte.
+- Bei "Welche Edelsteine im Eisenvorkommen?" filterte das SQL nach geratenen Edelsteinnamen und verlor Geringer Mondstein und Aquamarin. Die SQL-Regel verlangt jetzt, bei Fragen nach einer Quelle nur nach der Quelle zu filtern.
