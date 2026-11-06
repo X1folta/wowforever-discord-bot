@@ -11,7 +11,7 @@ tags:
 | M1 | Ingest, Hybrid-Suche, `/frag`, Karte, Wiki-Links | fertig, läuft auf dem Entwicklungs-PC |
 | M2 | Goldset, Routing, Text-to-SQL | begonnen |
 | M2 | Nachfragen im Thread, Reranking, Tracing, Faithfulness | offen |
-| M3 | CMaNGOS, Wiki-Texte, LLM-Extraktion | offen |
+| M3 | CMaNGOS-Dropchancen, Wiki-Texte, LLM-Extraktion | Dropchancen und Wiki-Texte fertig, Extraktion offen |
 | M4 | Datensammel-Addon und Begleitprogramm | offen |
 | M5 | Fakten mit Konfidenz, Widersprüche | offen |
 | M6 | Portfolio-Aufbereitung | offen |

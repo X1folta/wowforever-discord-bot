@@ -13,7 +13,7 @@ READER_ROLE = "wowbot_reader"
 READ_SCHEMA = "bot_read"
 ALLOWED_TABLES = {
     "quests", "npcs", "items", "objects", "quest_givers", "quest_rewards", "item_drops",
-    "quest_classes", "quest_professions", "quest_reward_details",
+    "quest_classes", "quest_professions", "quest_reward_details", "drop_chances",
 }
 # Unbekannte Funktionen bleiben gesperrt, darunter pg_read_file, pg_sleep und set_config.
 ALLOWED_CUSTOM_FUNCTIONS = {"similarity", "unaccent"}
@@ -29,6 +29,7 @@ item_drops(item_id, npc_id)
 quest_classes(quest_id, class, is_exclusive)
 quest_professions(quest_id, profession, skill_level)
 quest_reward_details(quest_id, quest_name_en, quest_name_de, level, zone, faction, item_id, item_name_en, item_name_de, item_level, weapon_type)
+drop_chances(item_id, item_name_en, item_name_de, source_kind, source_id, source_name_en, source_name_de, chance_percent, quest_only, conditional, min_count, max_count)
 """
 
 
@@ -80,6 +81,14 @@ def uses_column(sql: str, name: str) -> bool:
     except SqlglotError:
         return False
     return any(column.name.lower() == name for column in statement.find_all(exp.Column))
+
+
+def uses_table(sql: str, name: str) -> bool:
+    try:
+        statement = sqlglot.parse_one(sql, read="postgres")
+    except SqlglotError:
+        return False
+    return any(table.name.lower() == name for table in statement.find_all(exp.Table))
 
 
 def check_zone_filters(sql: str, allowed: list[str]) -> None:

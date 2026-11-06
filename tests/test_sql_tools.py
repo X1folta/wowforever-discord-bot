@@ -100,3 +100,10 @@ def test_uses_column():
 @pytest.mark.parametrize("view", ["quest_classes", "quest_professions", "quest_reward_details"])
 def test_new_views_are_allowed(view):
     assert view in validate_sql(f"SELECT * FROM {view}")
+
+
+def test_drop_chances_view_is_allowed_and_detected():
+    from wowbot.sql_tools import uses_table
+    sql = validate_sql("SELECT chance_percent FROM drop_chances WHERE item_name_en ILIKE '%Lotus%'")
+    assert uses_table(sql, "drop_chances")
+    assert not uses_table("SELECT count(*) FROM quests", "drop_chances")

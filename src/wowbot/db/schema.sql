@@ -259,3 +259,31 @@ CREATE TABLE IF NOT EXISTS timed_actions (
     done       boolean NOT NULL DEFAULT false
 );
 CREATE INDEX IF NOT EXISTS timed_actions_due ON timed_actions (due_at) WHERE NOT done;
+
+-- Dropchancen aus CMaNGOS Classic (GPL-3.0), Prozent pro Plünderung. Forever kann abweichen.
+CREATE TABLE IF NOT EXISTS drop_chances (
+    item_id     bigint NOT NULL,
+    item_name   text NOT NULL,
+    source_kind text NOT NULL CHECK (source_kind IN ('npc', 'object', 'container', 'pickpocket', 'skinning')),
+    source_id   bigint NOT NULL,
+    source_name text NOT NULL,
+    chance      real NOT NULL,
+    quest_only  boolean NOT NULL,
+    conditional boolean NOT NULL,
+    min_count   integer NOT NULL,
+    max_count   integer NOT NULL
+);
+CREATE INDEX IF NOT EXISTS drop_chances_item ON drop_chances (item_id);
+CREATE INDEX IF NOT EXISTS drop_chances_item_name_trgm ON drop_chances USING gin (item_name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS drop_chances_source_name_trgm ON drop_chances USING gin (source_name gin_trgm_ops);
+
+-- Deutsche Namen kommen aus dem Forever-Client und QuestieDB, CMaNGOS kennt nur Englisch.
+CREATE OR REPLACE VIEW bot_read.drop_chances AS
+SELECT d.item_id, d.item_name AS item_name_en, ci.name_de AS item_name_de,
+       d.source_kind, d.source_id, d.source_name AS source_name_en, e.name_de AS source_name_de,
+       d.chance AS chance_percent, d.quest_only, d.conditional, d.min_count, d.max_count
+FROM drop_chances d
+LEFT JOIN client_items ci ON ci.id = d.item_id
+LEFT JOIN entities e ON e.id = d.source_id
+ AND e.kind = CASE d.source_kind WHEN 'object' THEN 'object' WHEN 'container' THEN 'item' ELSE 'npc' END;
+GRANT SELECT ON bot_read.drop_chances TO wowbot_reader;

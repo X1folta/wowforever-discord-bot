@@ -104,6 +104,12 @@ cd /opt/wowbot && bash scripts/db_update_knowledge.sh wowbot-wissen-DATUM.dump
 
 Meldungen und Fakten bleiben dabei erhalten. Solange der Index neu gebaut wird, warten Anfragen an den Bot.
 
+**Dropchancen:** Ohne Embedding, deshalb direkt auf dem Server im laufenden Bot-Container. Lädt den CMaNGOS-Dump (13 MB), braucht rund eine bis drei Minuten und kurz etwa 450 MB RAM. Ein erneuter Lauf ersetzt die alten Werte.
+
+```bash
+cd /opt/wowbot && docker compose exec bot python -m wowbot.ingest.cmangos_loot
+```
+
 **Sicherung:** Einmal täglich die Nutzerdaten sichern und sieben Stände behalten. Mit `crontab -e` eintragen:
 
 ```text

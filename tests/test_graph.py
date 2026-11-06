@@ -469,3 +469,11 @@ def test_fact_not_cited_leaves_no_note():
 def test_only_a_fact_can_answer_without_any_search_hit():
     result = run(FakeLLM("de", answer(ids=("fact:5",))), [], facts=[FACT])
     assert result["answered"] is True and "Keine Wiki-Seite" not in result["answer"]
+
+
+def test_drop_query_names_cmangos_instead_of_questie():
+    plan = "SELECT source_name_en, chance_percent FROM drop_chances WHERE item_name_en ILIKE '%Bindings%'"
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan])
+    result = run(llm, [], sql=FakeSql([[{"source_name_en": "Garr", "chance_percent": 4.0}]]))
+    assert "CMaNGOS" in result["answer"]
+    assert STATUS_TEXT[FALLBACK]["de"] not in result["answer"]
