@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from wowbot.bot.steward import (
-    DEFAULT_MINUTES, MAX_PENALTY_MINUTES, ConfirmView, PlanError, Steward, build_action, parse_when, preview,
+    DEFAULT_MINUTES, EVENING, MAX_PENALTY_MINUTES, ConfirmView, PlanError, Steward, build_action, parse_when, preview,
     target_problem,
 )
 from wowbot.llm import StewardPlan
@@ -198,3 +198,20 @@ def test_curse_ends_with_undo():
     asyncio.run(steward._undo("murloc", {}, _guild(), _member()))
     assert not steward.cursed
 
+
+
+def test_evening_times_are_moved_to_the_afternoon():
+    # Echter Fall: "heute Abend ca 09:30" kam als 09:30 zurück und galt als vorbei.
+    late = datetime(2026, 11, 6, 9, 19, tzinfo=timezone.utc)
+    plan = StewardPlan(action="event", title="Dungeon", when="2026-11-06T09:30")
+    assert build_action(plan, [], False, late, evening=True).when == datetime(2026, 11, 6, 20, 30, tzinfo=timezone.utc)
+    plan = StewardPlan(action="event", title="Dungeon", when="2026-11-06T21:30")
+    assert build_action(plan, [], False, late, evening=True).when.hour == 20
+    with pytest.raises(PlanError):
+        build_action(StewardPlan(action="event", title="x", when="2026-11-06T09:30"), [], False, late)
+
+
+def test_evening_words_are_recognized():
+    assert EVENING.search("Event für heute Abend ca 09:30")
+    assert EVENING.search("raid tonight at 8")
+    assert not EVENING.search("Event morgen um 9 Uhr")

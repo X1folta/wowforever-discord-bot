@@ -4,6 +4,7 @@ Das Modell schlägt nur eine der festen Aktionen vor. Was erlaubt ist, entscheid
 """
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -27,6 +28,8 @@ MAX_POLL_OPTIONS = 10
 CONFIRM_SECONDS = 300
 ANNOUNCE_CHANNEL = "stadtausrufer"
 JAIL_TEXT_CHANNEL = "das-verlies"
+# Erkennt Abendangaben, damit "heute Abend 09:30" nicht als Morgen gilt.
+EVENING = re.compile(r"\b(abends?|nachmittags?|evening|tonight|afternoon|pm)\b", re.IGNORECASE)
 JAIL_VOICE_CHANNEL = "Die Zelle"
 SHEEP_NAME = "Schaf"
 
@@ -45,6 +48,7 @@ Wähle genau eine Aktion:
 - none: Es ist eine Frage zum Spiel oder kein Auftrag.
 
 when ist Ortszeit im Format YYYY-MM-DDTHH:MM. Löse "Samstag" oder "morgen" vom heutigen Datum aus auf.
+Uhrzeiten mit Abend, abends oder Nachmittag sind nach 12 Uhr, "Abend 09:30" ist also 21:30.
 Fehlt eine Uhrzeit, lass when leer. Erfinde keine Personen, Zeiten oder Orte."""
 
 
@@ -76,11 +80,14 @@ def format_when(when: datetime) -> str:
     return f"{WEEKDAYS[local.weekday()]}, {local:%d.%m.%Y um %H:%M}"
 
 
-def parse_when(value: str, now: datetime) -> datetime:
+def parse_when(value: str, now: datetime, evening: bool = False) -> datetime:
     try:
         when = datetime.fromisoformat(value.strip()).replace(tzinfo=SWISS_TIME)
     except ValueError as error:
         raise PlanError("Wann genau, Meister? Mir fehlt das Datum oder die Uhrzeit.") from error
+    # Das Modell übernimmt "09:30" teils wörtlich, obwohl der Admin abends schrieb.
+    if evening and when.hour < 12:
+        when += timedelta(hours=12)
     if when <= now:
         raise PlanError(f"{format_when(when)} ist schon vorbei, Meister.")
     return when.astimezone(timezone.utc)
@@ -92,7 +99,9 @@ def _penalty_minutes(minutes: int) -> int:
     return min(minutes, MAX_PENALTY_MINUTES)
 
 
-def build_action(plan: StewardPlan, targets: list, wants_everyone: bool, now: datetime) -> Action | None:
+def build_action(
+    plan: StewardPlan, targets: list, wants_everyone: bool, now: datetime, evening: bool = False
+) -> Action | None:
     """Macht aus dem Vorschlag eine geprüfte Aktion. None heisst, es war kein Auftrag."""
     kind = plan.action
     if kind == "none":
@@ -105,7 +114,7 @@ def build_action(plan: StewardPlan, targets: list, wants_everyone: bool, now: da
         if not title:
             raise PlanError("Wie soll der Event heissen, Meister?")
         return Action(kind, title=title[:100], text=text[:1000], location=plan.location.strip()[:100],
-                      when=parse_when(plan.when, now))
+                      when=parse_when(plan.when, now, evening))
     if kind == "poll":
         options = tuple(dict.fromkeys(option.strip()[:55] for option in plan.options if option.strip()))
         if not title or len(options) < 2:
@@ -119,7 +128,7 @@ def build_action(plan: StewardPlan, targets: list, wants_everyone: bool, now: da
     if kind == "reminder":
         if not text:
             raise PlanError("Woran soll ich erinnern, Meister?")
-        return Action(kind, text=text[:1500], when=parse_when(plan.when, now), channel=channel)
+        return Action(kind, text=text[:1500], when=parse_when(plan.when, now, evening), channel=channel)
     if kind in ("jail", "polymorph", "murloc", "release"):
         # Die Person kommt nur aus einer echten Erwähnung, nie aus dem Modelltext.
         if len(targets) != 1:
@@ -181,7 +190,8 @@ class Steward:
 
     async def plan(self, text: str, targets: list, now: datetime) -> Action | None:
         result = await self.llm.complete(SYSTEM.format(now=now_text(now)), text, StewardPlan)
-        return build_action(result.parsed, targets, "everyone" in text.casefold(), now)
+        evening = EVENING.search(text) is not None
+        return build_action(result.parsed, targets, "everyone" in text.casefold(), now, evening)
 
     async def _schedule(self, kind: str, guild_id: int, channel_id: int | None, user_id: int | None,
                         payload: dict, due: datetime) -> None:
