@@ -26,12 +26,13 @@ USER_AGENT = "wowforever-discord-bot"
 LOOT_TABLES = {
     "creature_loot_template", "gameobject_loot_template", "item_loot_template",
     "pickpocketing_loot_template", "skinning_loot_template", "reference_loot_template",
+    "disenchant_loot_template", "fishing_loot_template",
 }
 TABLES = LOOT_TABLES | {"creature_template", "gameobject_template", "item_template"}
 # Truhen, Erzadern und Kräuter sind Typ 3, Fischschwärme Typ 25. data1 ist dort die Loot-ID.
 LOOTABLE_OBJECT_TYPES = {3, 25}
 MAX_REFERENCE_DEPTH = 5
-# Weltdrops hängen an tausenden NPCs. Unter dieser Chance sagt eine Zeile pro NPC nichts mehr aus.
+# Weltdrops hängen an tausenden NPCs. Unter 0,01 % sagt eine Zeile pro NPC nichts mehr aus.
 MIN_CHANCE = 0.0001
 INSERT_PREFIX = re.compile(r"^INSERT INTO `(\w+)` VALUES ")
 # Strings, sonstige Werte und Zeilenende. Öffnende Klammern und Kommas trennen nur.
@@ -86,7 +87,9 @@ def parse_values(text: str) -> Iterator[list]:
             row = []
 
 
-def read_dump(lines: Iterable[str]) -> tuple[dict[str, list[str]], dict[str, list[list]]]:
+def read_dump(
+    lines: Iterable[str], tables: set[str] = TABLES,
+) -> tuple[dict[str, list[str]], dict[str, list[list]]]:
     """Liest Spaltennamen und Zeilen der benötigten Tabellen aus dem Dump."""
     columns: dict[str, list[str]] = {}
     rows: dict[str, list[list]] = defaultdict(list)
@@ -94,7 +97,7 @@ def read_dump(lines: Iterable[str]) -> tuple[dict[str, list[str]], dict[str, lis
     for line in lines:
         if line.startswith("CREATE TABLE `"):
             name = line.split("`")[1]
-            current = name if name in TABLES else None
+            current = name if name in tables else None
             if current:
                 columns[current] = []
         elif current and line.startswith("  `"):
@@ -103,7 +106,7 @@ def read_dump(lines: Iterable[str]) -> tuple[dict[str, list[str]], dict[str, lis
             current = None
         elif line.startswith("INSERT INTO `"):
             match = INSERT_PREFIX.match(line)
-            if match and match.group(1) in TABLES:
+            if match and match.group(1) in tables:
                 rows[match.group(1)].extend(parse_values(line[match.end():]))
     return columns, rows
 
@@ -177,9 +180,12 @@ def resolve(
     return drops
 
 
-def build_rows(columns: dict[str, list[str]], rows: dict[str, list[list]]) -> list[tuple]:
+def build_rows(
+    columns: dict[str, list[str]], rows: dict[str, list[list]], area_names: dict[int, str] | None = None,
+) -> list[tuple]:
     references = loot_index(columns["reference_loot_template"], rows["reference_loot_template"])
-    items = {row["entry"]: row["name"] for row in as_dicts(columns["item_template"], rows["item_template"])}
+    item_rows = as_dicts(columns["item_template"], rows["item_template"])
+    items = {row["entry"]: row["name"] for row in item_rows}
     sources: list[tuple[str, int, str, str, int]] = []
     for row in as_dicts(columns["creature_template"], rows["creature_template"]):
         for kind, field, table in (("npc", "LootId", "creature_loot_template"),
@@ -192,6 +198,13 @@ def build_rows(columns: dict[str, list[str]], rows: dict[str, list[list]]) -> li
             sources.append(("object", row["entry"], row["name"], "gameobject_loot_template", row["data1"]))
     containers = loot_index(columns["item_loot_template"], rows["item_loot_template"])
     sources += [("container", entry, items.get(entry, ""), "item_loot_template", entry) for entry in containers]
+    # Viele Items teilen sich eine Entzauberungstabelle, die Quelle ist trotzdem jedes Item einzeln.
+    sources += [("disenchant", row["entry"], row["name"], "disenchant_loot_template", row["DisenchantID"])
+                for row in item_rows if row.get("DisenchantID")]
+    # Angeltabellen hängen an Zonen oder Teilgebieten, die Namen kommen aus der Datenbank.
+    fishing = loot_index(columns["fishing_loot_template"], rows["fishing_loot_template"])
+    sources += [("fishing", area, (area_names or {}).get(area, ""), "fishing_loot_template", area)
+                for area in fishing]
 
     indexes = {table: loot_index(columns[table], rows[table]) for table in LOOT_TABLES - {"reference_loot_template"}}
     cache: dict[tuple[str, int], dict[int, Drop]] = {}
@@ -215,19 +228,25 @@ def download(target: Path) -> Path:
     return target
 
 
-def read_drops(path: Path) -> list[tuple]:
+def read_drops(path: Path, area_names: dict[int, str] | None = None) -> list[tuple]:
     with gzip.open(path, "rt", encoding="utf-8", errors="replace") as lines:
         columns, rows = read_dump(lines)
-    return build_rows(columns, rows)
+    return build_rows(columns, rows, area_names)
+
+
+def read_area_names(database_url: str) -> dict[int, str]:
+    with connect(database_url) as conn:
+        return dict(conn.execute("SELECT id, name_en FROM areas").fetchall())
 
 
 def load_drops(database_url: str, dump: Path | None = None) -> int:
+    areas = read_area_names(database_url)
     if dump is None:
         # Im Container ist nur /tmp beschreibbar, der Dump wird danach nicht mehr gebraucht.
         with tempfile.TemporaryDirectory() as folder:
-            drops = read_drops(download(Path(folder) / DUMP_NAME))
+            drops = read_drops(download(Path(folder) / DUMP_NAME), areas)
     else:
-        drops = read_drops(dump)
+        drops = read_drops(dump, areas)
     with connect(database_url) as conn, conn.transaction(), conn.cursor() as cur:
         cur.execute("TRUNCATE drop_chances")
         with cur.copy(COPY_SQL) as copy:

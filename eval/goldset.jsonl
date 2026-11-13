@@ -31,7 +31,7 @@
 {"id": "real-15", "origin": "real", "question": "Welche Quest gibt am meisten Geld?", "route": ["sql", "both"], "sql_contains": ["money_copper"], "contains": ["5G 97S", "Geldwerte stammen"], "not_contains": ["Untergrenze", "Kupfer", "Zonen in QuestieDB"]}
 {"id": "real-16", "origin": "real", "question": "Wie viele Quests geben als Belonung keine Erfahrung?", "route": ["sql", "both"], "not_sql_contains": ["IS NULL"], "not_contains": ["1468", "Untergrenze", "Zonen in QuestieDB"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE experience = 0"}
 {"id": "real-17", "origin": "real", "question": "was ist das schlingendorntal?", "contains": ["Stranglethorn Vale"]}
-{"id": "real-18", "origin": "real", "question": "Was ist das Schwert mit der höchsten DPS?", "must_refuse": true, "not_contains": ["Ashkandi"]}
+{"id": "real-18", "origin": "real", "question": "Was ist das Schwert mit der höchsten DPS?", "refusal_open": true, "route": ["sql", "both"], "sql_contains": ["dps"], "not_contains": ["Azzinoth"]}
 {"id": "syn-17", "origin": "synthetic", "question": "Welches Schwert hat die höchste Gegenstandsstufe?", "route": ["sql", "both"], "sql_contains": ["weapon_type"], "not_contains": ["Ashkandi"]}
 {"id": "syn-18", "origin": "synthetic", "question": "Wie viele Quests gibt es im Rotkamgebirge?", "route": ["sql", "both"], "contains": ["als Rotkammgebirge"], "contains_sql_count": "SELECT count(*) FROM bot_read.quests WHERE zone = 'Redridge Mountains'"}
 {"id": "syn-19", "origin": "synthetic", "question": "Wie viele Quests gibt es in Winterfell?", "route": ["sql", "both"], "must_refuse": true}
@@ -53,3 +53,20 @@
 {"id": "lore-02", "origin": "synthetic", "question": "Wer ist Thrall?", "contains": ["Durotan"], "not_contains": ["Shadowlands", "Cataclysm", "Garrosh"]}
 {"id": "lore-03", "origin": "synthetic", "question": "Wer ist Ragnaros?", "contains": ["Blackrock"], "not_contains": ["Deathwing", "N'Zoth"]}
 {"id": "lore-04", "origin": "synthetic", "question": "Wer ist Bolvar Fordragon?", "contains": ["Stormwind"], "not_contains": ["Lich King", "Lichkönig", "Shadowlands"]}
+{"id": "real-23", "origin": "real", "question": "Wie selten droppt Pyrite?", "route": ["sql", "both"], "sql_contains": ["drop_chances"], "refusal_open": true, "not_contains": ["0,3 %"]}
+{"id": "real-24", "origin": "real", "question": "sorry mein Fehler, ich meinte bei Kupfervorkommen kann es Kupfererz geben, sowie Shadowgem oder?", "route": ["sql", "both"], "sql_contains": ["drop_chances"], "contains": ["1 %"], "not_contains": ["nicht als Ort"]}
+{"id": "real-25", "origin": "real", "question": "Gibt es ein einzigartiges Bären Pet für den Hunter in Elwyn Forest?", "refusal_open": true, "not_contains": ["Grenzschutz"]}
+{"id": "pack-01", "origin": "synthetic", "question": "Welche seltenen Mobs gibt es in Westfall?", "route": ["sql", "both"], "sql_contains": ["rank"], "contains": ["Vultros"]}
+{"id": "pack-02", "origin": "synthetic", "question": "Wo ist der Flugmeister im Dämmerwald?", "route": ["sql", "both"], "sql_contains": ["is_flight_master"], "contains": ["Felicia Maline"]}
+{"id": "pack-03", "origin": "synthetic", "question": "Wer verkauft Leere Phiolen in Sturmwind?", "route": ["sql", "both"], "sql_contains": ["item_vendors"], "contains": ["Maria Lumere"]}
+{"id": "pack-04", "origin": "synthetic", "question": "Welche zähmbaren Wölfe gibt es in Dun Morogh?", "route": ["sql", "both"], "sql_contains": ["tameable"], "contains": ["Winterwolf"]}
+{"id": "pack-05", "origin": "synthetic", "question": "Was brauche ich für Grobes Dynamit?", "route": ["sql", "both"], "sql_contains": ["recipe_reagents"], "contains": ["Grobes Sprengpulver", "Leinenstoff"]}
+{"id": "pack-06", "origin": "synthetic", "question": "Ab welchem Skill kann ich das Elixier des Mungos herstellen?", "route": ["sql", "both"], "sql_contains": ["recipes"], "contains": ["280"]}
+{"id": "pack-07", "origin": "synthetic", "question": "Wo farme ich Ruf für die Holzschlundfeste?", "route": ["sql", "both"], "sql_contains": ["npc_kill_reputation"], "not_contains": ["nicht als Ort"]}
+{"id": "pack-08", "origin": "synthetic", "question": "Was gibt Westfall-Galoschen beim Entzaubern?", "route": ["sql", "both"], "sql_contains": ["disenchant"], "contains": ["Kleine"]}
+{"id": "pack-09", "origin": "synthetic", "question": "What can I fish in Elwynn Forest?", "route": ["sql", "both"], "sql_contains": ["fishing"], "contains": ["Longjaw Mud Snapper"]}
+{"id": "pack-10", "origin": "synthetic", "question": "Ab welcher Stufe darf ich in die Todesminen?", "route": ["sql", "both"], "sql_contains": ["instances"], "contains": ["17"]}
+{"id": "pack-11", "origin": "synthetic", "question": "Welche Werte hat der Helm der Macht?", "route": ["sql", "both"], "sql_contains": ["item_stats"], "contains": ["608", "35"]}
+{"id": "pack-12", "origin": "synthetic", "question": "Was lernt ein Paladin auf Stufe 6?", "route": ["sql", "both"], "sql_contains": ["paladin"], "contains": ["Göttlicher Schutz"]}
+{"id": "pack-13", "origin": "synthetic", "question": "Wie schnell ist ein episches Reittier und was kostet es?", "route": ["sql", "both"], "sql_contains": ["mounts"], "contains": ["100 %"]}
+{"id": "pack-14", "origin": "synthetic", "question": "Welche Edelsteine findet man im Eisenvorkommen?", "route": ["sql", "both"], "sql_contains": ["drop_chances"], "not_sql_contains": ["jade", "citrine"], "contains": ["Aquamarin", "Mondstein"]}

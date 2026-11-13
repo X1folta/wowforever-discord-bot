@@ -62,9 +62,10 @@ INSERT INTO `gameobject_template` VALUES (1731,3,'Copper Vein',1502),(99,5,'Sign
 CREATE TABLE `item_template` (
   `entry` mediumint,
   `name` varchar(255),
+  `DisenchantID` mediumint,
   PRIMARY KEY (`entry`)
 ) ENGINE=MyISAM;
-INSERT INTO `item_template` VALUES (18564,'Bindings of the Windseeker'),(2770,'Copper Ore');
+INSERT INTO `item_template` VALUES (18564,'Bindings of the Windseeker',0),(2770,'Copper Ore',0),(6087,'Chausses of Westfall',41),(10940,'Strange Dust',0);
 """
 LOOT_COLUMNS = """  `entry` mediumint,
   `item` mediumint,
@@ -87,7 +88,8 @@ def _loot_table(name, values=""):
 def test_rows_from_a_small_dump():
     text = DUMP + _loot_table("creature_loot_template", "(12057,18564,4,0,1,1,0,'Bindings'),(12057,1,0.00001,0,1,1,0,'x')")
     text += _loot_table("gameobject_loot_template", "(1502,2770,100,0,1,3,0,'Copper Ore')")
-    for name in ("item_loot_template", "pickpocketing_loot_template", "skinning_loot_template", "reference_loot_template"):
+    for name in ("item_loot_template", "pickpocketing_loot_template", "skinning_loot_template",
+                 "reference_loot_template", "disenchant_loot_template", "fishing_loot_template"):
         text += _loot_table(name)
     columns, rows = read_dump(text.splitlines(keepends=True))
     result = sorted(build_rows(columns, rows))
@@ -95,3 +97,15 @@ def test_rows_from_a_small_dump():
         (2770, "Copper Ore", "object", 1731, "Copper Vein", 100.0, False, False, 1, 3),
         (18564, "Bindings of the Windseeker", "npc", 12057, "Garr", 4.0, False, False, 1, 1),
     ]
+
+
+def test_disenchant_and_fishing_sources():
+    text = DUMP + _loot_table("disenchant_loot_template", "(41,10940,100,0,1,2,0,'Dust')")
+    text += _loot_table("fishing_loot_template", "(12,2770,50,0,1,1,0,'x')")
+    for name in ("creature_loot_template", "gameobject_loot_template", "item_loot_template",
+                 "pickpocketing_loot_template", "skinning_loot_template", "reference_loot_template"):
+        text += _loot_table(name)
+    columns, rows = read_dump(text.splitlines(keepends=True))
+    result = sorted(build_rows(columns, rows, {12: "Elwynn Forest"}))
+    assert (2770, "Copper Ore", "fishing", 12, "Elwynn Forest", 50.0, False, False, 1, 1) in result
+    assert (10940, "Strange Dust", "disenchant", 6087, "Chausses of Westfall", 100.0, False, False, 1, 2) in result

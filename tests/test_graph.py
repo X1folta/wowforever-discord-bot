@@ -215,9 +215,23 @@ def test_rejected_sql_gets_one_retry_with_the_reason():
     assert "Tabelle nicht freigegeben" in llm.prompts[2]
 
 
+def test_third_attempt_sees_all_errors_and_view_columns():
+    sql = FakeSql([RuntimeError('column "experience" does not exist'),
+                   RuntimeError('column "quest_id" does not exist'), [{"anzahl": 3}]])
+    plans = ["SELECT count(*) FROM quest_reward_details WHERE experience = 0",
+             "SELECT count(DISTINCT quest_id) FROM quests WHERE experience = 0",
+             "SELECT count(*) AS anzahl FROM quests WHERE experience = 0"]
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=plans)
+    result = run(llm, [], sql=sql)
+    assert result["answered"]
+    third = llm.prompts[3]
+    assert '"experience" does not exist' in third and '"quest_id" does not exist' in third
+    assert "quests(id, name_en" in third and "quest_reward_details(quest_id" in third
+
+
 def test_failed_sql_falls_back_to_search():
-    sql = FakeSql([UnsafeSql("a"), UnsafeSql("b")])
-    llm = FakeLLM("de", answer(), route="sql", plans=["x", "y"])
+    sql = FakeSql([UnsafeSql("a"), UnsafeSql("b"), UnsafeSql("c")])
+    llm = FakeLLM("de", answer(), route="sql", plans=["x", "y", "z"])
     result = run(llm, [hit()], sql=sql)
     assert result["answered"]
     assert result["sql_rows"] is None
@@ -477,3 +491,21 @@ def test_drop_query_names_cmangos_instead_of_questie():
     result = run(llm, [], sql=FakeSql([[{"source_name_en": "Garr", "chance_percent": 4.0}]]))
     assert "CMaNGOS" in result["answer"]
     assert STATUS_TEXT[FALLBACK]["de"] not in result["answer"]
+
+
+def test_sql_source_says_whether_the_result_is_complete():
+    from wowbot.sql_tools import MAX_ROWS
+    few = format_context([], "de", [{"name_en": "Thor"}], sql="SELECT name_en FROM npcs LIMIT 30")
+    assert "Zeilen: 1, vollständig" in few
+    many = format_context([], "de", [{"name_en": "x"}] * MAX_ROWS, sql="SELECT name_en FROM npcs")
+    assert "Obergrenze erreicht" in many
+
+
+def test_classic_and_recipe_views_get_their_notice():
+    from wowbot.graph import CLASSIC_NOTICE, RECIPE_NOTICE, format_notes
+    notes = format_notes([], [], "de", False, "SELECT spell_name_de FROM trainer_spells")
+    assert CLASSIC_NOTICE["de"] in notes and len(notes) == 1
+    notes = format_notes([], [], "de", False, "SELECT name_de FROM npcs WHERE tameable")
+    assert CLASSIC_NOTICE["de"] in notes
+    notes = format_notes([], [], "de", False, "SELECT count FROM recipe_reagents")
+    assert notes == [RECIPE_NOTICE["de"]]

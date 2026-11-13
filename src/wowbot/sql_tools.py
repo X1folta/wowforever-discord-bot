@@ -13,23 +13,32 @@ READER_ROLE = "wowbot_reader"
 READ_SCHEMA = "bot_read"
 ALLOWED_TABLES = {
     "quests", "npcs", "items", "objects", "quest_givers", "quest_rewards", "item_drops",
-    "quest_classes", "quest_professions", "quest_reward_details", "drop_chances",
+    "quest_classes", "quest_professions", "quest_reward_details", "drop_chances", "item_vendors",
+    "npc_kill_reputation", "trainer_spells", "item_stats", "recipes", "recipe_reagents", "mounts", "instances",
 }
 # Unbekannte Funktionen bleiben gesperrt, darunter pg_read_file, pg_sleep und set_config.
 ALLOWED_CUSTOM_FUNCTIONS = {"similarity", "unaccent"}
 
 SCHEMA_DESCRIPTION = """
 quests(id, name_en, name_de, level, required_level, zone, not_in_era_base, experience, money_copper, reward_item_count, faction, required_quests, next_quest_id)
-npcs(id, name_en, name_de, title_en, title_de, min_level, max_level, friendly_to, zone)
-items(id, name_en, name_de, item_level, required_level, starts_quest_id, weapon_type)
+npcs(id, name_en, name_de, title_en, title_de, min_level, max_level, friendly_to, zone, rank, is_vendor, is_trainer, is_flight_master, is_innkeeper, is_banker, is_repair, is_stable_master, is_auctioneer, map_x, map_y, family_en, family_de, tameable)
+items(id, name_en, name_de, item_level, required_level, starts_quest_id, weapon_type, armor_type, slot, quality, bonding, sell_price_copper)
 objects(id, name_en, name_de, zone)
 quest_givers(quest_id, npc_id)
 quest_rewards(quest_id, item_id)
 item_drops(item_id, npc_id)
+item_vendors(item_id, npc_id)
 quest_classes(quest_id, class, is_exclusive)
 quest_professions(quest_id, profession, skill_level)
 quest_reward_details(quest_id, quest_name_en, quest_name_de, level, zone, faction, item_id, item_name_en, item_name_de, item_level, weapon_type)
 drop_chances(item_id, item_name_en, item_name_de, source_kind, source_id, source_name_en, source_name_de, chance_percent, quest_only, conditional, min_count, max_count)
+npc_kill_reputation(npc_id, npc_name_en, npc_name_de, zone, faction_en, faction_de, reputation_per_kill, up_to_standing)
+trainer_spells(npc_id, npc_name_en, npc_name_de, zone, map_x, map_y, spell_id, spell_name_en, spell_name_de, spell_rank, cost_copper, profession_en, profession_de, required_skill, required_level, trainer_class)
+item_stats(item_id, name_en, name_de, armor, strength, agility, stamina, intellect, spirit, dmg_min, dmg_max, speed_s, dps, fire_res, nature_res, frost_res, shadow_res, arcane_res, only_for_classes, only_for_races, set_name_en, set_name_de, required_skill_en, required_skill_de, required_skill_rank, disenchantable, buy_price_copper)
+recipes(spell_id, recipe_name_en, recipe_name_de, profession_en, profession_de, required_skill, skill_yellow, skill_grey, creates_item_id, creates_name_en, creates_name_de, creates_count, recipe_item_id, recipe_item_name_en, recipe_item_name_de)
+recipe_reagents(spell_id, recipe_name_en, recipe_name_de, reagent_item_id, reagent_name_en, reagent_name_de, count)
+mounts(spell_id, name_en, name_de, source_en, source_de, item_id, item_name_en, item_name_de, speed_percent, required_riding, buy_price_copper, only_for_races)
+instances(name_en, name_de, min_level, max_level, max_players, is_raid)
 """
 
 
@@ -89,6 +98,17 @@ def uses_table(sql: str, name: str) -> bool:
     except SqlglotError:
         return False
     return any(table.name.lower() == name for table in statement.find_all(exp.Table))
+
+
+def columns_hint(sql: str) -> str:
+    """Spaltenlisten der Views, die ein fehlgeschlagenes SQL nutzt. Hilft beim Korrigieren von Spaltennamen."""
+    try:
+        statement = sqlglot.parse_one(sql, read="postgres")
+    except SqlglotError:
+        return ""
+    used = {table.name.lower() for table in statement.find_all(exp.Table)}
+    lines = [line for line in SCHEMA_DESCRIPTION.strip().splitlines() if line.split("(", 1)[0] in used]
+    return "\n".join(lines)
 
 
 def check_zone_filters(sql: str, allowed: list[str]) -> None:

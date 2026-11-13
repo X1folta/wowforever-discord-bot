@@ -104,11 +104,27 @@ cd /opt/wowbot && bash scripts/db_update_knowledge.sh wowbot-wissen-DATUM.dump
 
 Meldungen und Fakten bleiben dabei erhalten. Solange der Index neu gebaut wird, warten Anfragen an den Bot.
 
-**Dropchancen:** Ohne Embedding, deshalb direkt auf dem Server im laufenden Bot-Container. Lädt den CMaNGOS-Dump (13 MB), braucht rund eine bis drei Minuten und kurz etwa 450 MB RAM. Ein erneuter Lauf ersetzt die alten Werte.
+**Spielwerte und Dropchancen:** Ohne Embedding, deshalb direkt auf dem Server im laufenden Bot-Container. Ein erneuter Lauf ersetzt die alten Werte. In dieser Reihenfolge ausführen:
+
+Rezepte, Mounts und Namen aus dem Forever-Client (wago.tools), unter einer Minute:
+
+```bash
+cd /opt/wowbot && docker compose exec bot python -m wowbot.ingest.client_world
+```
+
+Zähmbarkeit, Ruf, Lehrer, Itemwerte und Instanzen aus CMaNGOS, rund eine Minute:
+
+```bash
+cd /opt/wowbot && docker compose exec bot python -m wowbot.ingest.cmangos_world
+```
+
+Dropchancen mit Entzaubern und Angeln aus CMaNGOS, rund eine bis drei Minuten und kurz etwa 450 MB RAM:
 
 ```bash
 cd /opt/wowbot && docker compose exec bot python -m wowbot.ingest.cmangos_loot
 ```
+
+Beide CMaNGOS-Läufe laden den Dump (13 MB) jeweils neu. Der RAM-Bedarf von `cmangos_world` ist nicht gemessen, er liegt vermutlich in derselben Grössenordnung.
 
 **Sicherung:** Einmal täglich die Nutzerdaten sichern und sieben Stände behalten. Mit `crontab -e` eintragen:
 

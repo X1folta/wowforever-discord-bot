@@ -19,12 +19,12 @@ Der Dump ist MySQL-SQL. Statt einen MySQL-Container zu starten, zerlegt ein Rege
 - `groupid` grösser 0: Die Gruppe liefert höchstens ein Item. Einträge mit Chance 0 teilen sich den Rest gleichmässig.
 - `mincountOrRef` negativ: Verweis auf `reference_loot_template`, `maxcount`-mal ausgewürfelt. Das Item zählt, wenn es mindestens einmal kommt.
 - Mehrere Wege zum selben Item werden als „mindestens einer greift“ kombiniert.
-- Quellen: NPCs (`LootId`), Taschendiebstahl, Kürschnern, Objekte vom Typ 3 und 25 über `data1`, Behälter-Items.
+- Quellen: NPCs (`LootId`), Taschendiebstahl, Kürschnern, Objekte vom Typ 3 und 25 über `data1`, Behälter-Items, Entzaubern (`DisenchantID`, Quelle ist das entzauberte Item) und Angeln (Quelle ist das Gebiet).
 - Chancen unter 0,01 % fallen weg, sonst hängen Weltdrops als Rauschen an tausenden NPCs.
 
 ## Grenzen
 - Classic-Schätzungen der Emulator-Community, keine offiziellen Zahlen. Forever kann abweichen, neue Forever-Items fehlen ganz.
-- Bedingungen (`condition_id`) werden nur markiert, nicht ausgewertet. Angeln fehlt, dort hängt die Beute an Gebiets-IDs.
+- Bedingungen (`condition_id`) werden nur markiert, nicht ausgewertet.
 - Der Dump ist auf einen Commit von 2024 festgelegt, spätere Update-Dateien sind nicht eingespielt.
 
 Laden: `python -m wowbot.ingest.cmangos_loot`, rund eine Minute, Spitze etwa 450 MB RAM.

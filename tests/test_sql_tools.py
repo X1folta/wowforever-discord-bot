@@ -107,3 +107,11 @@ def test_drop_chances_view_is_allowed_and_detected():
     sql = validate_sql("SELECT chance_percent FROM drop_chances WHERE item_name_en ILIKE '%Lotus%'")
     assert uses_table(sql, "drop_chances")
     assert not uses_table("SELECT count(*) FROM quests", "drop_chances")
+
+
+def test_vendor_view_and_npc_roles_are_allowed():
+    sql = validate_sql(
+        "SELECT n.name_en FROM item_vendors v JOIN npcs n ON n.id = v.npc_id "
+        "WHERE n.is_flight_master AND n.rank IN ('rare', 'rare_elite')"
+    )
+    assert "item_vendors" in sql

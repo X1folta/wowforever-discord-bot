@@ -61,6 +61,119 @@ CREATE TABLE IF NOT EXISTS areas (
 -- Der neuere Client übersetzt mehr, etwa Sturmwind statt Stormwind. Beide Namen gelten.
 ALTER TABLE areas ADD COLUMN IF NOT EXISTS name_de_alt text;
 
+-- Items direkt aus dem Forever-Client, füllt sich beim ersten Start des Bots von selbst.
+CREATE TABLE IF NOT EXISTS client_items (
+    id             bigint PRIMARY KEY,
+    name_en        text NOT NULL,
+    name_de        text,
+    description    text,
+    description_de text,
+    quality        integer NOT NULL,
+    item_level     integer NOT NULL,
+    required_level integer NOT NULL,
+    inventory_type integer NOT NULL,
+    delay_ms       integer NOT NULL,
+    sell_price     bigint NOT NULL,
+    bonding        integer NOT NULL
+);
+
+-- Weitere Tabellen aus dem Forever-Client (ingest/client_world.py). Enthalten auch neue Forever-Inhalte.
+CREATE TABLE IF NOT EXISTS client_names (
+    kind    text   NOT NULL CHECK (kind IN ('spell', 'skill', 'item_set', 'faction', 'family', 'map')),
+    id      bigint NOT NULL,
+    name_en text   NOT NULL,
+    name_de text,
+    PRIMARY KEY (kind, id)
+);
+CREATE TABLE IF NOT EXISTS client_recipes (
+    spell_id       bigint PRIMARY KEY,
+    skill_id       bigint  NOT NULL,
+    skill_yellow   integer NOT NULL,
+    skill_grey     integer NOT NULL,
+    creates_item   bigint,
+    creates_count  integer
+);
+CREATE TABLE IF NOT EXISTS client_recipe_reagents (
+    spell_id bigint  NOT NULL,
+    item_id  bigint  NOT NULL,
+    count    integer NOT NULL
+);
+CREATE TABLE IF NOT EXISTS client_mounts (
+    spell_id  bigint PRIMARY KEY,
+    name_en   text NOT NULL,
+    name_de   text,
+    source_en text,
+    source_de text
+);
+CREATE TABLE IF NOT EXISTS client_maps (
+    id          bigint PRIMARY KEY,
+    max_players integer NOT NULL,
+    is_raid     boolean NOT NULL
+);
+
+-- Classic-Werte aus CMaNGOS (ingest/cmangos_world.py), neue Forever-Inhalte fehlen.
+CREATE TABLE IF NOT EXISTS cm_npcs (
+    npc_id    bigint PRIMARY KEY,
+    family_id integer NOT NULL,
+    tameable  boolean NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cm_kill_reputation (
+    npc_id       bigint  NOT NULL,
+    faction_id   bigint  NOT NULL,
+    value        integer NOT NULL,
+    max_standing integer NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cm_trainer_spells (
+    npc_id          bigint  NOT NULL,
+    spell_id        bigint  NOT NULL,
+    spell_name      text    NOT NULL,
+    spell_rank      text,
+    cost_copper     integer NOT NULL,
+    req_skill_id    integer NOT NULL,
+    req_skill_value integer NOT NULL,
+    req_level       integer NOT NULL,
+    trainer_class   text
+);
+CREATE TABLE IF NOT EXISTS cm_items (
+    item_id         bigint PRIMARY KEY,
+    item_class      integer NOT NULL,
+    quality         integer NOT NULL,
+    item_level      integer NOT NULL,
+    inventory_type  integer NOT NULL,
+    bonding         integer NOT NULL,
+    sell_price      bigint  NOT NULL,
+    armor           integer NOT NULL,
+    strength        integer NOT NULL,
+    agility         integer NOT NULL,
+    stamina         integer NOT NULL,
+    intellect       integer NOT NULL,
+    spirit          integer NOT NULL,
+    dmg_min         real    NOT NULL,
+    dmg_max         real    NOT NULL,
+    speed_s         real    NOT NULL,
+    fire_res        integer NOT NULL,
+    nature_res      integer NOT NULL,
+    frost_res       integer NOT NULL,
+    shadow_res      integer NOT NULL,
+    arcane_res      integer NOT NULL,
+    classes         text,
+    races           text,
+    set_id          bigint,
+    req_skill_id    integer,
+    req_skill_rank  integer,
+    disenchantable  boolean NOT NULL,
+    buy_price       bigint  NOT NULL,
+    mount_spell_id  bigint,
+    mount_speed     integer,
+    teaches_spell   bigint
+);
+CREATE TABLE IF NOT EXISTS cm_instances (
+    map_id      bigint PRIMARY KEY,
+    min_level   integer NOT NULL,
+    max_level   integer NOT NULL,
+    max_players integer NOT NULL
+);
+
 -- Text-to-SQL sieht nur diese Views, nie die Basistabellen oder Feedback und Nutzer-IDs.
 CREATE SCHEMA IF NOT EXISTS bot_read;
 
@@ -91,9 +204,26 @@ SELECT e.id, e.name_en, e.name_de,
        (e.data->>'minLevel')::int AS min_level,
        (e.data->>'maxLevel')::int AS max_level,
        e.data->>'friendlyToFaction' AS friendly_to,
-       z.name AS zone
+       z.name AS zone,
+       CASE (e.data->>'rank')::int WHEN 0 THEN 'normal' WHEN 1 THEN 'elite' WHEN 2 THEN 'rare_elite'
+           WHEN 3 THEN 'boss' WHEN 4 THEN 'rare' END AS rank,
+       -- npcFlags wie im Classic-Client. Neue Forever-NPCs haben oft keine Flags, dann NULL.
+       (e.data->>'npcFlags')::int & 4 <> 0 AS is_vendor,
+       (e.data->>'npcFlags')::int & 16 <> 0 AS is_trainer,
+       (e.data->>'npcFlags')::int & 8 <> 0 AS is_flight_master,
+       (e.data->>'npcFlags')::int & 128 <> 0 AS is_innkeeper,
+       (e.data->>'npcFlags')::int & 256 <> 0 AS is_banker,
+       (e.data->>'npcFlags')::int & 16384 <> 0 AS is_repair,
+       (e.data->>'npcFlags')::int & 8192 <> 0 AS is_stable_master,
+       (e.data->>'npcFlags')::int & 4096 <> 0 AS is_auctioneer,
+       -- Erster Spawn in der Hauptzone, als Kartenkoordinate 0 bis 100.
+       (e.data->'spawns'->(e.data->>'zoneID')->0->>0)::real AS map_x,
+       (e.data->'spawns'->(e.data->>'zoneID')->0->>1)::real AS map_y,
+       f.name_en AS family_en, f.name_de AS family_de, cn.tameable
 FROM entities e
 LEFT JOIN zones z ON z.id = (e.data->>'zoneID')::bigint
+LEFT JOIN cm_npcs cn ON cn.npc_id = e.id
+LEFT JOIN client_names f ON f.kind = 'family' AND f.id = cn.family_id
 WHERE e.kind = 'npc';
 
 CREATE OR REPLACE VIEW bot_read.items AS
@@ -107,8 +237,31 @@ SELECT e.id, e.name_en, e.name_de,
            WHEN 7 THEN 'sword_1h' WHEN 8 THEN 'sword_2h' WHEN 10 THEN 'staff'
            WHEN 13 THEN 'fist' WHEN 15 THEN 'dagger' WHEN 16 THEN 'thrown'
            WHEN 18 THEN 'crossbow' WHEN 19 THEN 'wand' WHEN 20 THEN 'fishing_pole'
-       END END AS weapon_type
+       END END AS weapon_type,
+       CASE WHEN (e.data->>'class')::int = 4 THEN CASE (e.data->>'subClass')::int
+           WHEN 1 THEN 'cloth' WHEN 2 THEN 'leather' WHEN 3 THEN 'mail' WHEN 4 THEN 'plate'
+           WHEN 6 THEN 'shield'
+       END END AS armor_type,
+       CASE coalesce(ci.inventory_type, cm.inventory_type) WHEN 1 THEN 'head' WHEN 2 THEN 'neck' WHEN 3 THEN 'shoulder'
+           WHEN 4 THEN 'shirt' WHEN 5 THEN 'chest' WHEN 20 THEN 'chest' WHEN 6 THEN 'waist'
+           WHEN 7 THEN 'legs' WHEN 8 THEN 'feet' WHEN 9 THEN 'wrist' WHEN 10 THEN 'hands'
+           WHEN 11 THEN 'finger' WHEN 12 THEN 'trinket' WHEN 13 THEN 'one_hand' WHEN 14 THEN 'shield'
+           WHEN 15 THEN 'ranged' WHEN 16 THEN 'back' WHEN 17 THEN 'two_hand' WHEN 18 THEN 'bag'
+           WHEN 19 THEN 'tabard' WHEN 21 THEN 'main_hand' WHEN 22 THEN 'off_hand'
+           WHEN 23 THEN 'held_in_off_hand' WHEN 24 THEN 'ammo' WHEN 25 THEN 'thrown'
+           WHEN 26 THEN 'ranged' WHEN 28 THEN 'relic'
+       END AS slot,
+       CASE coalesce(ci.quality, cm.quality) WHEN 0 THEN 'poor' WHEN 1 THEN 'common' WHEN 2 THEN 'uncommon'
+           WHEN 3 THEN 'rare' WHEN 4 THEN 'epic' WHEN 5 THEN 'legendary' WHEN 6 THEN 'artifact'
+       END AS quality,
+       CASE coalesce(ci.bonding, cm.bonding) WHEN 0 THEN 'none' WHEN 1 THEN 'on_pickup' WHEN 2 THEN 'on_equip'
+           WHEN 3 THEN 'on_use' WHEN 4 THEN 'quest'
+       END AS bonding,
+       coalesce(ci.sell_price, cm.sell_price) AS sell_price_copper
 FROM entities e
+LEFT JOIN client_items ci ON ci.id = e.id
+-- Der Client kennt nicht alle Classic-Items, CMaNGOS füllt die Lücken.
+LEFT JOIN cm_items cm ON cm.item_id = e.id
 WHERE e.kind = 'item';
 
 CREATE OR REPLACE VIEW bot_read.objects AS
@@ -163,6 +316,96 @@ FROM entities e, jsonb_array_elements_text(
     CASE WHEN jsonb_typeof(e.data->'npcDrops') = 'array' THEN e.data->'npcDrops' ELSE '[]' END
 ) AS npc
 WHERE e.kind = 'item';
+
+CREATE OR REPLACE VIEW bot_read.item_vendors AS
+SELECT e.id AS item_id, npc::bigint AS npc_id
+FROM entities e, jsonb_array_elements_text(
+    CASE WHEN jsonb_typeof(e.data->'vendors') = 'array' THEN e.data->'vendors' ELSE '[]' END
+) AS npc
+WHERE e.kind = 'item';
+
+-- Itemnamen aus QuestieDB, sonst aus dem Client. Basis für die folgenden Views.
+CREATE OR REPLACE VIEW item_names AS
+SELECT coalesce(e.id, ci.id) AS id, coalesce(e.name_en, ci.name_en) AS name_en,
+       coalesce(e.name_de, ci.name_de) AS name_de
+FROM (SELECT id, name_en, name_de FROM entities WHERE kind = 'item') e
+FULL JOIN client_items ci ON ci.id = e.id;
+
+CREATE OR REPLACE VIEW bot_read.npc_kill_reputation AS
+SELECT r.npc_id, n.name_en AS npc_name_en, n.name_de AS npc_name_de, n.zone,
+       f.name_en AS faction_en, f.name_de AS faction_de, r.value AS reputation_per_kill,
+       (ARRAY['hated', 'hostile', 'unfriendly', 'neutral', 'friendly', 'honored', 'revered', 'exalted'])
+           [r.max_standing + 1] AS up_to_standing
+FROM cm_kill_reputation r
+JOIN bot_read.npcs n ON n.id = r.npc_id
+LEFT JOIN client_names f ON f.kind = 'faction' AND f.id = r.faction_id;
+
+CREATE OR REPLACE VIEW bot_read.trainer_spells AS
+SELECT t.npc_id, n.name_en AS npc_name_en, n.name_de AS npc_name_de, n.zone, n.map_x, n.map_y,
+       t.spell_id, t.spell_name AS spell_name_en, s.name_de AS spell_name_de, t.spell_rank,
+       t.cost_copper, k.name_en AS profession_en, k.name_de AS profession_de,
+       t.req_skill_value AS required_skill, t.req_level AS required_level, t.trainer_class
+FROM cm_trainer_spells t
+JOIN bot_read.npcs n ON n.id = t.npc_id
+LEFT JOIN client_names s ON s.kind = 'spell' AND s.id = t.spell_id
+LEFT JOIN client_names k ON k.kind = 'skill' AND k.id = t.req_skill_id AND t.req_skill_id > 0;
+
+CREATE OR REPLACE VIEW bot_read.item_stats AS
+SELECT c.item_id, i.name_en, i.name_de, c.armor, c.strength, c.agility, c.stamina, c.intellect,
+       c.spirit, c.dmg_min, c.dmg_max, c.speed_s,
+       CASE WHEN c.speed_s > 0 THEN round(((c.dmg_min + c.dmg_max) / 2 / c.speed_s)::numeric, 1) END AS dps,
+       c.fire_res, c.nature_res, c.frost_res, c.shadow_res, c.arcane_res,
+       c.classes AS only_for_classes, c.races AS only_for_races,
+       st.name_en AS set_name_en, st.name_de AS set_name_de,
+       k.name_en AS required_skill_en, k.name_de AS required_skill_de, c.req_skill_rank AS required_skill_rank,
+       c.disenchantable,
+       c.buy_price AS buy_price_copper
+FROM cm_items c
+JOIN item_names i ON i.id = c.item_id
+LEFT JOIN client_names st ON st.kind = 'item_set' AND st.id = c.set_id
+LEFT JOIN client_names k ON k.kind = 'skill' AND k.id = c.req_skill_id;
+
+CREATE OR REPLACE VIEW bot_read.recipes AS
+SELECT r.spell_id, s.name_en AS recipe_name_en, s.name_de AS recipe_name_de,
+       k.name_en AS profession_en, k.name_de AS profession_de,
+       -- Der Client kennt nur gelb und grau, den Mindestwert liefern Lehrer und Rezept-Items aus CMaNGOS.
+       coalesce((SELECT max(t.req_skill_value) FROM cm_trainer_spells t WHERE t.spell_id = r.spell_id),
+                ri.req_skill_rank) AS required_skill,
+       r.skill_yellow, r.skill_grey,
+       r.creates_item AS creates_item_id, ci.name_en AS creates_name_en, ci.name_de AS creates_name_de,
+       r.creates_count, ri.item_id AS recipe_item_id, rn.name_en AS recipe_item_name_en,
+       rn.name_de AS recipe_item_name_de
+FROM client_recipes r
+LEFT JOIN client_names s ON s.kind = 'spell' AND s.id = r.spell_id
+LEFT JOIN client_names k ON k.kind = 'skill' AND k.id = r.skill_id
+LEFT JOIN item_names ci ON ci.id = r.creates_item
+LEFT JOIN cm_items ri ON ri.teaches_spell = r.spell_id
+LEFT JOIN item_names rn ON rn.id = ri.item_id;
+
+CREATE OR REPLACE VIEW bot_read.recipe_reagents AS
+SELECT g.spell_id, s.name_en AS recipe_name_en, s.name_de AS recipe_name_de,
+       g.item_id AS reagent_item_id, i.name_en AS reagent_name_en, i.name_de AS reagent_name_de, g.count
+FROM client_recipe_reagents g
+LEFT JOIN client_names s ON s.kind = 'spell' AND s.id = g.spell_id
+LEFT JOIN item_names i ON i.id = g.item_id;
+
+CREATE OR REPLACE VIEW bot_read.mounts AS
+SELECT m.spell_id, m.name_en, m.name_de, m.source_en, m.source_de, c.item_id,
+       i.name_en AS item_name_en, i.name_de AS item_name_de, c.mount_speed AS speed_percent,
+       c.req_skill_rank AS required_riding, c.buy_price AS buy_price_copper, c.races AS only_for_races
+FROM client_mounts m
+-- Nur Items mit Reitvoraussetzung, sonst kommen alte GM- und Testitems mit.
+LEFT JOIN cm_items c ON c.mount_spell_id = m.spell_id AND c.req_skill_id = 762
+LEFT JOIN item_names i ON i.id = c.item_id;
+
+CREATE OR REPLACE VIEW bot_read.instances AS
+SELECT n.name_en, n.name_de, i.min_level, nullif(i.max_level, 0) AS max_level,
+       coalesce(m.max_players, i.max_players) AS max_players,
+       m.is_raid
+FROM cm_instances i
+LEFT JOIN client_names n ON n.kind = 'map' AND n.id = i.map_id
+JOIN client_maps m ON m.id = i.map_id
+WHERE i.min_level > 0;
 
 DO $$
 BEGIN
@@ -225,22 +468,6 @@ CREATE TABLE IF NOT EXISTS confirmed_facts (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- Items direkt aus dem Forever-Client, füllt sich beim ersten Start des Bots von selbst.
-CREATE TABLE IF NOT EXISTS client_items (
-    id             bigint PRIMARY KEY,
-    name_en        text NOT NULL,
-    name_de        text,
-    description    text,
-    description_de text,
-    quality        integer NOT NULL,
-    item_level     integer NOT NULL,
-    required_level integer NOT NULL,
-    inventory_type integer NOT NULL,
-    delay_ms       integer NOT NULL,
-    sell_price     bigint NOT NULL,
-    bonding        integer NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS daily_haikus (
     day       date PRIMARY KEY,
     text      text NOT NULL,
@@ -264,7 +491,7 @@ CREATE INDEX IF NOT EXISTS timed_actions_due ON timed_actions (due_at) WHERE NOT
 CREATE TABLE IF NOT EXISTS drop_chances (
     item_id     bigint NOT NULL,
     item_name   text NOT NULL,
-    source_kind text NOT NULL CHECK (source_kind IN ('npc', 'object', 'container', 'pickpocket', 'skinning')),
+    source_kind text NOT NULL CHECK (source_kind IN ('npc', 'object', 'container', 'pickpocket', 'skinning', 'disenchant', 'fishing')),
     source_id   bigint NOT NULL,
     source_name text NOT NULL,
     chance      real NOT NULL,
@@ -273,6 +500,9 @@ CREATE TABLE IF NOT EXISTS drop_chances (
     min_count   integer NOT NULL,
     max_count   integer NOT NULL
 );
+-- Bestehende Datenbanken bekommen die neuen Quellenarten nachgereicht.
+ALTER TABLE drop_chances DROP CONSTRAINT IF EXISTS drop_chances_source_kind_check;
+ALTER TABLE drop_chances ADD CONSTRAINT drop_chances_source_kind_check CHECK (source_kind IN ('npc', 'object', 'container', 'pickpocket', 'skinning', 'disenchant', 'fishing'));
 CREATE INDEX IF NOT EXISTS drop_chances_item ON drop_chances (item_id);
 CREATE INDEX IF NOT EXISTS drop_chances_item_name_trgm ON drop_chances USING gin (item_name gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS drop_chances_source_name_trgm ON drop_chances USING gin (source_name gin_trgm_ops);
@@ -280,10 +510,13 @@ CREATE INDEX IF NOT EXISTS drop_chances_source_name_trgm ON drop_chances USING g
 -- Deutsche Namen kommen aus dem Forever-Client und QuestieDB, CMaNGOS kennt nur Englisch.
 CREATE OR REPLACE VIEW bot_read.drop_chances AS
 SELECT d.item_id, d.item_name AS item_name_en, ci.name_de AS item_name_de,
-       d.source_kind, d.source_id, d.source_name AS source_name_en, e.name_de AS source_name_de,
+       d.source_kind, d.source_id, d.source_name AS source_name_en, coalesce(e.name_de, a.name_de) AS source_name_de,
        d.chance AS chance_percent, d.quest_only, d.conditional, d.min_count, d.max_count
 FROM drop_chances d
-LEFT JOIN client_items ci ON ci.id = d.item_id
-LEFT JOIN entities e ON e.id = d.source_id
- AND e.kind = CASE d.source_kind WHEN 'object' THEN 'object' WHEN 'container' THEN 'item' ELSE 'npc' END;
+LEFT JOIN item_names ci ON ci.id = d.item_id
+LEFT JOIN entities e ON e.id = d.source_id AND d.source_kind <> 'fishing'
+ AND e.kind = CASE d.source_kind WHEN 'object' THEN 'object' WHEN 'container' THEN 'item'
+                                 WHEN 'disenchant' THEN 'item' ELSE 'npc' END
+-- Angelgründe sind Zonen oder Teilgebiete, keine Entitäten.
+LEFT JOIN areas a ON a.id = d.source_id AND d.source_kind = 'fishing';
 GRANT SELECT ON bot_read.drop_chances TO wowbot_reader;
