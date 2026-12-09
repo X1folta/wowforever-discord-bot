@@ -20,6 +20,5 @@ tags:
 - VPS-Wahl nach M2. Bis dahin läuft der Bot nur, wenn der PC an ist.
 - GPU-Ingest auf der AMD 7900 XTX, vor dem nächsten grossen Embedding-Lauf.
 - Fester Ort für die QuestieDB-Kopie, sie liegt noch in einem temporären Ordner.
-- Repo-Lizenz spätestens vor einer Veröffentlichung.
 
 Siehe auch [[Fehler und Lehren]].

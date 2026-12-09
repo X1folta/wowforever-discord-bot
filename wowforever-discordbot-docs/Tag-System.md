@@ -17,6 +17,5 @@ Jede Notiz trägt Tags aus diesen Gruppen. In Obsidian lassen sie sich in der Ta
 ## Beispiele
 - Alles zur Sicherheit: `tag:#thema/sicherheit`
 - Alle Klassen der Abfrage: `tag:#typ/klasse tag:#schicht/abfrage`
-- Alles mit Interviewfragen: `"## Interviewfragen"`
 
 Pfeile im Graph zeigen Verlinkungen. Dateien, Klassen und Konzepte verlinken sich gegenseitig.

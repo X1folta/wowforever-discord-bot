@@ -6,7 +6,7 @@ tags:
 
 # Fehler und Lehren
 
-Echte Fehler aus der Entwicklung. Gut geeignet für Interviewantworten nach dem Muster Situation, Ursache, Lösung, Lehre.
+Echte Fehler aus der Entwicklung. Jeweils nach dem Muster Situation, Ursache, Lösung, Lehre.
 
 | Fehler | Ursache | Lösung | Lehre |
 |---|---|---|---|

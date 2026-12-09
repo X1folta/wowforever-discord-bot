@@ -15,7 +15,6 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch a
 - [[Betrieb und Deployment]]: Starten, deployen, prüfen
 - [[Projektstand]]: Meilensteine und offene Punkte
 - [[Fehler und Lehren]]: Echte Fehler und ihre Ursachen
-- [[Fragenkatalog]]: Einstieg für Interviewfragen
 - [[Tag-System]]: Wie die Notizen getaggt sind
 
 ## Dateien
