@@ -125,3 +125,45 @@ def test_protocol_refuses_non_admins():
     asyncio.run(protocol_command(store).callback(interaction, 10))
     store.recent.assert_not_awaited()
     assert interaction.followup.send.await_args.args[0] == NOT_ALLOWED
+
+
+def _frag_setup(monkeypatch, outcome_message=None):
+    from types import SimpleNamespace
+
+    from test_graph import FakeLLM, answer, fake_graph, hit
+    from wowbot.agent_runs import QuestionOutcome
+    from wowbot.bot import main as bot_main
+
+    posted = []
+
+    async def fake_post(bot, state, send, question, user_id, latency_ms, run_id):
+        posted.append((state["answer"], run_id))
+
+    async def ask(question, user_id, is_admin, work, meter=None):
+        if outcome_message:
+            return QuestionOutcome(5, message=outcome_message)
+        return QuestionOutcome(5, state=await work())
+
+    monkeypatch.setattr(bot_main, "post_answer", fake_post)
+    monkeypatch.setattr(bot_main, "open_answer_thread", AsyncMock(return_value=None))
+    bot = SimpleNamespace(graph=fake_graph(FakeLLM("de", answer()), [hit()]), ask=ask)
+    interaction = _interaction(False)
+    interaction.edit_original_response = AsyncMock()
+    interaction.original_response = AsyncMock(return_value=MagicMock())
+    return bot_main.ask_command(bot), interaction, posted
+
+
+def test_frag_shows_steps_and_ends_with_the_question_as_header(monkeypatch):
+    command, interaction, posted = _frag_setup(monkeypatch)
+    asyncio.run(command.callback(interaction, "Wer ist *Hogger*?"))
+    texts = [call.kwargs["content"] for call in interaction.edit_original_response.await_args_list]
+    assert texts[0].startswith("⏳") and texts[-1] == "> Wer ist \\*Hogger\\*?"
+    assert posted and posted[0][1] == 5
+
+
+def test_frag_budget_refusal_replaces_the_waiting_message(monkeypatch):
+    from wowbot.agent_runs import BUDGET_TEXT
+
+    command, interaction, posted = _frag_setup(monkeypatch, outcome_message=BUDGET_TEXT)
+    asyncio.run(command.callback(interaction, "Wer ist Hogger?"))
+    assert interaction.edit_original_response.await_args.kwargs["content"] == BUDGET_TEXT and not posted

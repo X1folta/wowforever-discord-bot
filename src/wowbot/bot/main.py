@@ -25,6 +25,7 @@ from wowbot.bot.chat import (
 from wowbot.bot.commands import correction_commands, protocol_command
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.messages import card_embed, split_message
+from wowbot.bot.progress import EditThrottle, StepStatus, stream_answer
 from wowbot.bot.roles import RolePanel, who_command
 from wowbot.bot.steward import Steward
 from wowbot.bot.steward_flow import (
@@ -525,18 +526,25 @@ def ask_command(bot: WowBot) -> app_commands.Command:
         # Muss innerhalb von 3 Sekunden passieren, die Antwort folgt später.
         await interaction.response.defer(thinking=True)
         started = time.monotonic()
+        # Die Wartenachricht zeigt den laufenden Schritt und wird am Schluss zur Kopfzeile der Antwort.
+        throttle = EditThrottle(lambda text: interaction.edit_original_response(content=text))
+        status = StepStatus()
+
+        async def on_step(step: str, language: str | None) -> None:
+            await throttle.update(status.text(step, language))
 
         async def work() -> dict:
-            return await bot.graph.ainvoke({"question": frage})
+            return await stream_answer(bot.graph, frage, on_step)
 
         outcome = await bot.ask(frage, interaction.user.id, interaction.permissions.administrator, work)
         if outcome.message:
-            await interaction.followup.send(outcome.message)
+            await throttle.finish(outcome.message)
             return
         state = outcome.state
         latency_ms = int((time.monotonic() - started) * 1000)
         try:
-            header = await interaction.followup.send(f"> {discord.utils.escape_markdown(frage)}", wait=True)
+            await throttle.finish(f"> {discord.utils.escape_markdown(frage)}")
+            header = await interaction.original_response()
             thread = await open_answer_thread(interaction.channel, header, frage[:90])
             send = thread.send if thread else partial(interaction.followup.send, wait=True)
             await post_answer(bot, state, send, frage, interaction.user.id, latency_ms, outcome.run_id)
