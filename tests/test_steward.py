@@ -76,7 +76,7 @@ def test_admins_and_bots_are_protected():
 
 def _steward():
     steward = Steward(MagicMock())
-    steward._schedule = AsyncMock()
+    steward._schedule = AsyncMock(return_value=41)
     return steward
 
 
@@ -90,7 +90,8 @@ def test_jail_adds_role_and_schedules_the_release():
     steward = _steward()
     member = _member(add_roles=AsyncMock(), voice=None)
     action = build_action(StewardPlan(action="jail", minutes=5, text="Ninja"), [member], False, NOW)
-    text = asyncio.run(steward.execute(action, _guild(member=member), MagicMock(), NOW))
+    text, inverse = asyncio.run(steward.execute(action, _guild(member=member), MagicMock(), NOW))
+    assert inverse == {"kind": "timed", "timed_action_id": 41}
     member.add_roles.assert_awaited_once()
     args = steward._schedule.await_args.args
     assert args[0] == "jail" and args[3] == 5 and args[5] == NOW + timedelta(minutes=5)

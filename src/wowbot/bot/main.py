@@ -131,7 +131,7 @@ class WowBot(discord.Client):
         self.steward_flow = StewardFlow(
             steward_store, build_steward_graph(self.llm, steward_store, self.steward, checkpointer), self.steward
         )
-        # Freigabeknöpfe tragen die Run-ID und funktionieren so auch nach einem Neustart.
+        # Freigabe- und Rückgängig-Knöpfe tragen die Run-ID und funktionieren so auch nach einem Neustart.
         self.add_dynamic_items(StewardButton)
         await self._load_client_items()
         await self._load_emojis()

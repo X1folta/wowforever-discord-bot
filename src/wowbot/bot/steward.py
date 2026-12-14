@@ -1,7 +1,7 @@
 """Findus als Verwalter: Admins beauftragen ihn frei, ausgeführt wird erst nach einem Klick.
 
 Das Modell schlägt nur eine der festen Aktionen vor. Was erlaubt ist, entscheidet dieser Code.
-Ablauf und Freigabe steuert steward_flow, hier liegen Planung und Ausführung.
+Ablauf, Freigabe und Rückgängig steuert steward_flow, hier liegen Planung, Ausführung und Umkehr.
 """
 
 import logging
@@ -27,6 +27,7 @@ EVENT_HOURS = 2
 POLL_HOURS = 24
 MAX_POLL_OPTIONS = 10
 CONFIRM_SECONDS = 300
+UNDO_MINUTES = 30
 ANNOUNCE_CHANNEL = "stadtausrufer"
 JAIL_TEXT_CHANNEL = "das-verlies"
 # Erkennt Abendangaben, damit "heute Abend 09:30" nicht als Morgen gilt.
@@ -57,6 +58,10 @@ class PlanError(Exception):
     """Der Auftrag lässt sich nicht ausführen, der Text geht an den Admin."""
 
 
+class UndoError(Exception):
+    """Die Aktion lässt sich nicht mehr zurücknehmen, der Text geht an die Person."""
+
+
 @dataclass(frozen=True)
 class Action:
     kind: str
@@ -84,7 +89,6 @@ class Action:
         values["when"] = datetime.fromisoformat(values["when"]) if values.get("when") else None
         values["options"] = tuple(values.get("options") or ())
         return cls(**values)
-
 
 
 def now_text(now: datetime) -> str:
@@ -155,32 +159,49 @@ def build_action(
     raise PlanError("Das kann ich nicht, Meister.")
 
 
+def undo_note(kind: str) -> str:
+    if kind == "release":
+        return "Kein Rückgängig: Freilassen lässt sich nicht umkehren."
+    limits = {"poll": ", solange die Umfrage läuft", "reminder": ", solange sie nicht verschickt ist"}
+    return f"Rückgängig: {UNDO_MINUTES} Minuten lang über den Knopf am Ergebnis{limits.get(kind, '')}."
+
+
 def preview(action: Action) -> str:
+    """Zeigt vor der Freigabe alles, was sich ändert: Ort, Zeit, Text und betroffene Personen."""
     kind = action.kind
     who = f"<@{action.target_id}>" if action.target_id else ""
     if kind == "event":
-        lines = [f"**Event:** {action.title}", f"**Wann:** {format_when(action.when)}"]
+        lines = [f"**Event im Discord-Kalender:** {action.title}",
+                 f"**Wann:** {format_when(action.when)}, {EVENT_HOURS} Stunden"]
         if action.location:
             lines.append(f"**Ort:** {action.location}")
         if action.text:
             lines.append(f"**Beschreibung:** {action.text}")
     elif kind == "poll":
-        lines = [f"**Umfrage:** {action.title}", *[f"- {option}" for option in action.options]]
+        lines = [f"**Umfrage in diesem Kanal, {POLL_HOURS} Stunden:** {action.title}",
+                 *[f"- {option}" for option in action.options]]
     elif kind == "announce":
-        ping = " mit Ping an alle" if action.ping else ""
-        lines = [f"**Ankündigung in {action.channel}{ping}:**", action.text]
+        ping = "mit Ping an alle" if action.ping else "ohne Ping"
+        lines = [f"**Ankündigung in #{action.channel}, {ping}:**", action.text]
     elif kind == "reminder":
-        lines = [f"**Erinnerung:** {format_when(action.when)}", action.text]
+        where = f"#{action.channel}" if action.channel else "dieser Kanal"
+        lines = [f"**Erinnerung:** {format_when(action.when)} in {where}", action.text]
     elif kind == "jail":
-        lines = [f"**Verlies:** {who} für {action.minutes} Minuten"]
+        lines = [f"**Verlies:** {who} für {action.minutes} Minuten",
+                 f"**Ändert:** Rolle {JAIL_ROLE}, Nachricht in #{JAIL_TEXT_CHANNEL}, "
+                 f"im Sprachchat Umzug nach {JAIL_VOICE_CHANNEL}"]
         if action.text:
             lines.append(f"**Grund:** {action.text}")
     elif kind == "polymorph":
-        lines = [f"**Schaf:** {who} für {action.minutes} Minuten"]
+        lines = [f"**Schaf:** {who} für {action.minutes} Minuten", f"**Ändert:** Spitzname wird {SHEEP_NAME}"]
     elif kind == "murloc":
-        lines = [f"**Murloc-Fluch:** {who} für {action.minutes} Minuten"]
+        lines = [f"**Murloc-Fluch:** {who} für {action.minutes} Minuten",
+                 "**Ändert:** Nachrichten der Person erscheinen nur noch auf Murloc"]
     else:
-        lines = [f"**Freilassen:** {who}"]
+        lines = [f"**Freilassen:** {who}", "**Ändert:** hebt Verlies, Schaf und Murloc-Fluch auf"]
+    if who:
+        lines.append(f"**Betroffen:** {who}")
+    lines.append(f"-# {undo_note(kind)}")
     return "\n".join(lines)
 
 
@@ -212,15 +233,17 @@ class Steward:
         self.cursed = {row[0] for row in rows}
 
     async def _schedule(self, kind: str, guild_id: int, channel_id: int | None, user_id: int | None,
-                        payload: dict, due: datetime) -> None:
+                        payload: dict, due: datetime) -> int:
         async with self.pool.connection() as conn:
-            await conn.execute(
+            row = await (await conn.execute(
                 """INSERT INTO timed_actions (kind, guild_id, channel_id, user_id, payload, due_at)
-                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                   VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
                 (kind, guild_id, channel_id, user_id, Jsonb(payload), due),
-            )
+            )).fetchone()
+        return row[0]
 
-    async def execute(self, action: Action, guild: discord.Guild, source, now: datetime) -> str:
+    async def execute(self, action: Action, guild: discord.Guild, source, now: datetime) -> tuple[str, dict | None]:
+        """Führt aus und gibt Text und Umkehrung zurück. Ohne sinnvolle Umkehr ist sie None."""
         member = await self._member(guild, action.target_id) if action.target_id else None
         return await getattr(self, f"_do_{action.kind}")(action, guild, source, now, member)
 
@@ -233,11 +256,51 @@ class Steward:
         except discord.NotFound:
             raise PlanError(f"<@{user_id}> ist nicht mehr auf dem Server, Meister. Es ist nichts passiert.") from None
 
+    async def undo(self, inverse: dict, guild: discord.Guild) -> str:
+        kind = inverse["kind"]
+        if kind == "event":
+            event = guild.get_scheduled_event(inverse["event_id"])
+            if event is None:
+                raise UndoError("Den Event gibt es nicht mehr, Meister.")
+            await event.delete()
+            return "Zurückgenommen. Der Event ist aus dem Kalender gelöscht."
+        if kind in ("message", "poll"):
+            channel = guild.get_channel_or_thread(inverse["channel_id"])
+            try:
+                message = await channel.fetch_message(inverse["message_id"]) if channel else None
+            except discord.NotFound:
+                message = None
+            if message is None:
+                raise UndoError("Die Nachricht ist schon weg, Meister.")
+            if kind == "poll" and (message.poll is None or message.poll.is_finalized()):
+                raise UndoError("Die Umfrage ist schon beendet, das lässt sich nicht mehr zurücknehmen.")
+            await message.delete()
+            return "Zurückgenommen. Die Umfrage ist gelöscht." if kind == "poll" else "Zurückgenommen. Die Ankündigung ist gelöscht."
+        return await self._undo_timed(inverse["timed_action_id"], guild)
+
+    async def _undo_timed(self, timed_action_id: int, guild: discord.Guild) -> str:
+        async with self.pool.connection() as conn:
+            row = await (await conn.execute(
+                "UPDATE timed_actions SET done = true WHERE id = %s AND NOT done RETURNING kind, user_id, payload",
+                (timed_action_id,),
+            )).fetchone()
+        if row is None:
+            raise UndoError("Das ist schon vorbei oder wurde schon aufgehoben, Meister.")
+        kind, user_id, payload = row
+        if kind == "reminder":
+            return "Zurückgenommen. Die Erinnerung ist gestrichen."
+        if kind == "murloc":
+            self.cursed.discard(user_id)
+        member = guild.get_member(user_id)
+        if member:
+            await self._undo(kind, payload, guild, member)
+        return f"Zurückgenommen. <@{user_id}> ist wieder frei."
+
     def _channel(self, guild: discord.Guild, name: str):
         return discord.utils.get(guild.text_channels, name=name)
 
-    async def _do_event(self, action: Action, guild, _source, _now, _member) -> str:
-        await guild.create_scheduled_event(
+    async def _do_event(self, action: Action, guild, _source, _now, _member):
+        event = await guild.create_scheduled_event(
             name=action.title,
             start_time=action.when,
             end_time=action.when + timedelta(hours=EVENT_HOURS),
@@ -246,31 +309,33 @@ class Steward:
             entity_type=discord.EntityType.external,
             privacy_level=discord.PrivacyLevel.guild_only,
         )
-        return f"Job's done. Der Event **{action.title}** steht im Kalender."
+        return f"Job's done. Der Event **{action.title}** steht im Kalender.", {"kind": "event", "event_id": event.id}
 
-    async def _do_poll(self, action: Action, _guild, source, _now, _member) -> str:
+    async def _do_poll(self, action: Action, _guild, source, _now, _member):
         poll = discord.Poll(question=action.title, duration=timedelta(hours=POLL_HOURS))
         for option in action.options:
             poll.add_answer(text=option)
-        await source.send(poll=poll)
-        return "Job's done. Die Umfrage läuft 24 Stunden."
+        message = await source.send(poll=poll)
+        inverse = {"kind": "poll", "channel_id": message.channel.id, "message_id": message.id}
+        return "Job's done. Die Umfrage läuft 24 Stunden.", inverse
 
-    async def _do_announce(self, action: Action, guild, _source, _now, _member) -> str:
+    async def _do_announce(self, action: Action, guild, _source, _now, _member):
         channel = self._channel(guild, action.channel)
         if channel is None:
             raise PlanError(f"Den Kanal {action.channel} finde ich nicht, Meister.")
         mentions = discord.AllowedMentions(everyone=action.ping)
-        await channel.send(f"@everyone\n{action.text}" if action.ping else action.text, allowed_mentions=mentions)
-        return f"Job's done. Steht in {channel.mention}."
+        message = await channel.send(f"@everyone\n{action.text}" if action.ping else action.text, allowed_mentions=mentions)
+        inverse = {"kind": "message", "channel_id": message.channel.id, "message_id": message.id}
+        return f"Job's done. Steht in {channel.mention}.", inverse
 
-    async def _do_reminder(self, action: Action, guild, source, _now, _member) -> str:
+    async def _do_reminder(self, action: Action, guild, source, _now, _member):
         channel = self._channel(guild, action.channel) if action.channel else source
         if channel is None:
             raise PlanError(f"Den Kanal {action.channel} finde ich nicht, Meister.")
-        await self._schedule("reminder", guild.id, channel.id, None, {"text": action.text}, action.when)
-        return f"Wird gemacht, Meister. Ich erinnere am {format_when(action.when)}."
+        timed_id = await self._schedule("reminder", guild.id, channel.id, None, {"text": action.text}, action.when)
+        return f"Wird gemacht, Meister. Ich erinnere am {format_when(action.when)}.", {"kind": "timed", "timed_action_id": timed_id}
 
-    async def _do_jail(self, action: Action, guild, _source, now, member) -> str:
+    async def _do_jail(self, action: Action, guild, _source, now, member):
         problem = target_problem(member)
         if problem:
             raise PlanError(problem)
@@ -281,7 +346,7 @@ class Steward:
         cell = discord.utils.get(guild.voice_channels, name=JAIL_VOICE_CHANNEL)
         if cell and member.voice and member.voice.channel:
             await member.move_to(cell, reason="Verlies")
-        await self._schedule("jail", guild.id, None, member.id, {}, now + timedelta(minutes=action.minutes))
+        timed_id = await self._schedule("jail", guild.id, None, member.id, {}, now + timedelta(minutes=action.minutes))
         jail = self._channel(guild, JAIL_TEXT_CHANNEL)
         reason = f" Grund: {action.text}" if action.text else ""
         if jail:
@@ -289,27 +354,27 @@ class Steward:
                 f"Die Wache schliesst hinter {member.mention} ab. {action.minutes} Minuten im Verlies.{reason}",
                 allowed_mentions=discord.AllowedMentions(users=[member]),
             )
-        return f"Job's done. {member.mention} sitzt {action.minutes} Minuten im Verlies."
+        return f"Job's done. {member.mention} sitzt {action.minutes} Minuten im Verlies.", {"kind": "timed", "timed_action_id": timed_id}
 
-    async def _do_polymorph(self, action: Action, guild, _source, now, member) -> str:
+    async def _do_polymorph(self, action: Action, guild, _source, now, member):
         problem = target_problem(member)
         if problem:
             raise PlanError(problem)
         # Den alten Namen merken, Discord kennt ihn danach nicht mehr.
-        await self._schedule("polymorph", guild.id, None, member.id, {"nick": member.nick},
-                             now + timedelta(minutes=action.minutes))
+        timed_id = await self._schedule("polymorph", guild.id, None, member.id, {"nick": member.nick},
+                                        now + timedelta(minutes=action.minutes))
         await member.edit(nick=SHEEP_NAME, reason="Polymorph")
-        return f"Mäh. {member.mention} ist für {action.minutes} Minuten ein Schaf."
+        return f"Mäh. {member.mention} ist für {action.minutes} Minuten ein Schaf.", {"kind": "timed", "timed_action_id": timed_id}
 
-    async def _do_murloc(self, action: Action, guild, _source, now, member) -> str:
+    async def _do_murloc(self, action: Action, guild, _source, now, member):
         problem = target_problem(member)
         if problem:
             raise PlanError(problem)
-        await self._schedule("murloc", guild.id, None, member.id, {}, now + timedelta(minutes=action.minutes))
+        timed_id = await self._schedule("murloc", guild.id, None, member.id, {}, now + timedelta(minutes=action.minutes))
         self.cursed.add(member.id)
-        return f"Mrglglgl! {member.mention} spricht {action.minutes} Minuten nur noch Murloc."
+        return f"Mrglglgl! {member.mention} spricht {action.minutes} Minuten nur noch Murloc.", {"kind": "timed", "timed_action_id": timed_id}
 
-    async def _do_release(self, action: Action, guild, _source, _now, member) -> str:
+    async def _do_release(self, action: Action, guild, _source, _now, member):
         async with self.pool.connection() as conn:
             rows = await (await conn.execute(
                 """UPDATE timed_actions SET done = true
@@ -318,10 +383,10 @@ class Steward:
                 (guild.id, member.id),
             )).fetchall()
         if not rows:
-            return f"{member.mention} sitzt nirgends ein, Meister."
+            return f"{member.mention} sitzt nirgends ein, Meister.", None
         for kind, payload in rows:
             await self._undo(kind, payload, guild, member)
-        return f"{member.mention} ist wieder frei."
+        return f"{member.mention} ist wieder frei.", None
 
     async def _undo(self, kind: str, payload: dict, guild, member) -> None:
         if kind == "jail":
