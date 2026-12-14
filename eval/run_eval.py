@@ -9,6 +9,7 @@ from pathlib import Path
 
 from psycopg_pool import AsyncConnectionPool
 
+from wowbot.agent_runs import Meter, MeteredLLM, current_meter
 from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
@@ -21,9 +22,6 @@ from wowbot.retrieval import Retriever
 from wowbot.sql_tools import SqlRunner
 
 HERE = Path(__file__).parent
-# Listenpreise für claude-haiku-5-5 pro Token, Stand der Preisseite vom 2026-11-03.
-INPUT_PRICE = 0.10 / 1_000_000
-OUTPUT_PRICE = 0.50 / 1_000_000
 
 
 def ratio(values: list[bool]) -> float | None:
@@ -61,7 +59,8 @@ async def main() -> None:
     )
     await pool.open(wait=True)
     graph = build_graph(
-        AnthropicLLM(settings.anthropic_api_key, settings.llm_model),
+        # Gleiche Preise wie im Bot, ein Modell ohne Preis bricht sofort ab.
+        MeteredLLM(AnthropicLLM(settings.anthropic_api_key, settings.llm_model), settings.llm_model),
         Retriever(pool, settings.embedding_model),
         LinkResolver(pool),
         CardBuilder(pool),
@@ -79,10 +78,15 @@ async def main() -> None:
                 row = await (await conn.execute(case["contains_sql_count"])).fetchone()
             expected_count = row[0]
         started = time.monotonic()
-        state = await graph.ainvoke({"question": case["question"]})
+        meter = Meter()
+        token = current_meter.set(meter)
+        try:
+            state = await graph.ainvoke({"question": case["question"]})
+        finally:
+            current_meter.reset(token)
         latency = time.monotonic() - started
         checks = score(case, state, expected_count)
-        cost = state["input_tokens"] * INPUT_PRICE + state["output_tokens"] * OUTPUT_PRICE
+        cost = meter.cost_usd
         results.append({
             "id": case["id"], "origin": case["origin"], "question": case["question"],
             "route": state.get("route"), "sql": state.get("sql"), "answered": state.get("answered"),
