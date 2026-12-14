@@ -24,7 +24,7 @@ from wowbot.bot.commands import correction_commands, protocol_command
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.messages import card_embed, split_message
 from wowbot.bot.roles import RolePanel, who_command
-from wowbot.bot.steward import ConfirmView, PlanError, Steward, preview
+from wowbot.bot.steward import ConfirmView, PlanError, Steward, plan_action, preview
 from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
@@ -109,7 +109,7 @@ class WowBot(discord.Client):
             AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model), self.settings.llm_model
         )
         self.haikus = HaikuStore(self.pool, self.llm, self.runs)
-        self.steward = Steward(self.pool, self.llm)
+        self.steward = Steward(self.pool)
         await self.steward.load_cursed()
         await self._load_client_items()
         await self._load_emojis()
@@ -300,7 +300,7 @@ class WowBot(discord.Client):
     async def _try_steward(self, message: discord.Message, text: str) -> bool:
         targets = [member for member in message.mentions if member.id != self.user.id]
         try:
-            action = await self.steward.plan(text, targets, datetime.now(timezone.utc))
+            action = await plan_action(self.llm, text, targets, datetime.now(timezone.utc))
         except PlanError as error:
             await message.reply(str(error), mention_author=False)
             return True

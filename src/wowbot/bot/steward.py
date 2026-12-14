@@ -5,7 +5,7 @@ Das Modell schlägt nur eine der festen Aktionen vor. Was erlaubt ist, entscheid
 
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -66,8 +66,24 @@ class Action:
     options: tuple[str, ...] = ()
     minutes: int = 0
     channel: str = ""
-    target: object = None
+    # Nur die ID: Das Mitglied wird bei der Ausführung neu geladen, der Plan liegt im Checkpoint.
+    target_id: int | None = None
     ping: bool = field(default=False)
+
+    def to_dict(self) -> dict:
+        data = asdict(self)
+        data["when"] = self.when.isoformat() if self.when else None
+        data["options"] = list(self.options)
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Action":
+        names = cls.__dataclass_fields__.keys()
+        values = {key: value for key, value in data.items() if key in names}
+        values["when"] = datetime.fromisoformat(values["when"]) if values.get("when") else None
+        values["options"] = tuple(values.get("options") or ())
+        return cls(**values)
+
 
 
 def now_text(now: datetime) -> str:
@@ -134,12 +150,13 @@ def build_action(
         if len(targets) != 1:
             raise PlanError("Bitte erwähne genau eine Person mit @, Meister.")
         minutes = 0 if kind == "release" else _penalty_minutes(plan.minutes)
-        return Action(kind, text=text[:200], minutes=minutes, target=targets[0])
+        return Action(kind, text=text[:200], minutes=minutes, target_id=targets[0].id)
     raise PlanError("Das kann ich nicht, Meister.")
 
 
 def preview(action: Action) -> str:
     kind = action.kind
+    who = f"<@{action.target_id}>" if action.target_id else ""
     if kind == "event":
         lines = [f"**Event:** {action.title}", f"**Wann:** {format_when(action.when)}"]
         if action.location:
@@ -154,16 +171,22 @@ def preview(action: Action) -> str:
     elif kind == "reminder":
         lines = [f"**Erinnerung:** {format_when(action.when)}", action.text]
     elif kind == "jail":
-        lines = [f"**Verlies:** {action.target.mention} für {action.minutes} Minuten"]
+        lines = [f"**Verlies:** {who} für {action.minutes} Minuten"]
         if action.text:
             lines.append(f"**Grund:** {action.text}")
     elif kind == "polymorph":
-        lines = [f"**Schaf:** {action.target.mention} für {action.minutes} Minuten"]
+        lines = [f"**Schaf:** {who} für {action.minutes} Minuten"]
     elif kind == "murloc":
-        lines = [f"**Murloc-Fluch:** {action.target.mention} für {action.minutes} Minuten"]
+        lines = [f"**Murloc-Fluch:** {who} für {action.minutes} Minuten"]
     else:
-        lines = [f"**Freilassen:** {action.target.mention}"]
+        lines = [f"**Freilassen:** {who}"]
     return "\n".join(lines)
+
+
+async def plan_action(llm: LLM, text: str, targets: list, now: datetime) -> Action | None:
+    result = await llm.complete(SYSTEM.format(now=now_text(now)), text, StewardPlan)
+    evening = EVENING.search(text) is not None
+    return build_action(result.parsed, targets, "everyone" in text.casefold(), now, evening)
 
 
 def target_problem(member) -> str | None:
@@ -175,9 +198,8 @@ def target_problem(member) -> str | None:
 
 
 class Steward:
-    def __init__(self, pool: AsyncConnectionPool, llm: LLM):
+    def __init__(self, pool: AsyncConnectionPool):
         self.pool = pool
-        self.llm = llm
         # Muss bei jeder Nachricht schnell gehen, deshalb im Speicher statt per Datenbankabfrage.
         self.cursed: set[int] = set()
 
@@ -187,11 +209,6 @@ class Steward:
                 await conn.execute("SELECT user_id FROM timed_actions WHERE kind = 'murloc' AND NOT done")
             ).fetchall()
         self.cursed = {row[0] for row in rows}
-
-    async def plan(self, text: str, targets: list, now: datetime) -> Action | None:
-        result = await self.llm.complete(SYSTEM.format(now=now_text(now)), text, StewardPlan)
-        evening = EVENING.search(text) is not None
-        return build_action(result.parsed, targets, "everyone" in text.casefold(), now, evening)
 
     async def _schedule(self, kind: str, guild_id: int, channel_id: int | None, user_id: int | None,
                         payload: dict, due: datetime) -> None:
@@ -203,12 +220,22 @@ class Steward:
             )
 
     async def execute(self, action: Action, guild: discord.Guild, source, now: datetime) -> str:
-        return await getattr(self, f"_do_{action.kind}")(action, guild, source, now)
+        member = await self._member(guild, action.target_id) if action.target_id else None
+        return await getattr(self, f"_do_{action.kind}")(action, guild, source, now, member)
+
+    async def _member(self, guild: discord.Guild, user_id: int):
+        member = guild.get_member(user_id)
+        if member is not None:
+            return member
+        try:
+            return await guild.fetch_member(user_id)
+        except discord.NotFound:
+            raise PlanError(f"<@{user_id}> ist nicht mehr auf dem Server, Meister. Es ist nichts passiert.") from None
 
     def _channel(self, guild: discord.Guild, name: str):
         return discord.utils.get(guild.text_channels, name=name)
 
-    async def _do_event(self, action: Action, guild, _source, _now) -> str:
+    async def _do_event(self, action: Action, guild, _source, _now, _member) -> str:
         await guild.create_scheduled_event(
             name=action.title,
             start_time=action.when,
@@ -220,14 +247,14 @@ class Steward:
         )
         return f"Job's done. Der Event **{action.title}** steht im Kalender."
 
-    async def _do_poll(self, action: Action, _guild, source, _now) -> str:
+    async def _do_poll(self, action: Action, _guild, source, _now, _member) -> str:
         poll = discord.Poll(question=action.title, duration=timedelta(hours=POLL_HOURS))
         for option in action.options:
             poll.add_answer(text=option)
         await source.send(poll=poll)
         return "Job's done. Die Umfrage läuft 24 Stunden."
 
-    async def _do_announce(self, action: Action, guild, _source, _now) -> str:
+    async def _do_announce(self, action: Action, guild, _source, _now, _member) -> str:
         channel = self._channel(guild, action.channel)
         if channel is None:
             raise PlanError(f"Den Kanal {action.channel} finde ich nicht, Meister.")
@@ -235,15 +262,14 @@ class Steward:
         await channel.send(f"@everyone\n{action.text}" if action.ping else action.text, allowed_mentions=mentions)
         return f"Job's done. Steht in {channel.mention}."
 
-    async def _do_reminder(self, action: Action, guild, source, _now) -> str:
+    async def _do_reminder(self, action: Action, guild, source, _now, _member) -> str:
         channel = self._channel(guild, action.channel) if action.channel else source
         if channel is None:
             raise PlanError(f"Den Kanal {action.channel} finde ich nicht, Meister.")
         await self._schedule("reminder", guild.id, channel.id, None, {"text": action.text}, action.when)
         return f"Wird gemacht, Meister. Ich erinnere am {format_when(action.when)}."
 
-    async def _do_jail(self, action: Action, guild, _source, now) -> str:
-        member = action.target
+    async def _do_jail(self, action: Action, guild, _source, now, member) -> str:
         problem = target_problem(member)
         if problem:
             raise PlanError(problem)
@@ -264,8 +290,7 @@ class Steward:
             )
         return f"Job's done. {member.mention} sitzt {action.minutes} Minuten im Verlies."
 
-    async def _do_polymorph(self, action: Action, guild, _source, now) -> str:
-        member = action.target
+    async def _do_polymorph(self, action: Action, guild, _source, now, member) -> str:
         problem = target_problem(member)
         if problem:
             raise PlanError(problem)
@@ -275,8 +300,7 @@ class Steward:
         await member.edit(nick=SHEEP_NAME, reason="Polymorph")
         return f"Mäh. {member.mention} ist für {action.minutes} Minuten ein Schaf."
 
-    async def _do_murloc(self, action: Action, guild, _source, now) -> str:
-        member = action.target
+    async def _do_murloc(self, action: Action, guild, _source, now, member) -> str:
         problem = target_problem(member)
         if problem:
             raise PlanError(problem)
@@ -284,19 +308,19 @@ class Steward:
         self.cursed.add(member.id)
         return f"Mrglglgl! {member.mention} spricht {action.minutes} Minuten nur noch Murloc."
 
-    async def _do_release(self, action: Action, guild, _source, _now) -> str:
+    async def _do_release(self, action: Action, guild, _source, _now, member) -> str:
         async with self.pool.connection() as conn:
             rows = await (await conn.execute(
                 """UPDATE timed_actions SET done = true
                    WHERE guild_id = %s AND user_id = %s AND NOT done AND kind IN ('jail', 'polymorph', 'murloc')
                    RETURNING kind, payload""",
-                (guild.id, action.target.id),
+                (guild.id, member.id),
             )).fetchall()
         if not rows:
-            return f"{action.target.mention} sitzt nirgends ein, Meister."
+            return f"{member.mention} sitzt nirgends ein, Meister."
         for kind, payload in rows:
-            await self._undo(kind, payload, guild, action.target)
-        return f"{action.target.mention} ist wieder frei."
+            await self._undo(kind, payload, guild, member)
+        return f"{member.mention} ist wieder frei."
 
     async def _undo(self, kind: str, payload: dict, guild, member) -> None:
         if kind == "jail":
