@@ -34,3 +34,5 @@ class Settings(BaseSettings):
     # Ab so vielen Meldungen derselben Sache wartet sie nur noch auf einen Admin.
     report_threshold: int = 2
     report_channel_id: int | None = None
+    # Höchstkosten pro Person und Tag (Schweizer Zeit), Admins sind ausgenommen.
+    daily_budget_usd: float = 0.20

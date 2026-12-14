@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 
 import anthropic
 import httpx2
@@ -6,23 +7,33 @@ import pytest
 
 from test_graph import FakeLLM, answer, hit, run_graph
 from wowbot.agent_runs import (
-    LLM_DOWN_TEXT, RETRY_DELAYS, MeteredLLM, UnknownModel, cost_usd, run_question,
+    BUDGET_TEXT, LLM_DOWN_TEXT, RETRY_DELAYS, MeteredLLM, UnknownModel, cost_usd, day_start, run_question,
 )
 from wowbot.config import PRICES
 
 MODEL = "claude-haiku-5-5"
+NOW = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
 
 
 class FakeRunStore:
-    def __init__(self):
+    def __init__(self, spent=()):
+        # (requested_by, created_at, cost_usd) aus früheren Läufen
+        self.spent = list(spent)
         self.runs = []
+
+    async def spent_since(self, user_id, since):
+        return sum(cost for user, created, cost in self.spent if user == user_id and created >= since)
+
+    async def rejections_since(self, user_id, since):
+        # Abgelehnte Runs gelten als jetzt erzeugt, wie mit DEFAULT now() in Postgres.
+        return sum(1 for run in self.runs if run.status == "rejected" and run.requested_by == user_id)
 
     async def record(self, run):
         self.runs.append(run)
         return len(self.runs)
 
 
-def ask(llm, store, user_id=7, sleeps=None):
+def ask(llm, store, user_id=7, is_admin=False, budget=0.5, now=NOW, sleeps=None, quiet=False):
     async def sleep(seconds):
         if sleeps is not None:
             sleeps.append(seconds)
@@ -33,7 +44,8 @@ def ask(llm, store, user_id=7, sleeps=None):
         return await run_graph(metered, [hit()])
 
     return asyncio.run(run_question(
-        store=store, model=MODEL, user_id=user_id, question="Frage?", work=work,
+        store=store, budget_usd=budget, model=MODEL, user_id=user_id, is_admin=is_admin,
+        question="Frage?", work=work, now=now, quiet_after_refusal=quiet,
     ))
 
 
@@ -68,6 +80,53 @@ def test_run_logged_per_question():
     assert (run.input_tokens, run.output_tokens) == (110, 21)
     assert run.cost_usd == pytest.approx(cost_usd(MODEL, 10, 1) + cost_usd(MODEL, 100, 20))
     assert run.action == {"question": "Frage?"}
+
+
+def test_budget_blocks_before_llm():
+    store = FakeRunStore([(7, NOW, 0.6)])
+    llm = FakeLLM("de", answer())
+    outcome = ask(llm, store, budget=0.5)
+    assert llm.calls == []
+    assert outcome.state is None and outcome.message == BUDGET_TEXT
+    assert [run.status for run in store.runs] == ["rejected"]
+    assert store.runs[0].cost_usd == 0
+
+
+def test_budget_refusal_only_once_per_day_in_threads():
+    store = FakeRunStore([(7, NOW, 0.6)])
+    llm = FakeLLM("de", answer())
+    first = ask(llm, store, quiet=True)
+    second = ask(llm, store, quiet=True)
+    assert first.message == BUDGET_TEXT
+    assert second.message is None and second.state is None
+    # Beide Anfragen stehen im Protokoll, das LLM lief nie.
+    assert [run.status for run in store.runs] == ["rejected", "rejected"] and llm.calls == []
+    # Ausserhalb eines Threads kommt die Absage weiterhin.
+    assert ask(llm, store).message == BUDGET_TEXT
+
+
+def test_budget_counts_only_the_same_person():
+    store = FakeRunStore([(8, NOW, 5.0)])
+    outcome = ask(FakeLLM("de", answer()), store)
+    assert outcome.state is not None
+
+
+def test_budget_resets_at_swiss_midnight():
+    # 23:59 Zürich am 13.12. ist 22:59 UTC, Mitternacht Zürich ist 23:00 UTC.
+    yesterday = datetime(2026, 12, 13, 22, 59, tzinfo=timezone.utc)
+    assert day_start(NOW) == datetime(2026, 12, 13, 23, 0, tzinfo=timezone.utc)
+    store = FakeRunStore([(7, yesterday, 5.0)])
+    llm = FakeLLM("de", answer())
+    outcome = ask(llm, store)
+    assert outcome.state is not None and llm.calls
+
+
+def test_admin_ignores_budget():
+    store = FakeRunStore([(7, NOW, 5.0)])
+    llm = FakeLLM("de", answer())
+    outcome = ask(llm, store, is_admin=True)
+    assert outcome.state is not None and llm.calls
+    assert store.runs[0].status == "executed"
 
 
 def _api_error(cls, status):

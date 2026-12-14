@@ -1,4 +1,4 @@
-"""Protokoll jeder Agent-Ausführung mit Auftraggeber, Status, Tokens und Kosten.
+"""Protokoll jeder Agent-Ausführung mit Auftraggeber, Status, Tokens und Kosten, dazu das Tagesbudget.
 
 Der Bot handelt immer im eigenen Namen, die auslösende Person steht in requested_by.
 """
@@ -8,7 +8,9 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import datetime, time, timezone
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 import anthropic
 from psycopg.types.json import Jsonb
@@ -19,6 +21,11 @@ from wowbot.llm import LLM, Completion, SchemaT
 
 log = logging.getLogger(__name__)
 
+SWISS_TIME = ZoneInfo("Europe/Zurich")
+BUDGET_TEXT = (
+    "Für heute hast du dein Fragen-Budget aufgebraucht. Ab Mitternacht geht es weiter. "
+    "/ You have used up today's question budget. It resets at midnight (Swiss time)."
+)
 LLM_DOWN_TEXT = (
     "Mein Sprachmodell ist gerade überlastet oder nicht erreichbar, ich habe es dreimal versucht. "
     "Bitte frag in ein paar Minuten nochmal. / My language model is overloaded or unreachable right now, "
@@ -61,6 +68,12 @@ def cost_usd(model: str, input_tokens: int, output_tokens: int) -> float:
     long = price.long_from is not None and input_tokens > price.long_from
     per_input, per_output = (price.long_input, price.long_output) if long else (price.input, price.output)
     return (input_tokens * per_input + output_tokens * per_output) / 1_000_000
+
+
+def day_start(now: datetime) -> datetime:
+    """Letzte Mitternacht in der Schweiz, als UTC."""
+    local = now.astimezone(SWISS_TIME)
+    return datetime.combine(local.date(), time(), tzinfo=SWISS_TIME).astimezone(timezone.utc)
 
 
 @dataclass
@@ -132,6 +145,10 @@ class RunRecord:
 
 
 class RunStore(Protocol):
+    async def spent_since(self, user_id: int, since: datetime) -> float: ...
+
+    async def rejections_since(self, user_id: int, since: datetime) -> int: ...
+
     async def record(self, run: RunRecord) -> int: ...
 
 
@@ -146,13 +163,28 @@ class QuestionOutcome:
 async def run_question(
     *,
     store: RunStore,
+    budget_usd: float,
     model: str,
     user_id: int,
+    is_admin: bool,
     question: str,
     work: Callable[[], Awaitable[dict | None]],
+    now: datetime | None = None,
+    quiet_after_refusal: bool = False,
 ) -> QuestionOutcome:
-    """Führt die Frage aus und schreibt genau einen Run."""
+    """Prüft das Budget, führt die Frage aus und schreibt genau einen Run.
+
+    quiet_after_refusal: Im Thread gibt es pro Tag nur eine Budget-Absage, danach bleibt der Bot still.
+    """
+    now = now or datetime.now(timezone.utc)
     action = {"question": question}
+    today = day_start(now)
+    if not is_admin and await store.spent_since(user_id, today) >= budget_usd:
+        quiet = quiet_after_refusal and await store.rejections_since(user_id, today) > 0
+        result = "Budget erreicht, ohne Antwort" if quiet else BUDGET_TEXT
+        run_id = await store.record(RunRecord("question", "rejected", user_id, action, result))
+        return QuestionOutcome(run_id, message=None if quiet else BUDGET_TEXT)
+
     meter = Meter()
     token = current_meter.set(meter)
     try:
@@ -199,6 +231,23 @@ RECORD_RUN = """
 class PostgresRunStore:
     def __init__(self, pool: AsyncConnectionPool):
         self.pool = pool
+
+    async def spent_since(self, user_id: int, since: datetime) -> float:
+        async with self.pool.connection() as conn:
+            row = await (await conn.execute(
+                "SELECT coalesce(sum(cost_usd), 0) FROM agent_runs WHERE requested_by = %s AND created_at >= %s",
+                (user_id, since),
+            )).fetchone()
+        return float(row[0])
+
+    async def rejections_since(self, user_id: int, since: datetime) -> int:
+        async with self.pool.connection() as conn:
+            row = await (await conn.execute(
+                """SELECT count(*) FROM agent_runs
+                   WHERE requested_by = %s AND kind = 'question' AND status = 'rejected' AND created_at >= %s""",
+                (user_id, since),
+            )).fetchone()
+        return row[0]
 
     async def record(self, run: RunRecord) -> int:
         async with self.pool.connection() as conn:

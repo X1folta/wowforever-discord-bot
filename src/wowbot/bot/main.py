@@ -350,7 +350,8 @@ class WowBot(discord.Client):
                 state["output_tokens"] += rewritten.output_tokens
                 return state
 
-            await self._run_question(text, message.author, message.channel.send, work)
+            # Im eigenen Thread kann jede Nachricht eine Nachfrage sein, deshalb nur eine Budget-Absage pro Tag.
+            await self._run_question(text, message.author, message.channel.send, work, quiet=True)
 
     async def _answer_mention(self, message: discord.Message, question: str) -> None:
         async with message.channel.typing():
@@ -361,9 +362,12 @@ class WowBot(discord.Client):
 
             await self._run_question(question, message.author, (thread or message.channel).send, work)
 
-    async def ask(self, question: str, user_id: int, work) -> QuestionOutcome:
+    async def ask(
+        self, question: str, user_id: int, is_admin: bool, work, quiet: bool = False
+    ) -> QuestionOutcome:
         return await run_question(
-            store=self.runs, model=self.settings.llm_model, user_id=user_id, question=question, work=work,
+            store=self.runs, budget_usd=self.settings.daily_budget_usd, model=self.settings.llm_model,
+            user_id=user_id, is_admin=is_admin, question=question, work=work, quiet_after_refusal=quiet,
         )
 
     async def _run_question(
@@ -372,9 +376,10 @@ class WowBot(discord.Client):
         author: discord.Member,
         send: Callable[..., Awaitable[discord.Message]],
         work: Callable[[], Awaitable[dict | None]],
+        quiet: bool = False,
     ) -> None:
         started = time.monotonic()
-        outcome = await self.ask(question, author.id, work)
+        outcome = await self.ask(question, author.id, author.guild_permissions.administrator, work, quiet)
         if outcome.message:
             await send(outcome.message)
         elif outcome.state:
@@ -481,7 +486,7 @@ def ask_command(bot: WowBot) -> app_commands.Command:
         async def work() -> dict:
             return await bot.graph.ainvoke({"question": frage})
 
-        outcome = await bot.ask(frage, interaction.user.id, work)
+        outcome = await bot.ask(frage, interaction.user.id, interaction.permissions.administrator, work)
         if outcome.message:
             await interaction.followup.send(outcome.message)
             return
