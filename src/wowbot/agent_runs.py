@@ -226,6 +226,23 @@ RECORD_RUN = """
             CASE WHEN %s = 'executed' THEN now() END)
     RETURNING id
 """
+RECENT_RUNS = """
+    SELECT id, kind, requested_by, approved_by, status, action, result, cost_usd, created_at
+    FROM agent_runs ORDER BY id DESC LIMIT %s
+"""
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    run_id: int
+    kind: str
+    requested_by: int | None
+    approved_by: int | None
+    status: str
+    action: dict
+    result: str | None
+    cost_usd: float
+    created_at: datetime
 
 
 class PostgresRunStore:
@@ -256,3 +273,8 @@ class PostgresRunStore:
                 run.output_tokens, run.cost_usd, Jsonb(run.errors), run.status, run.status,
             ))).fetchone()
         return row[0]
+
+    async def recent(self, limit: int) -> list[RunSummary]:
+        async with self.pool.connection() as conn:
+            rows = await (await conn.execute(RECENT_RUNS, (limit,))).fetchall()
+        return [RunSummary(*row[:7], float(row[7]), row[8]) for row in rows]

@@ -20,7 +20,7 @@ from wowbot.bot.chat import (
     CONFIRM_EMOJI, ChatReactor, WelcomeWriter, item_embed, murlocify, reaction_icon, suggested_item, suggestion_text,
     with_speaker,
 )
-from wowbot.bot.commands import correction_commands
+from wowbot.bot.commands import correction_commands, protocol_command
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.messages import card_embed, split_message
 from wowbot.bot.roles import RolePanel, who_command
@@ -128,7 +128,7 @@ class WowBot(discord.Client):
             corrections, self.settings.report_threshold, self.settings.report_channel_id
         ):
             self.tree.add_command(command)
-        for command in [*fun_commands(self.haikus), who_command()]:
+        for command in [*fun_commands(self.haikus), who_command(), protocol_command(self.runs)]:
             self.tree.add_command(command)
         # Der Knopf im Rollenkanal muss auch nach einem Neustart antworten.
         self.add_view(RolePanel())
