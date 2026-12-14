@@ -10,11 +10,13 @@ from functools import partial
 import discord
 from discord import app_commands
 from discord.ext import tasks
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from wowbot.agent_runs import (
-    ERROR_TEXT, MeteredLLM, PostgresRunStore, QuestionOutcome, run_question,
+    ERROR_TEXT, LLM_DOWN_TEXT, LLMUnavailable, Meter, MeteredLLM, PostgresRunStore, QuestionOutcome, run_question,
 )
 from wowbot.bot.chat import (
     CONFIRM_EMOJI, ChatReactor, WelcomeWriter, item_embed, murlocify, reaction_icon, suggested_item, suggestion_text,
@@ -24,7 +26,11 @@ from wowbot.bot.commands import correction_commands, protocol_command
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.messages import card_embed, split_message
 from wowbot.bot.roles import RolePanel, who_command
-from wowbot.bot.steward import ConfirmView, PlanError, Steward, plan_action, preview
+from wowbot.bot.steward import Steward
+from wowbot.bot.steward_flow import (
+    EXPIRED_TEXT, PostgresStewardStore, StewardButton, StewardContext, StewardFlow, approval_view,
+    build_steward_graph,
+)
 from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
@@ -85,6 +91,12 @@ class WowBot(discord.Client):
             # Nach einem Datenbank-Neustart sonst ein Fehler bei der ersten Frage.
             check=AsyncConnectionPool.check_connection,
         )
+        # Der Checkpointer braucht autocommit und dict_row, deshalb ein eigener kleiner Pool.
+        self.checkpoint_pool = AsyncConnectionPool(
+            settings.database_url, min_size=1, max_size=2, open=False,
+            kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+            check=AsyncConnectionPool.check_connection,
+        )
         self.graph = None
         self.llm = None
         self.items = ItemLookup(self.pool)
@@ -93,6 +105,7 @@ class WowBot(discord.Client):
         self.unit_emojis: dict[str, str] = {}
         self.welcomes = WelcomeWriter()
         self.steward = None
+        self.steward_flow = None
         self.runs = PostgresRunStore(self.pool)
         # Pro Thread nur eine Nachfrage gleichzeitig, sonst überholen sich die Antworten.
         self.thread_locks: dict[int, asyncio.Lock] = {}
@@ -111,6 +124,15 @@ class WowBot(discord.Client):
         self.haikus = HaikuStore(self.pool, self.llm, self.runs)
         self.steward = Steward(self.pool)
         await self.steward.load_cursed()
+        await self.checkpoint_pool.open(wait=True)
+        checkpointer = AsyncPostgresSaver(self.checkpoint_pool)
+        await checkpointer.setup()
+        steward_store = PostgresStewardStore(self.pool)
+        self.steward_flow = StewardFlow(
+            steward_store, build_steward_graph(self.llm, steward_store, self.steward, checkpointer), self.steward
+        )
+        # Freigabeknöpfe tragen die Run-ID und funktionieren so auch nach einem Neustart.
+        self.add_dynamic_items(StewardButton)
         await self._load_client_items()
         await self._load_emojis()
         self.graph = build_graph(
@@ -151,6 +173,7 @@ class WowBot(discord.Client):
         self.post_haiku.cancel()
         self.finish_timed_actions.cancel()
         await self.pool.close()
+        await self.checkpoint_pool.close()
         await super().close()
 
     async def on_ready(self) -> None:
@@ -190,7 +213,14 @@ class WowBot(discord.Client):
 
     @tasks.loop(seconds=30)
     async def finish_timed_actions(self) -> None:
-        await self.steward.run_due(self, datetime.now(timezone.utc))
+        now = datetime.now(timezone.utc)
+        await self.steward.run_due(self, now)
+        for ref in await self.steward_flow.expire_due(now):
+            message = self.get_partial_messageable(ref["channel_id"]).get_partial_message(ref["message_id"])
+            try:
+                await message.edit(content=EXPIRED_TEXT, view=None)
+            except discord.HTTPException:
+                log.exception("Abgelaufener Vorschlag %s liess sich nicht anpassen", ref)
 
     @finish_timed_actions.before_loop
     async def wait_for_login_timed(self) -> None:
@@ -289,26 +319,37 @@ class WowBot(discord.Client):
             await self._answer_followup(message, question[:MAX_QUESTION_LENGTH])
         elif addressed and len(question) >= MIN_QUESTION_LENGTH:
             # Aufträge nimmt er nur von Admins an, alle anderen stellen eine normale Frage.
-            if not (message.author.guild_permissions.administrator and await self._try_steward(message, question)):
-                await self._answer_mention(message, question[:MAX_QUESTION_LENGTH])
+            meter = None
+            if message.author.guild_permissions.administrator:
+                handled, meter = await self._try_steward(message, question)
+                if handled:
+                    return
+            await self._answer_mention(message, question[:MAX_QUESTION_LENGTH], meter)
         elif addressed:
             line = self.reactor.poke(message.author.id, time.monotonic())
             await message.reply(with_speaker(line, self.unit_emojis), mention_author=False)
         elif not mentions and not own_thread:
             await self._chat_along(message)
 
-    async def _try_steward(self, message: discord.Message, text: str) -> bool:
+    async def _try_steward(self, message: discord.Message, text: str) -> tuple[bool, Meter | None]:
+        """True, wenn es ein Auftrag war. Sonst kommt der Meter der Planung zur folgenden Frage."""
         targets = [member for member in message.mentions if member.id != self.user.id]
+        context = StewardContext(message.guild, message.channel, datetime.now(timezone.utc), targets)
         try:
-            action = await plan_action(self.llm, text, targets, datetime.now(timezone.utc))
-        except PlanError as error:
-            await message.reply(str(error), mention_author=False)
-            return True
-        if action is None:
-            return False
-        view = ConfirmView(self.steward, action, message.author.id)
-        view.message = await message.reply(preview(action), view=view, mention_author=False)
-        return True
+            proposal = await self.steward_flow.propose(text, message.author.id, context)
+        except Exception as error:
+            log.exception("Auftrag konnte nicht geplant werden")
+            await message.reply(LLM_DOWN_TEXT if isinstance(error, LLMUnavailable) else ERROR_TEXT, mention_author=False)
+            return True, None
+        if proposal.run_id is None:
+            return False, proposal.meter
+        if not proposal.awaiting:
+            await message.reply(proposal.text, mention_author=False)
+            return True, None
+        reply = await message.reply(proposal.text, view=approval_view(proposal.run_id), mention_author=False)
+        # Damit der Hintergrundtask den Vorschlag nach Ablauf als abgelaufen markieren kann.
+        await self.steward_flow.store.set_message(proposal.run_id, reply.channel.id, reply.id)
+        return True, None
 
     async def _post_item_cards(self, message: discord.Message, names: list[str]) -> None:
         for name in names:
@@ -353,21 +394,22 @@ class WowBot(discord.Client):
             # Im eigenen Thread kann jede Nachricht eine Nachfrage sein, deshalb nur eine Budget-Absage pro Tag.
             await self._run_question(text, message.author, message.channel.send, work, quiet=True)
 
-    async def _answer_mention(self, message: discord.Message, question: str) -> None:
+    async def _answer_mention(self, message: discord.Message, question: str, meter: Meter | None = None) -> None:
         async with message.channel.typing():
             thread = await open_answer_thread(message.channel, message, question[:90])
 
             async def work() -> dict:
                 return await self.graph.ainvoke({"question": question})
 
-            await self._run_question(question, message.author, (thread or message.channel).send, work)
+            await self._run_question(question, message.author, (thread or message.channel).send, work, meter)
 
     async def ask(
-        self, question: str, user_id: int, is_admin: bool, work, quiet: bool = False
+        self, question: str, user_id: int, is_admin: bool, work, meter: Meter | None = None, quiet: bool = False
     ) -> QuestionOutcome:
         return await run_question(
             store=self.runs, budget_usd=self.settings.daily_budget_usd, model=self.settings.llm_model,
-            user_id=user_id, is_admin=is_admin, question=question, work=work, quiet_after_refusal=quiet,
+            user_id=user_id, is_admin=is_admin, question=question, work=work, meter=meter,
+            quiet_after_refusal=quiet,
         )
 
     async def _run_question(
@@ -376,10 +418,11 @@ class WowBot(discord.Client):
         author: discord.Member,
         send: Callable[..., Awaitable[discord.Message]],
         work: Callable[[], Awaitable[dict | None]],
+        meter: Meter | None = None,
         quiet: bool = False,
     ) -> None:
         started = time.monotonic()
-        outcome = await self.ask(question, author.id, author.guild_permissions.administrator, work, quiet)
+        outcome = await self.ask(question, author.id, author.guild_permissions.administrator, work, meter, quiet)
         if outcome.message:
             await send(outcome.message)
         elif outcome.state:

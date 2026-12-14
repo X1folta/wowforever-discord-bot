@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from wowbot.bot.steward import (
-    DEFAULT_MINUTES, EVENING, MAX_PENALTY_MINUTES, ConfirmView, PlanError, Steward, build_action, parse_when, preview,
+    DEFAULT_MINUTES, EVENING, MAX_PENALTY_MINUTES, PlanError, Steward, build_action, parse_when, preview,
     target_problem,
 )
 from wowbot.llm import StewardPlan
@@ -149,21 +149,6 @@ def test_reminder_is_sent_to_its_channel():
     client.get_channel.return_value.send = AsyncMock()
     asyncio.run(steward._finish(client, "reminder", 1, 2, None, {"text": "Raid!"}))
     assert "Raid!" in client.get_channel.return_value.send.await_args.args[0]
-
-
-def test_only_the_admin_who_ordered_can_confirm():
-    async def run():
-        view = ConfirmView(MagicMock(), MagicMock(), author_id=1)
-        stranger = MagicMock()
-        stranger.user.id = 2
-        stranger.permissions.administrator = True
-        stranger.response.send_message = AsyncMock()
-        owner = MagicMock()
-        owner.user.id = 1
-        owner.permissions.administrator = True
-        return await view.interaction_check(stranger), await view.interaction_check(owner)
-
-    assert asyncio.run(run()) == (False, True)
 
 
 def test_channel_names_and_pings_are_normalized():

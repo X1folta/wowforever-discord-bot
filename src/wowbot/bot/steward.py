@@ -1,6 +1,7 @@
 """Findus als Verwalter: Admins beauftragen ihn frei, ausgeführt wird erst nach einem Klick.
 
 Das Modell schlägt nur eine der festen Aktionen vor. Was erlaubt ist, entscheidet dieser Code.
+Ablauf und Freigabe steuert steward_flow, hier liegen Planung und Ausführung.
 """
 
 import logging
@@ -361,45 +362,3 @@ class Steward:
         member = guild.get_member(user_id) if guild else None
         if member:
             await self._undo(kind, payload, guild, member)
-
-
-class ConfirmView(discord.ui.View):
-    """Nur wer den Auftrag gegeben hat, kann ihn bestätigen."""
-
-    def __init__(self, steward: Steward, action: Action, author_id: int):
-        super().__init__(timeout=CONFIRM_SECONDS)
-        self.steward = steward
-        self.action = action
-        self.author_id = author_id
-        self.message: discord.Message | None = None
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        allowed = interaction.user.id == self.author_id and interaction.permissions.administrator
-        if not allowed:
-            await interaction.response.send_message("Das entscheidet, wer den Auftrag gegeben hat.", ephemeral=True)
-        return allowed
-
-    async def on_timeout(self) -> None:
-        if self.message:
-            await self.message.edit(content="Abgelaufen, es ist nichts passiert.", view=None)
-
-    @discord.ui.button(label="Ausführen", style=discord.ButtonStyle.success)
-    async def confirm(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        self.stop()
-        await interaction.response.defer()
-        try:
-            text = await self.steward.execute(
-                self.action, interaction.guild, interaction.channel, datetime.now(timezone.utc)
-            )
-        except PlanError as error:
-            text = str(error)
-        except discord.HTTPException:
-            log.exception("Auftrag fehlgeschlagen")
-            text = "That's it. I'm dead. Das hat nicht geklappt, vermutlich fehlt mir ein Recht."
-        mentions = discord.AllowedMentions.none()
-        await interaction.edit_original_response(content=text, view=None, allowed_mentions=mentions)
-
-    @discord.ui.button(label="Abbrechen", style=discord.ButtonStyle.secondary)
-    async def cancel(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        self.stop()
-        await interaction.response.edit_message(content="Abgebrochen, es ist nichts passiert.", view=None)

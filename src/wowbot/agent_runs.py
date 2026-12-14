@@ -170,10 +170,12 @@ async def run_question(
     question: str,
     work: Callable[[], Awaitable[dict | None]],
     now: datetime | None = None,
+    meter: Meter | None = None,
     quiet_after_refusal: bool = False,
 ) -> QuestionOutcome:
     """Prüft das Budget, führt die Frage aus und schreibt genau einen Run.
 
+    meter bringt Kosten mit, die schon zu dieser Frage gehören, etwa ein Verwalter-Plan, der keiner war.
     quiet_after_refusal: Im Thread gibt es pro Tag nur eine Budget-Absage, danach bleibt der Bot still.
     """
     now = now or datetime.now(timezone.utc)
@@ -185,7 +187,7 @@ async def run_question(
         run_id = await store.record(RunRecord("question", "rejected", user_id, action, result))
         return QuestionOutcome(run_id, message=None if quiet else BUDGET_TEXT)
 
-    meter = Meter()
+    meter = meter or Meter()
     token = current_meter.set(meter)
     try:
         state = await work()

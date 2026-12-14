@@ -169,7 +169,7 @@ def _bot():
         _post_item_cards=AsyncMock(),
         _answer_followup=AsyncMock(),
         _answer_mention=AsyncMock(),
-        _try_steward=AsyncMock(return_value=False),
+        _try_steward=AsyncMock(return_value=(False, None)),
         _chat_along=AsyncMock(),
     )
     return bot
@@ -358,7 +358,7 @@ def test_bots_are_not_greeted():
 
 def test_admin_order_goes_to_the_steward_and_stops_there():
     bot = _bot()
-    bot._try_steward = AsyncMock(return_value=True)
+    bot._try_steward = AsyncMock(return_value=(True, None))
     message = _message(bot, "<@9> mach einen Event", addressed=True)
     message.author.guild_permissions.administrator = True
     _handle(bot, message)
@@ -368,10 +368,14 @@ def test_admin_order_goes_to_the_steward_and_stops_there():
 
 def test_admin_question_falls_through_to_the_answer():
     bot = _bot()
+    # Die Planung hat schon Tokens gekostet, sie gehören zum Run der Frage.
+    meter = object()
+    bot._try_steward = AsyncMock(return_value=(False, meter))
     message = _message(bot, "<@9> wer ist Varian?", addressed=True)
     message.author.guild_permissions.administrator = True
     _handle(bot, message)
     bot._answer_mention.assert_awaited_once()
+    assert bot._answer_mention.await_args.args[2] is meter
 
 
 def test_non_admins_never_reach_the_steward():
