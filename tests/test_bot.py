@@ -86,3 +86,84 @@ def test_report_list_shows_votes_and_escapes_user_text():
     text = format_reports([OpenReport(2, "**fett**", 3, "Frage?")], [("Andere Frage", 1, 2)])
     assert "(3x gemeldet)" in text and "\\*\\*fett" in text and "Andere Frage" in text
     assert format_reports([], []) == "Keine offenen Meldungen."
+
+
+def _run_summary(**changes):
+    from datetime import datetime, timezone
+
+    from wowbot.agent_runs import RunSummary
+
+    values = dict(run_id=3, kind="question", requested_by=7, approved_by=None, status="executed",
+                  action={"question": "Wo ist *Hogger*?"}, result="x", cost_usd=0.00123,
+                  created_at=datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc))
+    return RunSummary(**{**values, **changes})
+
+
+def test_protocol_is_admin_only_and_lists_person_status_and_cost():
+    from wowbot.bot.commands import format_runs, protocol_command
+
+    command = protocol_command(MagicMock())
+    assert command.default_permissions.administrator is True and command.guild_only is True
+    text = format_runs([
+        _run_summary(),
+        _run_summary(run_id=4, kind="steward", requested_by=8, approved_by=9, status="undone",
+                     action={"kind": "event", "title": "Todesminen"}),
+        _run_summary(run_id=5, kind="system", requested_by=None, action={"task": "haiku"}),
+    ])
+    assert "**#3**" in text and "<@7>" in text and "**executed**" in text and "$0.0012" in text
+    assert "Wo ist \\*Hogger\\*?" in text
+    assert "frei durch <@9>" in text and "event Todesminen" in text
+    assert "Findus" in text and "haiku" in text
+
+
+def test_protocol_refuses_non_admins():
+    from wowbot.bot.commands import NOT_ALLOWED, protocol_command
+
+    store = MagicMock()
+    store.recent = AsyncMock()
+    interaction = _interaction(False)
+    asyncio.run(protocol_command(store).callback(interaction, 10))
+    store.recent.assert_not_awaited()
+    assert interaction.followup.send.await_args.args[0] == NOT_ALLOWED
+
+
+def _frag_setup(monkeypatch, outcome_message=None):
+    from types import SimpleNamespace
+
+    from test_graph import FakeLLM, answer, fake_graph, hit
+    from wowbot.agent_runs import QuestionOutcome
+    from wowbot.bot import main as bot_main
+
+    posted = []
+
+    async def fake_post(bot, state, send, question, user_id, latency_ms, run_id):
+        posted.append((state["answer"], run_id))
+
+    async def ask(question, user_id, is_admin, work, meter=None):
+        if outcome_message:
+            return QuestionOutcome(5, message=outcome_message)
+        return QuestionOutcome(5, state=await work())
+
+    monkeypatch.setattr(bot_main, "post_answer", fake_post)
+    monkeypatch.setattr(bot_main, "open_answer_thread", AsyncMock(return_value=None))
+    bot = SimpleNamespace(graph=fake_graph(FakeLLM("de", answer()), [hit()]), ask=ask)
+    interaction = _interaction(False)
+    interaction.edit_original_response = AsyncMock()
+    interaction.original_response = AsyncMock(return_value=MagicMock())
+    return bot_main.ask_command(bot), interaction, posted
+
+
+def test_frag_shows_steps_and_ends_with_the_question_as_header(monkeypatch):
+    command, interaction, posted = _frag_setup(monkeypatch)
+    asyncio.run(command.callback(interaction, "Wer ist *Hogger*?"))
+    texts = [call.kwargs["content"] for call in interaction.edit_original_response.await_args_list]
+    assert texts[0].startswith("⏳") and texts[-1] == "> Wer ist \\*Hogger\\*?"
+    assert posted and posted[0][1] == 5
+
+
+def test_frag_budget_refusal_replaces_the_waiting_message(monkeypatch):
+    from wowbot.agent_runs import BUDGET_TEXT
+
+    command, interaction, posted = _frag_setup(monkeypatch, outcome_message=BUDGET_TEXT)
+    asyncio.run(command.callback(interaction, "Wer ist Hogger?"))
+    assert interaction.edit_original_response.await_args.kwargs["content"] == BUDGET_TEXT and not posted

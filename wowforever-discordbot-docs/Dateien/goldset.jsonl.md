@@ -9,6 +9,8 @@ code: "eval/goldset.jsonl"
 
 # eval/goldset.jsonl
 
-20 Testfragen: 8 echte aus dem Bot und 12 synthetische. Felder: `route`, `expected`, `contains`, `must_refuse`, `sql_contains`, `contains_sql_count`.
+72 Testfragen, echte Fragen der Freunde und gezielte synthetische Fälle. Felder: `route`, `expected`, `contains`, `contains_any`, `not_contains`, `must_refuse`, `refusal_open`, `sql_contains`, `not_sql_contains`, `contains_sql_count`.
 
-Grenze: Die Fragen stammen noch fast nur aus der Entwicklung, und Prüfungen wurden teils beim Fehlerbeheben geschärft. Der Wert 100 % ist deshalb kein Qualitätsbeweis. Echte Fragen der Freunde sollen dazukommen.
+Ein Eintrag in `contains` darf eine Liste gleichwertiger Schreibweisen in DE und EN sein. `contains_any` verlangt mindestens `min` von mehreren Fakten, für offene Lore-Fragen. Seit Version 2, siehe [[ADR-014 Goldset-Prüfungen mit Alternativen]].
+
+Grenze: Prüfungen wurden teils beim Fehlerbeheben geschärft. Ein hoher Wert ist deshalb kein Qualitätsbeweis.

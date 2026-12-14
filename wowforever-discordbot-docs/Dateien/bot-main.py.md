@@ -12,8 +12,10 @@ code: "src/wowbot/bot/main.py"
 Discord-Anbindung.
 
 - Klasse: [[WowBot]]
-- `ask_command`: Slash-Command `/frag` mit Defer, Thread, Antwort, Speicherung und Reaktionen
+- `ask_command`: Slash-Command `/frag` mit Defer, Schrittanzeige, Thread, Antwort, Speicherung und Reaktionen
+- `ask`: Budget, Run und Fehlermeldung für `/frag`, Erwähnungen und Nachfragen, siehe [[agent_runs.py]]
+- `finish_timed_actions`: beendet Strafen und lässt Verwalter-Vorschläge ablaufen
 - `open_answer_thread`: Thread über den Kanal, mit Rückfall in den Kanal
 - `main`: Logging und Start
 
-Siehe [[Discord-Interaktionen]] und [[Fehler und Lehren]].
+Nutzt [[progress.py]] und [[steward_flow.py]]. Siehe [[Discord-Interaktionen]] und [[Fehler und Lehren]].

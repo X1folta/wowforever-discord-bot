@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from wowbot.bot.steward import (
-    DEFAULT_MINUTES, EVENING, MAX_PENALTY_MINUTES, ConfirmView, PlanError, Steward, build_action, parse_when, preview,
+    DEFAULT_MINUTES, EVENING, MAX_PENALTY_MINUTES, PlanError, Steward, build_action, parse_when, preview,
     target_problem,
 )
 from wowbot.llm import StewardPlan
@@ -75,21 +75,23 @@ def test_admins_and_bots_are_protected():
 
 
 def _steward():
-    steward = Steward(MagicMock(), MagicMock())
-    steward._schedule = AsyncMock()
+    steward = Steward(MagicMock())
+    steward._schedule = AsyncMock(return_value=41)
     return steward
 
 
-def _guild(jail=True):
+def _guild(jail=True, member=None):
     role = SimpleNamespace(name="Gefangener")
-    return SimpleNamespace(id=1, roles=[role] if jail else [], voice_channels=[], text_channels=[])
+    return SimpleNamespace(id=1, roles=[role] if jail else [], voice_channels=[], text_channels=[],
+                           get_member=lambda user_id: member)
 
 
 def test_jail_adds_role_and_schedules_the_release():
     steward = _steward()
     member = _member(add_roles=AsyncMock(), voice=None)
     action = build_action(StewardPlan(action="jail", minutes=5, text="Ninja"), [member], False, NOW)
-    text = asyncio.run(steward.execute(action, _guild(), MagicMock(), NOW))
+    text, inverse = asyncio.run(steward.execute(action, _guild(member=member), MagicMock(), NOW))
+    assert inverse == {"kind": "timed", "timed_action_id": 41}
     member.add_roles.assert_awaited_once()
     args = steward._schedule.await_args.args
     assert args[0] == "jail" and args[3] == 5 and args[5] == NOW + timedelta(minutes=5)
@@ -99,9 +101,9 @@ def test_jail_adds_role_and_schedules_the_release():
 def test_jailed_voice_user_is_moved_to_the_cell():
     steward = _steward()
     cell = SimpleNamespace(name="Die Zelle")
-    guild = _guild()
-    guild.voice_channels = [cell]
     member = _member(add_roles=AsyncMock(), move_to=AsyncMock(), voice=SimpleNamespace(channel="Taverne"))
+    guild = _guild(member=member)
+    guild.voice_channels = [cell]
     action = build_action(StewardPlan(action="jail"), [member], False, NOW)
     asyncio.run(steward.execute(action, guild, MagicMock(), NOW))
     assert member.move_to.await_args.args[0] is cell
@@ -112,7 +114,7 @@ def test_admin_cannot_be_jailed():
     member = _member(add_roles=AsyncMock(), guild_permissions=SimpleNamespace(administrator=True))
     action = build_action(StewardPlan(action="jail"), [member], False, NOW)
     with pytest.raises(PlanError):
-        asyncio.run(steward.execute(action, _guild(), MagicMock(), NOW))
+        asyncio.run(steward.execute(action, _guild(member=member), MagicMock(), NOW))
     member.add_roles.assert_not_awaited()
 
 
@@ -120,7 +122,7 @@ def test_polymorph_remembers_the_old_name():
     steward = _steward()
     member = _member(edit=AsyncMock())
     action = build_action(StewardPlan(action="polymorph", minutes=3), [member], False, NOW)
-    asyncio.run(steward.execute(action, _guild(), MagicMock(), NOW))
+    asyncio.run(steward.execute(action, _guild(member=member), MagicMock(), NOW))
     assert steward._schedule.await_args.args[4] == {"nick": "Alt"}
     assert member.edit.await_args.kwargs["nick"] == "Schaf"
 
@@ -150,21 +152,6 @@ def test_reminder_is_sent_to_its_channel():
     assert "Raid!" in client.get_channel.return_value.send.await_args.args[0]
 
 
-def test_only_the_admin_who_ordered_can_confirm():
-    async def run():
-        view = ConfirmView(MagicMock(), MagicMock(), author_id=1)
-        stranger = MagicMock()
-        stranger.user.id = 2
-        stranger.permissions.administrator = True
-        stranger.response.send_message = AsyncMock()
-        owner = MagicMock()
-        owner.user.id = 1
-        owner.permissions.administrator = True
-        return await view.interaction_check(stranger), await view.interaction_check(owner)
-
-    assert asyncio.run(run()) == (False, True)
-
-
 def test_channel_names_and_pings_are_normalized():
     plan = StewardPlan(action="announce", text="@everyone Der Server ist offen", channel="#Stadtausrufer")
     action = build_action(plan, [], True, NOW)
@@ -178,7 +165,7 @@ def test_murloc_curse_is_limited_and_scheduled():
     member = _member()
     action = build_action(StewardPlan(action="murloc", minutes=9999), [member], False, NOW)
     assert action.minutes == MAX_PENALTY_MINUTES
-    asyncio.run(steward.execute(action, _guild(), MagicMock(), NOW))
+    asyncio.run(steward.execute(action, _guild(member=member), MagicMock(), NOW))
     assert 5 in steward.cursed
     assert steward._schedule.await_args.args[0] == "murloc"
 
@@ -188,7 +175,7 @@ def test_admins_cannot_be_cursed():
     member = _member(guild_permissions=SimpleNamespace(administrator=True))
     action = build_action(StewardPlan(action="murloc"), [member], False, NOW)
     with pytest.raises(PlanError):
-        asyncio.run(steward.execute(action, _guild(), MagicMock(), NOW))
+        asyncio.run(steward.execute(action, _guild(member=member), MagicMock(), NOW))
     assert not steward.cursed
 
 

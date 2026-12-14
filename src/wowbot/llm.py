@@ -37,6 +37,14 @@ class GeneratedAnswer(BaseModel):
         description="Wenn nicht beantwortbar: ein kurzer Satz in der Antwortsprache, was in den Daten "
         "fehlt. Nenne sie meine Daten oder my data, nie Kontext",
     )
+    confidence: Literal["high", "low"] = Field(
+        default="high",
+        description="low, wenn die Quellen die Antwort nur teilweise, widersprüchlich oder nicht für Forever belegen",
+    )
+    uncertain_about: str = Field(
+        default="",
+        description="Nur bei low: ein kurzer Satz in der Antwortsprache, was unsicher ist und warum",
+    )
 
 
 class FollowUp(BaseModel):
@@ -72,7 +80,8 @@ class LLM(Protocol):
 
 class AnthropicLLM:
     def __init__(self, api_key: str, model: str):
-        self.client = anthropic.AsyncAnthropic(api_key=api_key, timeout=60.0, max_retries=4)
+        # Wiederholungen macht agent_runs.MeteredLLM, damit jeder Fehlversuch im Protokoll landet.
+        self.client = anthropic.AsyncAnthropic(api_key=api_key, timeout=60.0, max_retries=0)
         self.model = model
 
     async def complete(self, system: str, user: str, schema: type[SchemaT]) -> Completion:

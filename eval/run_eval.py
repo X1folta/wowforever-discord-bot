@@ -9,6 +9,7 @@ from pathlib import Path
 
 from psycopg_pool import AsyncConnectionPool
 
+from wowbot.agent_runs import Meter, MeteredLLM, current_meter
 from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
@@ -21,13 +22,17 @@ from wowbot.retrieval import Retriever
 from wowbot.sql_tools import SqlRunner
 
 HERE = Path(__file__).parent
-# Listenpreise für claude-haiku-5-5 pro Token, Stand der Preisseite vom 2026-11-03.
-INPUT_PRICE = 0.10 / 1_000_000
-OUTPUT_PRICE = 0.50 / 1_000_000
+# Bei jeder Änderung an Fällen oder Prüfregeln erhöhen, ältere Läufe behalten ihre Version.
+GOLDSET_VERSION = 2
 
 
 def ratio(values: list[bool]) -> float | None:
     return round(sum(values) / len(values), 3) if values else None
+
+
+def mentions(answer: str, fact: str | list[str]) -> bool:
+    """Ein Fakt ist ein Wort oder eine Liste gleichwertiger Schreibweisen (DE und EN)."""
+    return any(text in answer for text in ([fact] if isinstance(fact, str) else fact))
 
 
 def score(case: dict, state: dict, expected_count: int | None) -> dict:
@@ -41,7 +46,12 @@ def score(case: dict, state: dict, expected_count: int | None) -> dict:
     if not case.get("refusal_open"):
         checks["refusal"] = bool(state.get("answered")) != bool(case.get("must_refuse"))
     if "contains" in case:
-        checks["contains"] = all(text in answer for text in case["contains"])
+        checks["contains"] = all(mentions(answer, fact) for fact in case["contains"])
+    if "contains_any" in case:
+        # Liste von Fakten (min 1) oder {"min": n, "facts": [...]}.
+        spec = case["contains_any"]
+        facts, needed = (spec, 1) if isinstance(spec, list) else (spec["facts"], spec.get("min", 1))
+        checks["contains_any"] = sum(mentions(answer, fact) for fact in facts) >= needed
     if "not_contains" in case:
         checks["not_contains"] = not any(text in answer for text in case["not_contains"])
     if "sql_contains" in case:
@@ -61,7 +71,8 @@ async def main() -> None:
     )
     await pool.open(wait=True)
     graph = build_graph(
-        AnthropicLLM(settings.anthropic_api_key, settings.llm_model),
+        # Gleiche Wiederholungen und Preise wie im Bot, ein Modell ohne Preis bricht sofort ab.
+        MeteredLLM(AnthropicLLM(settings.anthropic_api_key, settings.llm_model), settings.llm_model),
         Retriever(pool, settings.embedding_model),
         LinkResolver(pool),
         CardBuilder(pool),
@@ -79,16 +90,21 @@ async def main() -> None:
                 row = await (await conn.execute(case["contains_sql_count"])).fetchone()
             expected_count = row[0]
         started = time.monotonic()
-        state = await graph.ainvoke({"question": case["question"]})
+        meter = Meter()
+        token = current_meter.set(meter)
+        try:
+            state = await graph.ainvoke({"question": case["question"]})
+        finally:
+            current_meter.reset(token)
         latency = time.monotonic() - started
         checks = score(case, state, expected_count)
-        cost = state["input_tokens"] * INPUT_PRICE + state["output_tokens"] * OUTPUT_PRICE
+        cost = meter.cost_usd
         results.append({
             "id": case["id"], "origin": case["origin"], "question": case["question"],
             "route": state.get("route"), "sql": state.get("sql"), "answered": state.get("answered"),
             "answer": state["answer"], "hits": [hit.key for hit in state.get("hits") or []],
             "checks": checks, "expected_count": expected_count,
-            "latency_s": round(latency, 2), "cost_usd": round(cost, 6),
+            "latency_s": round(latency, 2), "cost_usd": round(cost, 6), "llm_errors": meter.errors,
         })
         marker = "ok " if all(checks.values()) else "FEHLER"
         print(f"{marker} {case['id']} route={state.get('route')} {latency:.1f}s {checks}")
@@ -96,8 +112,9 @@ async def main() -> None:
 
     summary = {
         name: ratio([r["checks"][name] for r in results if name in r["checks"]])
-        for name in ("route", "recall", "refusal", "contains", "not_contains", "sql", "not_sql", "count")
+        for name in ("route", "recall", "refusal", "contains", "contains_any", "not_contains", "sql", "not_sql", "count")
     }
+    summary["goldset_version"] = GOLDSET_VERSION
     summary["all_checks"] = ratio([all(r["checks"].values()) for r in results])
     summary["latency_avg_s"] = round(sum(r["latency_s"] for r in results) / len(results), 2)
     summary["cost_total_usd"] = round(sum(r["cost_usd"] for r in results), 5)

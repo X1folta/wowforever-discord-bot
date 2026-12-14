@@ -5,6 +5,7 @@ import logging
 import discord
 from discord import app_commands
 
+from wowbot.agent_runs import RunSummary
 from wowbot.bot.messages import split_message
 from wowbot.corrections import CorrectionStore
 
@@ -32,6 +33,46 @@ def format_reports(reports, disliked) -> str:
         lines.append("\n**Mit 👎 bewertet, noch nicht gemeldet:**")
         lines += [f"- {discord.utils.escape_markdown(question)}" for question, _, _ in disliked]
     return "\n".join(lines)
+
+
+def describe_action(run: RunSummary) -> str:
+    action = run.action
+    if run.kind == "question":
+        text = action.get("question", "")
+    elif run.kind == "system":
+        text = action.get("task", "")
+    else:
+        text = " ".join(str(part) for part in (action.get("kind"), action.get("title") or action.get("text")) if part)
+    text = " ".join(text.split())
+    return discord.utils.escape_markdown(text[:80] + ("…" if len(text) > 80 else ""))
+
+
+def format_runs(runs: list[RunSummary]) -> str:
+    lines = []
+    for run in runs:
+        who = f"<@{run.requested_by}>" if run.requested_by else "Findus"
+        approved = f", frei durch <@{run.approved_by}>" if run.approved_by and run.approved_by != run.requested_by else ""
+        stamp = int(run.created_at.timestamp())
+        lines.append(
+            f"**#{run.run_id}** <t:{stamp}:f> {who}{approved} · {run.kind} · **{run.status}** · "
+            f"${run.cost_usd:.4f}\n-# {describe_action(run)}"
+        )
+    return "\n".join(lines) or "Noch keine Einträge."
+
+
+def protocol_command(store) -> app_commands.Command:
+    @app_commands.command(name="protokoll", description="Letzte Agent-Aktionen mit Person, Status und Kosten (Admin)")
+    @app_commands.describe(anzahl="Wie viele Einträge, höchstens 50")
+    @app_commands.guild_only()
+    @app_commands.default_permissions(administrator=True)
+    async def protokoll(interaction: discord.Interaction, anzahl: app_commands.Range[int, 1, 50] = 10) -> None:
+        await interaction.response.defer(ephemeral=True)
+        if not is_admin(interaction):
+            await interaction.followup.send(NOT_ALLOWED, ephemeral=True)
+            return
+        await _send(interaction, format_runs(await store.recent(anzahl)))
+
+    return protokoll
 
 
 async def _send(interaction: discord.Interaction, text: str) -> None:

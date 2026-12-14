@@ -1,7 +1,7 @@
 import asyncio
 
 from wowbot.cards import QuestCard
-from wowbot.graph import MIXED_NOTICE, REFUSALS, SQL_SOURCE, build_graph, format_context
+from wowbot.graph import MIXED_NOTICE, REFUSALS, SQL_SOURCE, build_graph, format_context, small_text
 from wowbot.links import LinkTarget
 from wowbot.llm import Completion, GeneratedAnswer, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch, ZoneInfo, choose_fuzzy
@@ -99,12 +99,19 @@ class FakeCorrections:
 WIKI = LinkTarget("quest", 2, "Sharptalon's Claw", "Klaue von Scharfkralle", "https://wiki/a_(quest)")
 
 
-def run(llm, hits, targets=(), sql=None, places=(), facts=()):
-    graph = build_graph(
+def fake_graph(llm, hits, targets=(), sql=None, places=(), facts=()):
+    return build_graph(
         llm, FakeSearcher(hits), FakeLinker(targets), FakeCarder(), sql or FakeSql([]), FakePlaces(places),
         FakeCorrections(facts), 8,
     )
-    return asyncio.run(graph.ainvoke({"question": "Frage?"}))
+
+
+async def run_graph(llm, hits, **fakes):
+    return await fake_graph(llm, hits, **fakes).ainvoke({"question": "Frage?"})
+
+
+def run(llm, hits, targets=(), sql=None, places=(), facts=()):
+    return asyncio.run(run_graph(llm, hits, targets=targets, sql=sql, places=places, facts=facts))
 
 
 def answer(answerable=True, ids=("quest:2",), text="Antwort"):
@@ -509,3 +516,47 @@ def test_classic_and_recipe_views_get_their_notice():
     assert CLASSIC_NOTICE["de"] in notes
     notes = format_notes([], [], "de", False, "SELECT count FROM recipe_reagents")
     assert notes == [RECIPE_NOTICE["de"]]
+
+
+def _unsure(reason, ids=("quest:2",), answerable=True):
+    return GeneratedAnswer(answerable=answerable, answer="Wohl **Hogger**.", source_ids=list(ids),
+                           confidence="low", uncertain_about=reason)
+
+
+def test_low_confidence_adds_note_de():
+    from wowbot.graph import LOW_CONFIDENCE
+
+    result = run(FakeLLM("de", _unsure("Die Quelle nennt zwei Questgeber.")), [hit()])
+    lines = result["answer"].split("\n")
+    note = small_text(LOW_CONFIDENCE["de"].format(reason="Die Quelle nennt zwei Questgeber."))
+    assert result["answered"] and note in lines
+    # Direkt unter der Antwort, vor den Quellenhinweisen
+    assert lines.index(note) == 2
+
+
+def test_low_confidence_adds_note_en():
+    from wowbot.graph import LOW_CONFIDENCE, LOW_CONFIDENCE_PLAIN
+
+    result = run(FakeLLM("en", _unsure("The source lists two quest givers.")), [hit(lang="en")])
+    assert small_text(LOW_CONFIDENCE["en"].format(reason="The source lists two quest givers.")) in result["answer"]
+    # Ein deutscher Grund unter einer englischen Antwort fällt weg, der Hinweis bleibt.
+    result = run(FakeLLM("en", _unsure("Die Quelle nennt zwei Questgeber.")), [hit(lang="en")])
+    assert small_text(LOW_CONFIDENCE_PLAIN["en"]) in result["answer"] and "Questgeber" not in result["answer"]
+
+
+def test_high_confidence_adds_no_note():
+    from wowbot.graph import LOW_CONFIDENCE_PLAIN
+
+    result = run(FakeLLM("de", answer()), [hit()])
+    assert LOW_CONFIDENCE_PLAIN["de"].split(":")[0] not in result["answer"]
+
+
+def test_refusal_wins_over_confidence():
+    from wowbot.graph import LOW_CONFIDENCE_PLAIN
+
+    # Ohne belegbare Quelle gilt die Absage, ein Unsicherheitshinweis kommt nicht dazu.
+    result = run(FakeLLM("de", _unsure("Unklar.", ids=())), [hit()])
+    assert not result["answered"] and result["answer"].startswith(REFUSALS["de"])
+    assert "Unklar" not in result["answer"] and LOW_CONFIDENCE_PLAIN["de"] not in result["answer"]
+    result = run(FakeLLM("de", _unsure("Unklar.", answerable=False)), [hit()])
+    assert not result["answered"] and "Unklar" not in result["answer"]

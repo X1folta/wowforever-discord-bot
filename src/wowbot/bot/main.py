@@ -10,18 +10,28 @@ from functools import partial
 import discord
 from discord import app_commands
 from discord.ext import tasks
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from wowbot.agent_runs import (
+    ERROR_TEXT, LLM_DOWN_TEXT, LLMUnavailable, Meter, MeteredLLM, PostgresRunStore, QuestionOutcome, run_question,
+)
 from wowbot.bot.chat import (
     CONFIRM_EMOJI, ChatReactor, WelcomeWriter, item_embed, murlocify, reaction_icon, suggested_item, suggestion_text,
     with_speaker,
 )
-from wowbot.bot.commands import correction_commands
+from wowbot.bot.commands import correction_commands, protocol_command
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.messages import card_embed, split_message
+from wowbot.bot.progress import EditThrottle, StepStatus, stream_answer
 from wowbot.bot.roles import RolePanel, who_command
-from wowbot.bot.steward import ConfirmView, PlanError, Steward, preview
+from wowbot.bot.steward import Steward
+from wowbot.bot.steward_flow import (
+    EXPIRED_TEXT, PostgresStewardStore, StewardButton, StewardContext, StewardFlow, approval_view,
+    build_steward_graph,
+)
 from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
@@ -47,12 +57,11 @@ MURLOC_WEBHOOK = "Findus Murloc"
 HISTORY_SIZE = 3
 MIN_QUESTION_LENGTH = 3
 MAX_QUESTION_LENGTH = 500
-ERROR_TEXT = "Das hat gerade nicht geklappt. Bitte versuch es gleich nochmal. / Something went wrong, please try again."
 
 INSERT_ANSWER = """
     INSERT INTO answers (message_id, channel_id, user_id, question, answer, lang, sources,
-                         input_tokens, output_tokens, latency_ms)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         input_tokens, output_tokens, latency_ms, run_id)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """
 UPSERT_FEEDBACK = """
     INSERT INTO feedback (message_id, user_id, value)
@@ -83,6 +92,12 @@ class WowBot(discord.Client):
             # Nach einem Datenbank-Neustart sonst ein Fehler bei der ersten Frage.
             check=AsyncConnectionPool.check_connection,
         )
+        # Der Checkpointer braucht autocommit und dict_row, deshalb ein eigener kleiner Pool.
+        self.checkpoint_pool = AsyncConnectionPool(
+            settings.database_url, min_size=1, max_size=2, open=False,
+            kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+            check=AsyncConnectionPool.check_connection,
+        )
         self.graph = None
         self.llm = None
         self.items = ItemLookup(self.pool)
@@ -91,6 +106,8 @@ class WowBot(discord.Client):
         self.unit_emojis: dict[str, str] = {}
         self.welcomes = WelcomeWriter()
         self.steward = None
+        self.steward_flow = None
+        self.runs = PostgresRunStore(self.pool)
         # Pro Thread nur eine Nachfrage gleichzeitig, sonst überholen sich die Antworten.
         self.thread_locks: dict[int, asyncio.Lock] = {}
         self.statuses = itertools.cycle(random.sample(STATUSES, len(STATUSES)))
@@ -101,10 +118,22 @@ class WowBot(discord.Client):
         # Modell vorab laden, sonst läuft die erste Frage ins Warten.
         await asyncio.to_thread(embed, ["warmup"], self.settings.embedding_model)
         corrections = CorrectionStore(self.pool, self.settings.embedding_model)
-        self.llm = AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model)
-        self.haikus = HaikuStore(self.pool, self.llm)
-        self.steward = Steward(self.pool, self.llm)
+        # Scheitert beim Start, wenn für das Modell kein Preis hinterlegt ist.
+        self.llm = MeteredLLM(
+            AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model), self.settings.llm_model
+        )
+        self.haikus = HaikuStore(self.pool, self.llm, self.runs)
+        self.steward = Steward(self.pool)
         await self.steward.load_cursed()
+        await self.checkpoint_pool.open(wait=True)
+        checkpointer = AsyncPostgresSaver(self.checkpoint_pool)
+        await checkpointer.setup()
+        steward_store = PostgresStewardStore(self.pool)
+        self.steward_flow = StewardFlow(
+            steward_store, build_steward_graph(self.llm, steward_store, self.steward, checkpointer), self.steward
+        )
+        # Freigabe- und Rückgängig-Knöpfe tragen die Run-ID und funktionieren so auch nach einem Neustart.
+        self.add_dynamic_items(StewardButton)
         await self._load_client_items()
         await self._load_emojis()
         self.graph = build_graph(
@@ -122,7 +151,7 @@ class WowBot(discord.Client):
             corrections, self.settings.report_threshold, self.settings.report_channel_id
         ):
             self.tree.add_command(command)
-        for command in [*fun_commands(self.haikus), who_command()]:
+        for command in [*fun_commands(self.haikus), who_command(), protocol_command(self.runs)]:
             self.tree.add_command(command)
         # Der Knopf im Rollenkanal muss auch nach einem Neustart antworten.
         self.add_view(RolePanel())
@@ -145,6 +174,7 @@ class WowBot(discord.Client):
         self.post_haiku.cancel()
         self.finish_timed_actions.cancel()
         await self.pool.close()
+        await self.checkpoint_pool.close()
         await super().close()
 
     async def on_ready(self) -> None:
@@ -184,7 +214,14 @@ class WowBot(discord.Client):
 
     @tasks.loop(seconds=30)
     async def finish_timed_actions(self) -> None:
-        await self.steward.run_due(self, datetime.now(timezone.utc))
+        now = datetime.now(timezone.utc)
+        await self.steward.run_due(self, now)
+        for ref in await self.steward_flow.expire_due(now):
+            message = self.get_partial_messageable(ref["channel_id"]).get_partial_message(ref["message_id"])
+            try:
+                await message.edit(content=EXPIRED_TEXT, view=None)
+            except discord.HTTPException:
+                log.exception("Abgelaufener Vorschlag %s liess sich nicht anpassen", ref)
 
     @finish_timed_actions.before_loop
     async def wait_for_login_timed(self) -> None:
@@ -283,26 +320,37 @@ class WowBot(discord.Client):
             await self._answer_followup(message, question[:MAX_QUESTION_LENGTH])
         elif addressed and len(question) >= MIN_QUESTION_LENGTH:
             # Aufträge nimmt er nur von Admins an, alle anderen stellen eine normale Frage.
-            if not (message.author.guild_permissions.administrator and await self._try_steward(message, question)):
-                await self._answer_mention(message, question[:MAX_QUESTION_LENGTH])
+            meter = None
+            if message.author.guild_permissions.administrator:
+                handled, meter = await self._try_steward(message, question)
+                if handled:
+                    return
+            await self._answer_mention(message, question[:MAX_QUESTION_LENGTH], meter)
         elif addressed:
             line = self.reactor.poke(message.author.id, time.monotonic())
             await message.reply(with_speaker(line, self.unit_emojis), mention_author=False)
         elif not mentions and not own_thread:
             await self._chat_along(message)
 
-    async def _try_steward(self, message: discord.Message, text: str) -> bool:
+    async def _try_steward(self, message: discord.Message, text: str) -> tuple[bool, Meter | None]:
+        """True, wenn es ein Auftrag war. Sonst kommt der Meter der Planung zur folgenden Frage."""
         targets = [member for member in message.mentions if member.id != self.user.id]
+        context = StewardContext(message.guild, message.channel, datetime.now(timezone.utc), targets)
         try:
-            action = await self.steward.plan(text, targets, datetime.now(timezone.utc))
-        except PlanError as error:
-            await message.reply(str(error), mention_author=False)
-            return True
-        if action is None:
-            return False
-        view = ConfirmView(self.steward, action, message.author.id)
-        view.message = await message.reply(preview(action), view=view, mention_author=False)
-        return True
+            proposal = await self.steward_flow.propose(text, message.author.id, context)
+        except Exception as error:
+            log.exception("Auftrag konnte nicht geplant werden")
+            await message.reply(LLM_DOWN_TEXT if isinstance(error, LLMUnavailable) else ERROR_TEXT, mention_author=False)
+            return True, None
+        if proposal.run_id is None:
+            return False, proposal.meter
+        if not proposal.awaiting:
+            await message.reply(proposal.text, mention_author=False)
+            return True, None
+        reply = await message.reply(proposal.text, view=approval_view(proposal.run_id), mention_author=False)
+        # Damit der Hintergrundtask den Vorschlag nach Ablauf als abgelaufen markieren kann.
+        await self.steward_flow.store.set_message(proposal.run_id, reply.channel.id, reply.id)
+        return True, None
 
     async def _post_item_cards(self, message: discord.Message, names: list[str]) -> None:
         for name in names:
@@ -330,37 +378,58 @@ class WowBot(discord.Client):
         async with lock, message.channel.typing():
             async with self.pool.connection() as conn:
                 rows = await (await conn.execute(THREAD_HISTORY, (message.channel.id, HISTORY_SIZE))).fetchall()
-            # Die Abfrage liefert das Neueste zuerst, das Modell liest den Verlauf von oben nach unten.
-            rewritten = await rewrite_followup(self.llm, [tuple(row) for row in reversed(rows)], text)
-            if not rewritten.parsed.is_question or not rewritten.parsed.question.strip():
-                return
-            await self._run_question(
-                rewritten.parsed.question.strip(), message.author.id, message.channel.send,
-                extra_tokens=(rewritten.input_tokens, rewritten.output_tokens),
-            )
+            history = [tuple(row) for row in reversed(rows)]
 
-    async def _answer_mention(self, message: discord.Message, question: str) -> None:
+            async def work() -> dict | None:
+                # Die Abfrage liefert das Neueste zuerst, das Modell liest den Verlauf von oben nach unten.
+                rewritten = await rewrite_followup(self.llm, history, text)
+                question = rewritten.parsed.question.strip()
+                if not rewritten.parsed.is_question or not question:
+                    return None
+                state = await self.graph.ainvoke({"question": question})
+                state["question"] = question
+                state["input_tokens"] += rewritten.input_tokens
+                state["output_tokens"] += rewritten.output_tokens
+                return state
+
+            # Im eigenen Thread kann jede Nachricht eine Nachfrage sein, deshalb nur eine Budget-Absage pro Tag.
+            await self._run_question(text, message.author, message.channel.send, work, quiet=True)
+
+    async def _answer_mention(self, message: discord.Message, question: str, meter: Meter | None = None) -> None:
         async with message.channel.typing():
             thread = await open_answer_thread(message.channel, message, question[:90])
-            await self._run_question(question, message.author.id, (thread or message.channel).send)
+
+            async def work() -> dict:
+                return await self.graph.ainvoke({"question": question})
+
+            await self._run_question(question, message.author, (thread or message.channel).send, work, meter)
+
+    async def ask(
+        self, question: str, user_id: int, is_admin: bool, work, meter: Meter | None = None, quiet: bool = False
+    ) -> QuestionOutcome:
+        return await run_question(
+            store=self.runs, budget_usd=self.settings.daily_budget_usd, model=self.settings.llm_model,
+            user_id=user_id, is_admin=is_admin, question=question, work=work, meter=meter,
+            quiet_after_refusal=quiet,
+        )
 
     async def _run_question(
         self,
         question: str,
-        user_id: int,
+        author: discord.Member,
         send: Callable[..., Awaitable[discord.Message]],
-        extra_tokens: tuple[int, int] = (0, 0),
+        work: Callable[[], Awaitable[dict | None]],
+        meter: Meter | None = None,
+        quiet: bool = False,
     ) -> None:
         started = time.monotonic()
-        try:
-            state = await self.graph.ainvoke({"question": question})
-        except Exception:
-            log.exception("Frage fehlgeschlagen")
-            await send(ERROR_TEXT)
-            return
-        state["input_tokens"] += extra_tokens[0]
-        state["output_tokens"] += extra_tokens[1]
-        await post_answer(self, state, send, question, user_id, int((time.monotonic() - started) * 1000))
+        outcome = await self.ask(question, author.id, author.guild_permissions.administrator, work, meter, quiet)
+        if outcome.message:
+            await send(outcome.message)
+        elif outcome.state:
+            state = outcome.state
+            latency_ms = int((time.monotonic() - started) * 1000)
+            await post_answer(self, state, send, state["question"], author.id, latency_ms, outcome.run_id)
 
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
         if str(payload.emoji) == CONFIRM_EMOJI:
@@ -420,6 +489,7 @@ async def post_answer(
     question: str,
     user_id: int,
     latency_ms: int,
+    run_id: int,
 ) -> None:
     message = None
     parts = with_flavor(split_message(state["answer"]), state["language"], state.get("answered"), bot.unit_emojis)
@@ -436,7 +506,7 @@ async def post_answer(
             (
                 message.id, message.channel.id, user_id, question, state["answer"],
                 state["language"], Jsonb(state["sources"]),
-                state["input_tokens"], state["output_tokens"], latency_ms,
+                state["input_tokens"], state["output_tokens"], latency_ms, run_id,
             ),
         )
     for emoji in FEEDBACK:
@@ -456,19 +526,28 @@ def ask_command(bot: WowBot) -> app_commands.Command:
         # Muss innerhalb von 3 Sekunden passieren, die Antwort folgt später.
         await interaction.response.defer(thinking=True)
         started = time.monotonic()
-        try:
-            state = await bot.graph.ainvoke({"question": frage})
-        except Exception:
-            log.exception("Frage fehlgeschlagen")
-            await interaction.followup.send(ERROR_TEXT)
-            return
+        # Die Wartenachricht zeigt den laufenden Schritt und wird am Schluss zur Kopfzeile der Antwort.
+        throttle = EditThrottle(lambda text: interaction.edit_original_response(content=text))
+        status = StepStatus()
 
+        async def on_step(step: str, language: str | None) -> None:
+            await throttle.update(status.text(step, language))
+
+        async def work() -> dict:
+            return await stream_answer(bot.graph, frage, on_step)
+
+        outcome = await bot.ask(frage, interaction.user.id, interaction.permissions.administrator, work)
+        if outcome.message:
+            await throttle.finish(outcome.message)
+            return
+        state = outcome.state
         latency_ms = int((time.monotonic() - started) * 1000)
         try:
-            header = await interaction.followup.send(f"> {discord.utils.escape_markdown(frage)}", wait=True)
+            await throttle.finish(f"> {discord.utils.escape_markdown(frage)}")
+            header = await interaction.original_response()
             thread = await open_answer_thread(interaction.channel, header, frage[:90])
             send = thread.send if thread else partial(interaction.followup.send, wait=True)
-            await post_answer(bot, state, send, frage, interaction.user.id, latency_ms)
+            await post_answer(bot, state, send, frage, interaction.user.id, latency_ms, outcome.run_id)
         except Exception:
             log.exception("Antwort konnte nicht zugestellt werden")
             await interaction.followup.send(ERROR_TEXT)

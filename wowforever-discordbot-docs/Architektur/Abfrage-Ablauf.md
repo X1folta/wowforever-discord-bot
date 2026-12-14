@@ -36,4 +36,4 @@ flowchart TD
 5. **generate:** Haiku antwortet nur aus dem Kontext und liefert [[GeneratedAnswer]]. Ohne belegbare Quelle wird abgesagt.
 6. **Nachbereitung:** [[links.py]] verlinkt Namen, [[cards.py]] baut die Karte, [[provenance.py]] liefert den [[Quellenstatus]].
 
-Der Bot in [[bot-main.py]] speichert danach Antwort, Tokens und Latenz in `answers`.
+Vor dem Graphen prüft [[agent_runs.py]] das Tagesbudget. Bei `/frag` zeigt [[progress.py]] den aktuellen Knoten an. Der Bot in [[bot-main.py]] speichert danach Antwort, Tokens und Latenz in `answers` und genau einen Run in `agent_runs`, siehe [[Agent-Läufe und Budget]].
