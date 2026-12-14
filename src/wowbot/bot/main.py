@@ -13,6 +13,9 @@ from discord.ext import tasks
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from wowbot.agent_runs import (
+    ERROR_TEXT, MeteredLLM, PostgresRunStore, QuestionOutcome, run_question,
+)
 from wowbot.bot.chat import (
     CONFIRM_EMOJI, ChatReactor, WelcomeWriter, item_embed, murlocify, reaction_icon, suggested_item, suggestion_text,
     with_speaker,
@@ -47,12 +50,11 @@ MURLOC_WEBHOOK = "Findus Murloc"
 HISTORY_SIZE = 3
 MIN_QUESTION_LENGTH = 3
 MAX_QUESTION_LENGTH = 500
-ERROR_TEXT = "Das hat gerade nicht geklappt. Bitte versuch es gleich nochmal. / Something went wrong, please try again."
 
 INSERT_ANSWER = """
     INSERT INTO answers (message_id, channel_id, user_id, question, answer, lang, sources,
-                         input_tokens, output_tokens, latency_ms)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         input_tokens, output_tokens, latency_ms, run_id)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """
 UPSERT_FEEDBACK = """
     INSERT INTO feedback (message_id, user_id, value)
@@ -91,6 +93,7 @@ class WowBot(discord.Client):
         self.unit_emojis: dict[str, str] = {}
         self.welcomes = WelcomeWriter()
         self.steward = None
+        self.runs = PostgresRunStore(self.pool)
         # Pro Thread nur eine Nachfrage gleichzeitig, sonst überholen sich die Antworten.
         self.thread_locks: dict[int, asyncio.Lock] = {}
         self.statuses = itertools.cycle(random.sample(STATUSES, len(STATUSES)))
@@ -101,8 +104,11 @@ class WowBot(discord.Client):
         # Modell vorab laden, sonst läuft die erste Frage ins Warten.
         await asyncio.to_thread(embed, ["warmup"], self.settings.embedding_model)
         corrections = CorrectionStore(self.pool, self.settings.embedding_model)
-        self.llm = AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model)
-        self.haikus = HaikuStore(self.pool, self.llm)
+        # Scheitert beim Start, wenn für das Modell kein Preis hinterlegt ist.
+        self.llm = MeteredLLM(
+            AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model), self.settings.llm_model
+        )
+        self.haikus = HaikuStore(self.pool, self.llm, self.runs)
         self.steward = Steward(self.pool, self.llm)
         await self.steward.load_cursed()
         await self._load_client_items()
@@ -330,37 +336,51 @@ class WowBot(discord.Client):
         async with lock, message.channel.typing():
             async with self.pool.connection() as conn:
                 rows = await (await conn.execute(THREAD_HISTORY, (message.channel.id, HISTORY_SIZE))).fetchall()
-            # Die Abfrage liefert das Neueste zuerst, das Modell liest den Verlauf von oben nach unten.
-            rewritten = await rewrite_followup(self.llm, [tuple(row) for row in reversed(rows)], text)
-            if not rewritten.parsed.is_question or not rewritten.parsed.question.strip():
-                return
-            await self._run_question(
-                rewritten.parsed.question.strip(), message.author.id, message.channel.send,
-                extra_tokens=(rewritten.input_tokens, rewritten.output_tokens),
-            )
+            history = [tuple(row) for row in reversed(rows)]
+
+            async def work() -> dict | None:
+                # Die Abfrage liefert das Neueste zuerst, das Modell liest den Verlauf von oben nach unten.
+                rewritten = await rewrite_followup(self.llm, history, text)
+                question = rewritten.parsed.question.strip()
+                if not rewritten.parsed.is_question or not question:
+                    return None
+                state = await self.graph.ainvoke({"question": question})
+                state["question"] = question
+                state["input_tokens"] += rewritten.input_tokens
+                state["output_tokens"] += rewritten.output_tokens
+                return state
+
+            await self._run_question(text, message.author, message.channel.send, work)
 
     async def _answer_mention(self, message: discord.Message, question: str) -> None:
         async with message.channel.typing():
             thread = await open_answer_thread(message.channel, message, question[:90])
-            await self._run_question(question, message.author.id, (thread or message.channel).send)
+
+            async def work() -> dict:
+                return await self.graph.ainvoke({"question": question})
+
+            await self._run_question(question, message.author, (thread or message.channel).send, work)
+
+    async def ask(self, question: str, user_id: int, work) -> QuestionOutcome:
+        return await run_question(
+            store=self.runs, model=self.settings.llm_model, user_id=user_id, question=question, work=work,
+        )
 
     async def _run_question(
         self,
         question: str,
-        user_id: int,
+        author: discord.Member,
         send: Callable[..., Awaitable[discord.Message]],
-        extra_tokens: tuple[int, int] = (0, 0),
+        work: Callable[[], Awaitable[dict | None]],
     ) -> None:
         started = time.monotonic()
-        try:
-            state = await self.graph.ainvoke({"question": question})
-        except Exception:
-            log.exception("Frage fehlgeschlagen")
-            await send(ERROR_TEXT)
-            return
-        state["input_tokens"] += extra_tokens[0]
-        state["output_tokens"] += extra_tokens[1]
-        await post_answer(self, state, send, question, user_id, int((time.monotonic() - started) * 1000))
+        outcome = await self.ask(question, author.id, work)
+        if outcome.message:
+            await send(outcome.message)
+        elif outcome.state:
+            state = outcome.state
+            latency_ms = int((time.monotonic() - started) * 1000)
+            await post_answer(self, state, send, state["question"], author.id, latency_ms, outcome.run_id)
 
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
         if str(payload.emoji) == CONFIRM_EMOJI:
@@ -420,6 +440,7 @@ async def post_answer(
     question: str,
     user_id: int,
     latency_ms: int,
+    run_id: int,
 ) -> None:
     message = None
     parts = with_flavor(split_message(state["answer"]), state["language"], state.get("answered"), bot.unit_emojis)
@@ -436,7 +457,7 @@ async def post_answer(
             (
                 message.id, message.channel.id, user_id, question, state["answer"],
                 state["language"], Jsonb(state["sources"]),
-                state["input_tokens"], state["output_tokens"], latency_ms,
+                state["input_tokens"], state["output_tokens"], latency_ms, run_id,
             ),
         )
     for emoji in FEEDBACK:
@@ -456,19 +477,21 @@ def ask_command(bot: WowBot) -> app_commands.Command:
         # Muss innerhalb von 3 Sekunden passieren, die Antwort folgt später.
         await interaction.response.defer(thinking=True)
         started = time.monotonic()
-        try:
-            state = await bot.graph.ainvoke({"question": frage})
-        except Exception:
-            log.exception("Frage fehlgeschlagen")
-            await interaction.followup.send(ERROR_TEXT)
-            return
 
+        async def work() -> dict:
+            return await bot.graph.ainvoke({"question": frage})
+
+        outcome = await bot.ask(frage, interaction.user.id, work)
+        if outcome.message:
+            await interaction.followup.send(outcome.message)
+            return
+        state = outcome.state
         latency_ms = int((time.monotonic() - started) * 1000)
         try:
             header = await interaction.followup.send(f"> {discord.utils.escape_markdown(frage)}", wait=True)
             thread = await open_answer_thread(interaction.channel, header, frage[:90])
             send = thread.send if thread else partial(interaction.followup.send, wait=True)
-            await post_answer(bot, state, send, frage, interaction.user.id, latency_ms)
+            await post_answer(bot, state, send, frage, interaction.user.id, latency_ms, outcome.run_id)
         except Exception:
             log.exception("Antwort konnte nicht zugestellt werden")
             await interaction.followup.send(ERROR_TEXT)

@@ -99,12 +99,19 @@ class FakeCorrections:
 WIKI = LinkTarget("quest", 2, "Sharptalon's Claw", "Klaue von Scharfkralle", "https://wiki/a_(quest)")
 
 
-def run(llm, hits, targets=(), sql=None, places=(), facts=()):
-    graph = build_graph(
+def fake_graph(llm, hits, targets=(), sql=None, places=(), facts=()):
+    return build_graph(
         llm, FakeSearcher(hits), FakeLinker(targets), FakeCarder(), sql or FakeSql([]), FakePlaces(places),
         FakeCorrections(facts), 8,
     )
-    return asyncio.run(graph.ainvoke({"question": "Frage?"}))
+
+
+async def run_graph(llm, hits, **fakes):
+    return await fake_graph(llm, hits, **fakes).ainvoke({"question": "Frage?"})
+
+
+def run(llm, hits, targets=(), sql=None, places=(), facts=()):
+    return asyncio.run(run_graph(llm, hits, targets=targets, sql=sql, places=places, facts=facts))
 
 
 def answer(answerable=True, ids=("quest:2",), text="Antwort"):

@@ -1,13 +1,27 @@
-"""Tokens und Kosten jedes LLM-Aufrufs, gesammelt pro Run."""
+"""Protokoll jeder Agent-Ausführung mit Auftraggeber, Status, Tokens und Kosten.
+
+Der Bot handelt immer im eigenen Namen, die auslösende Person steht in requested_by.
+"""
 
 import logging
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
+from typing import Any, Protocol
+
+from psycopg.types.json import Jsonb
+from psycopg_pool import AsyncConnectionPool
 
 from wowbot.config import PRICES, ModelPrice
 from wowbot.llm import LLM, Completion, SchemaT
 
 log = logging.getLogger(__name__)
+
+ERROR_TEXT = "Das hat gerade nicht geklappt. Bitte versuch es gleich nochmal. / Something went wrong, please try again."
+
+
+def describe_error(error: BaseException) -> str:
+    return f"{type(error).__name__}: {error}"
 
 
 class UnknownModel(Exception):
@@ -60,3 +74,97 @@ class MeteredLLM:
             meter.output_tokens += result.output_tokens
             meter.cost_usd += cost_usd(self.model, result.input_tokens, result.output_tokens)
         return result
+
+
+@dataclass
+class RunRecord:
+    kind: str
+    status: str
+    requested_by: int | None
+    action: dict[str, Any]
+    result: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+
+    def charge(self, meter: Meter) -> "RunRecord":
+        self.input_tokens, self.output_tokens = meter.input_tokens, meter.output_tokens
+        self.cost_usd = meter.cost_usd
+        return self
+
+
+class RunStore(Protocol):
+    async def record(self, run: RunRecord) -> int: ...
+
+
+@dataclass
+class QuestionOutcome:
+    run_id: int
+    state: dict | None = None
+    # Text an die Person, wenn es keine Antwort gibt
+    message: str | None = None
+
+
+async def run_question(
+    *,
+    store: RunStore,
+    model: str,
+    user_id: int,
+    question: str,
+    work: Callable[[], Awaitable[dict | None]],
+) -> QuestionOutcome:
+    """Führt die Frage aus und schreibt genau einen Run."""
+    action = {"question": question}
+    meter = Meter()
+    token = current_meter.set(meter)
+    try:
+        state = await work()
+    except Exception as error:
+        log.exception("Frage fehlgeschlagen")
+        run = RunRecord("question", "failed", user_id, action, describe_error(error))
+        return QuestionOutcome(await store.record(run.charge(meter)), message=ERROR_TEXT)
+    finally:
+        current_meter.reset(token)
+    # Bei einer Nachricht im Thread, die keine Frage ist, bleibt state leer.
+    result = state["answer"] if state else "Keine Frage an den Bot"
+    run_id = await store.record(RunRecord("question", "executed", user_id, action, result).charge(meter))
+    return QuestionOutcome(run_id, state=state)
+
+
+async def run_system(store: RunStore, name: str, work: Callable[[], Awaitable[str]]) -> str:
+    """Hintergrundaufgaben ohne Auftraggeber, sie zählen zu keinem Budget."""
+    meter = Meter()
+    token = current_meter.set(meter)
+    action = {"task": name}
+    try:
+        result = await work()
+    except Exception as error:
+        await store.record(RunRecord("system", "failed", None, action, describe_error(error)).charge(meter))
+        raise
+    finally:
+        current_meter.reset(token)
+    await store.record(RunRecord("system", "executed", None, action, result).charge(meter))
+    return result
+
+
+RECORD_RUN = """
+    INSERT INTO agent_runs (kind, requested_by, status, action, result, input_tokens, output_tokens, cost_usd,
+                            decided_at, executed_at)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s,
+            CASE WHEN %s IN ('rejected', 'executed', 'failed') THEN now() END,
+            CASE WHEN %s = 'executed' THEN now() END)
+    RETURNING id
+"""
+
+
+class PostgresRunStore:
+    def __init__(self, pool: AsyncConnectionPool):
+        self.pool = pool
+
+    async def record(self, run: RunRecord) -> int:
+        async with self.pool.connection() as conn:
+            row = await (await conn.execute(RECORD_RUN, (
+                run.kind, run.requested_by, run.status, Jsonb(run.action), run.result, run.input_tokens,
+                run.output_tokens, run.cost_usd, run.status, run.status,
+            ))).fetchone()
+        return row[0]

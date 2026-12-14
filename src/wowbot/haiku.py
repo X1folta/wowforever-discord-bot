@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timezone
 
 from psycopg_pool import AsyncConnectionPool
 
+from wowbot.agent_runs import RunStore, run_system
 from wowbot.llm import Haiku, LLM
 
 log = logging.getLogger(__name__)
@@ -39,9 +40,10 @@ def is_due(now: datetime, posted: bool) -> bool:
 
 
 class HaikuStore:
-    def __init__(self, pool: AsyncConnectionPool, llm: LLM):
+    def __init__(self, pool: AsyncConnectionPool, llm: LLM, runs: RunStore):
         self.pool = pool
         self.llm = llm
+        self.runs = runs
 
     async def today(self, day: date) -> str:
         async with self.pool.connection() as conn:
@@ -54,7 +56,13 @@ class HaikuStore:
                 )
             ).fetchall()
         history = "\n\n".join(text for (text,) in recent) or "(noch keine)"
-        result = await self.llm.complete(SYSTEM, f"{day_context(day)}\n\nLetzte Haikus:\n{history}", Haiku)
+
+        async def write() -> str:
+            result = await self.llm.complete(SYSTEM, f"{day_context(day)}\n\nLetzte Haikus:\n{history}", Haiku)
+            return result.parsed.text.strip()
+
+        # Auch über /haiku ausgelöst eine Hintergrundaufgabe, das Haiku gehört allen.
+        text = await run_system(self.runs, "haiku", write)
         async with self.pool.connection() as conn:
             # Bei zwei gleichzeitigen Aufrufen gewinnt der erste, beide zeigen denselben Text.
             row = await (
@@ -64,7 +72,7 @@ class HaikuStore:
                     ON CONFLICT (day) DO UPDATE SET day = EXCLUDED.day
                     RETURNING text
                     """,
-                    (day, result.parsed.text.strip()),
+                    (day, text),
                 )
             ).fetchone()
         return row[0]
