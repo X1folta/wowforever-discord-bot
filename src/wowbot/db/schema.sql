@@ -520,3 +520,26 @@ LEFT JOIN entities e ON e.id = d.source_id AND d.source_kind <> 'fishing'
 -- Angelgründe sind Zonen oder Teilgebiete, keine Entitäten.
 LEFT JOIN areas a ON a.id = d.source_id AND d.source_kind = 'fishing';
 GRANT SELECT ON bot_read.drop_chances TO wowbot_reader;
+
+-- Jede Agent-Ausführung: Fragen, Verwalter-Aufträge und Hintergrundaufgaben, mit Auftraggeber und Kosten.
+CREATE TABLE IF NOT EXISTS agent_runs (
+    id            bigserial PRIMARY KEY,
+    kind          text NOT NULL CHECK (kind IN ('question', 'steward', 'system')),
+    requested_by  bigint,
+    approved_by   bigint,
+    status        text NOT NULL CHECK (status IN ('proposed', 'approved', 'rejected', 'expired', 'executed', 'failed', 'undone')),
+    action        jsonb NOT NULL DEFAULT '{}',
+    result        text,
+    input_tokens  integer NOT NULL DEFAULT 0,
+    output_tokens integer NOT NULL DEFAULT 0,
+    cost_usd      numeric(12, 6) NOT NULL DEFAULT 0,
+    -- Fehlversuche beim LLM-Aufruf, auch wenn ein späterer Versuch klappte.
+    errors        jsonb NOT NULL DEFAULT '[]',
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    decided_at    timestamptz,
+    executed_at   timestamptz,
+    undone_at     timestamptz
+);
+CREATE INDEX IF NOT EXISTS agent_runs_budget ON agent_runs (requested_by, created_at);
+CREATE INDEX IF NOT EXISTS agent_runs_open ON agent_runs (created_at) WHERE status = 'proposed';
+ALTER TABLE answers ADD COLUMN IF NOT EXISTS run_id bigint REFERENCES agent_runs (id);
