@@ -37,6 +37,14 @@ class GeneratedAnswer(BaseModel):
         description="Wenn nicht beantwortbar: ein kurzer Satz in der Antwortsprache, was in den Daten "
         "fehlt. Nenne sie meine Daten oder my data, nie Kontext",
     )
+    confidence: Literal["high", "low"] = Field(
+        default="high",
+        description="low, wenn die Quellen die Antwort nur teilweise, widersprüchlich oder nicht für Forever belegen",
+    )
+    uncertain_about: str = Field(
+        default="",
+        description="Nur bei low: ein kurzer Satz in der Antwortsprache, was unsicher ist und warum",
+    )
 
 
 class FollowUp(BaseModel):

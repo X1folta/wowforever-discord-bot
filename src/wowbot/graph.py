@@ -154,7 +154,9 @@ IDs. Eine Quelle mit place: beschreibt einen Ort, sage daraus nur, was dort steh
 Erfinde nichts. Ist die Frage aus dem Kontext nicht beantwortbar, setze answerable auf false
 und sage in missing kurz in der Antwortsprache, was fehlt, ohne Ersatzfakten zu nennen. Sprich dabei
 von deinen eigenen Daten, auf Deutsch "meine Daten", auf Englisch "my data", nie vom Kontext. Nenne in source_ids nur IDs der Quellen, die du wirklich
-genutzt hast, die wichtigste zuerst."""
+genutzt hast, die wichtigste zuerst.
+Setze confidence auf low, wenn die Quellen die Antwort nur teilweise stützen, sich widersprechen oder
+nur für eine andere Version als Forever gelten, und nenne den Grund in uncertain_about. Sonst high."""
 
 LANGUAGE_NAMES = {"de": "Deutsch", "en": "Englisch"}
 REFUSALS = {
@@ -209,6 +211,14 @@ WIKI_LIST = {
     "en": "More on Warcraft Wiki: {links}",
 }
 NO_WIKI_PAGE = {"de": "Keine Wiki-Seite gefunden.", "en": "No wiki page found."}
+LOW_CONFIDENCE = {
+    "de": "Ich bin mir hier nicht ganz sicher: {reason}",
+    "en": "I am not entirely sure about this: {reason}",
+}
+LOW_CONFIDENCE_PLAIN = {
+    "de": "Ich bin mir hier nicht ganz sicher, bitte im Spiel prüfen.",
+    "en": "I am not entirely sure about this, please check in game.",
+}
 CONFIRMED_NOTE = {
     "de": "Enthält eine von einem Admin dieses Servers bestätigte Angabe.",
     "en": "Includes a statement confirmed by an admin of this server.",
@@ -376,6 +386,14 @@ def format_notes(
     return notes
 
 
+def low_confidence_note(reason: str, lang: str) -> str:
+    reason = " ".join(reason.split())
+    # Wie bei Absagen: Ein deutscher Grund passt nicht unter eine englische Antwort.
+    if not reason or (lang == "en" and GERMAN_WORDS.search(reason)):
+        return LOW_CONFIDENCE_PLAIN[lang]
+    return LOW_CONFIDENCE[lang].format(reason=reason)
+
+
 def unknown_place_text(matches: list[PlaceMatch], lang: str) -> str:
     parts = []
     for match in matches:
@@ -524,6 +542,8 @@ def build_graph(
             notes = place_notes + notes
         if used_facts:
             notes.insert(0, CONFIRMED_NOTE[lang])
+        if result.parsed.confidence == "low":
+            notes.insert(0, low_confidence_note(result.parsed.uncertain_about, lang))
         if used_places and not used and not used_sql:
             notes += [SQL_NOTICE[lang], STATUS_TEXT[FALLBACK][lang]]
         place_links = [f"[{info.zone}](<{clean_url(info.url)}>)" for info in used_places if info.url]
