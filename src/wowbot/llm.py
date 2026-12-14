@@ -72,7 +72,8 @@ class LLM(Protocol):
 
 class AnthropicLLM:
     def __init__(self, api_key: str, model: str):
-        self.client = anthropic.AsyncAnthropic(api_key=api_key, timeout=60.0, max_retries=4)
+        # Wiederholungen macht agent_runs.MeteredLLM, damit jeder Fehlversuch im Protokoll landet.
+        self.client = anthropic.AsyncAnthropic(api_key=api_key, timeout=60.0, max_retries=0)
         self.model = model
 
     async def complete(self, system: str, user: str, schema: type[SchemaT]) -> Completion:

@@ -59,7 +59,7 @@ async def main() -> None:
     )
     await pool.open(wait=True)
     graph = build_graph(
-        # Gleiche Preise wie im Bot, ein Modell ohne Preis bricht sofort ab.
+        # Gleiche Wiederholungen und Preise wie im Bot, ein Modell ohne Preis bricht sofort ab.
         MeteredLLM(AnthropicLLM(settings.anthropic_api_key, settings.llm_model), settings.llm_model),
         Retriever(pool, settings.embedding_model),
         LinkResolver(pool),
@@ -92,7 +92,7 @@ async def main() -> None:
             "route": state.get("route"), "sql": state.get("sql"), "answered": state.get("answered"),
             "answer": state["answer"], "hits": [hit.key for hit in state.get("hits") or []],
             "checks": checks, "expected_count": expected_count,
-            "latency_s": round(latency, 2), "cost_usd": round(cost, 6),
+            "latency_s": round(latency, 2), "cost_usd": round(cost, 6), "llm_errors": meter.errors,
         })
         marker = "ok " if all(checks.values()) else "FEHLER"
         print(f"{marker} {case['id']} route={state.get('route')} {latency:.1f}s {checks}")
