@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 RESULTS = Path(__file__).parent / "results"
-METRICS = ("all_checks", "route", "recall", "refusal", "contains", "not_contains", "sql", "count",
+METRICS = ("all_checks", "route", "recall", "refusal", "contains", "contains_any", "not_contains", "sql", "count",
            "latency_avg_s", "cost_total_usd")
 
 
@@ -16,12 +16,18 @@ def load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def version(run: dict) -> int:
+    # Läufe vor der Versionierung gelten als Version 1.
+    return run["summary"].get("goldset_version", 1)
+
+
 def passed(row: dict) -> bool:
     return all(row["checks"].values())
 
 
 def compare(old: dict, new: dict) -> tuple[list[str], bool]:
-    lines = [f"{'Kennzahl':<16}{'vorher':>10}{'jetzt':>10}"]
+    lines = [f"{'Kennzahl':<16}{'vorher':>10}{'jetzt':>10}",
+             f"{'goldset_version':<16}{version(old):>10}{version(new):>10}"]
     for key in METRICS:
         before, after = old["summary"].get(key), new["summary"].get(key)
         if before is not None or after is not None:
@@ -42,6 +48,9 @@ def compare(old: dict, new: dict) -> tuple[list[str], bool]:
     if fresh:
         lines.append(f"\nNeue Fälle: {len(fresh)}, davon bestanden {sum(passed(r) for r in fresh)}")
         lines += [f"- {row['id']} nicht bestanden: {row['question']}" for row in fresh if not passed(row)]
+    if version(old) != version(new):
+        lines.append(f"\nAchtung: Goldset-Version {version(old)} gegen {version(new)}. Geänderte Fälle prüfen "
+                     "nach anderen Regeln, ihre Unterschiede sagen nichts über Code oder Modell.")
     return lines, bool(worse)
 
 

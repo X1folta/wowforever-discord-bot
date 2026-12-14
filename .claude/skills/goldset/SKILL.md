@@ -26,6 +26,6 @@ Das Goldset (`eval/goldset.jsonl`) enthält echte Fragen der Freunde und gezielt
    - Jeden Rückschritt einzeln ansehen: echte Verschlechterung oder Schwankung des Modells? Als Schwankung gilt ein Fall nur, wenn er in früheren Läufen schon wechselte. Im Zweifel den Fall erneut prüfen, statt zu raten.
    - Verschlechtert eine Änderung das Goldset, die Änderung zurücknehmen oder dem Nutzer die Abwägung vorlegen. Nicht als Erfolg melden.
    - Bericht an den Nutzer: Kennzahlen vorher und jetzt, Rückschritte und Verbesserungen mit Ursache, Kosten des Laufs.
-6. **Neue Fälle.** Kommt mit der Änderung ein neuer Fragetyp dazu, vor dem Lauf passende Fälle in `eval/goldset.jsonl` ergänzen. Felder: `route`, `expected`, `contains`, `not_contains`, `sql_contains`, `must_refuse`, `refusal_open`.
+6. **Neue Fälle.** Kommt mit der Änderung ein neuer Fragetyp dazu, vor dem Lauf passende Fälle in `eval/goldset.jsonl` ergänzen. Felder: `route`, `expected`, `contains`, `contains_any`, `not_contains`, `sql_contains`, `must_refuse`, `refusal_open`. Ein Eintrag in `contains` darf eine Liste gleichwertiger Schreibweisen sein (DE und EN), `contains_any` verlangt mindestens einen von mehreren Fakten, als `{"min": n, "facts": [...]}` mindestens n. Bei jeder Änderung an Fällen oder Prüfregeln `GOLDSET_VERSION` in `eval/run_eval.py` erhöhen.
 
 Zwischenstände, die nicht als Vergleichsbasis dienen, nicht löschen, sondern dem Nutzer nennen. Er entscheidet selbst darüber.

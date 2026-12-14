@@ -22,10 +22,17 @@ from wowbot.retrieval import Retriever
 from wowbot.sql_tools import SqlRunner
 
 HERE = Path(__file__).parent
+# Bei jeder Änderung an Fällen oder Prüfregeln erhöhen, ältere Läufe behalten ihre Version.
+GOLDSET_VERSION = 2
 
 
 def ratio(values: list[bool]) -> float | None:
     return round(sum(values) / len(values), 3) if values else None
+
+
+def mentions(answer: str, fact: str | list[str]) -> bool:
+    """Ein Fakt ist ein Wort oder eine Liste gleichwertiger Schreibweisen (DE und EN)."""
+    return any(text in answer for text in ([fact] if isinstance(fact, str) else fact))
 
 
 def score(case: dict, state: dict, expected_count: int | None) -> dict:
@@ -39,7 +46,12 @@ def score(case: dict, state: dict, expected_count: int | None) -> dict:
     if not case.get("refusal_open"):
         checks["refusal"] = bool(state.get("answered")) != bool(case.get("must_refuse"))
     if "contains" in case:
-        checks["contains"] = all(text in answer for text in case["contains"])
+        checks["contains"] = all(mentions(answer, fact) for fact in case["contains"])
+    if "contains_any" in case:
+        # Liste von Fakten (min 1) oder {"min": n, "facts": [...]}.
+        spec = case["contains_any"]
+        facts, needed = (spec, 1) if isinstance(spec, list) else (spec["facts"], spec.get("min", 1))
+        checks["contains_any"] = sum(mentions(answer, fact) for fact in facts) >= needed
     if "not_contains" in case:
         checks["not_contains"] = not any(text in answer for text in case["not_contains"])
     if "sql_contains" in case:
@@ -100,8 +112,9 @@ async def main() -> None:
 
     summary = {
         name: ratio([r["checks"][name] for r in results if name in r["checks"]])
-        for name in ("route", "recall", "refusal", "contains", "not_contains", "sql", "not_sql", "count")
+        for name in ("route", "recall", "refusal", "contains", "contains_any", "not_contains", "sql", "not_sql", "count")
     }
+    summary["goldset_version"] = GOLDSET_VERSION
     summary["all_checks"] = ratio([all(r["checks"].values()) for r in results])
     summary["latency_avg_s"] = round(sum(r["latency_s"] for r in results) / len(results), 2)
     summary["cost_total_usd"] = round(sum(r["cost_usd"] for r in results), 5)
