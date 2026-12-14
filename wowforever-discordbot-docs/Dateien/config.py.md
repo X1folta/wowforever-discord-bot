@@ -14,3 +14,5 @@ Zentrale Einstellungen aus Umgebungsvariablen und `.env`.
 - Genutzt von: [[bot-main.py]], [[run.py]], [[facts.py]], [[wiki_links.py]], [[run_eval.py]]
 
 `env_ignore_empty=True` behandelt leere Werte wie fehlende. Ohne das scheiterte der Start an einer leeren `DISCORD_GUILD_ID`.
+
+`PRICES` enthält die Preise pro Modell mit Quelle und Abrufdatum, `DAILY_BUDGET_USD` das Tagesbudget pro Person. Siehe [[ADR-015 Agent-Läufe mit Protokoll und Tagesbudget]].

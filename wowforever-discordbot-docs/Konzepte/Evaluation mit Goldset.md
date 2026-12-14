@@ -16,9 +16,12 @@ tags:
 | recall | Erwartete Entität unter den Treffern |
 | refusal | Absage genau dann, wenn sie erwartet ist |
 | contains, sql, count | Inhalte und Zählwert aus der Datenbank |
+| contains_any | Mindestens `min` von mehreren Fakten, für offene Lore-Fragen |
 | not_contains, not_sql | Dinge, die nicht vorkommen dürfen, etwa eine falsche Zone |
 
-**Stand 2026-11-04:** 47 von 51 Fragen bestanden, im Schnitt rund 4 Sekunden, rund 3.3 Cent. Offen sind allgemeine Wissensfragen mit Retail-Text und eine schwankende Route.
+**Stand 2026-12-14, Version 2:** 63 von 72 Fragen bestanden, im Schnitt rund 4 Sekunden, rund 6.8 Cent für den ganzen Lauf. Offen sind vor allem Wiki-Fragen, deren Antwort je nach Lauf andere Details nennt.
+
+**Versionen:** Jede Änderung an Fällen oder Prüfregeln erhöht `GOLDSET_VERSION`. Läufe verschiedener Versionen vergleicht `compare.py` mit Warnung. Liegt ein Rückschritt nahe, läuft derselbe Goldset mit dem vorherigen Commit in einem separaten Worktree auf derselben Datenbank, um Daten- und Codeänderung zu trennen, siehe [[ADR-014 Goldset-Prüfungen mit Alternativen]].
 
 **Grenzen:** Kleines, selbst geschriebenes Set. Faithfulness per LLM-as-Judge und echte Fragen der Freunde fehlen noch.
 

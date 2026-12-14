@@ -36,6 +36,17 @@ Ingest und Abfrage sind getrennt. Der Ingest lädt die Quellen, erkennt Änderun
 
 Antwort, Tokens und Latenz jeder Anfrage werden in `answers` gespeichert. Details: [Abfrage-Ablauf](<wowforever-discordbot-docs/Architektur/Abfrage-Ablauf.md>), [Ingest-Ablauf](<wowforever-discordbot-docs/Architektur/Ingest-Ablauf.md>), [Datenmodell](<wowforever-discordbot-docs/Architektur/Datenmodell.md>).
 
+## Agent-Funktionen
+
+- **Protokoll:** Jede Anfrage ist genau ein Run in `agent_runs` mit Art, Status, Tokens und Kosten. Die Kosten kommen pro Aufruf aus einer Preistabelle in `config.py`. Ein Modell ohne Preis startet nicht. Admins sehen die letzten Runs mit `/protokoll`.
+- **Tagesbudget:** `DAILY_BUDGET_USD` pro Person, ab Mitternacht Schweizer Zeit. Danach sagt der Bot ohne LLM-Aufruf ab. Im eigenen Thread nur einmal pro Tag, danach bleibt er still. Admins sind ausgenommen.
+- **Verwalter mit Freigabe:** Aufträge wie Event, Umfrage oder Erinnerung laufen als LangGraph-Graph `plan → await_approval → execute → record`. `interrupt()` wartet auf den Klick, ein Postgres-Checkpointer hält den Zustand über Neustarts. Freigeben darf die auftraggebende Person oder ein Admin, nach 5 Minuten läuft der Vorschlag ab. Innerhalb von 30 Minuten lässt sich die Aktion zurücknehmen.
+- **Schrittanzeige:** `/frag` streamt die Knoten des Graphen und zeigt den aktuellen Schritt, höchstens eine Bearbeitung pro Sekunde.
+- **Unsicherheit:** Stützen die Quellen eine Antwort nur teilweise, steht ein Hinweis in der Sprache der Frage darunter.
+- **Wiederholungen:** Bei Überlastung, Rate-Limit und Timeout bis zu drei Versuche, jeder Fehlversuch im Log und im Run. Danach eine klare Meldung.
+
+Begründungen: ADR-015 bis ADR-019 in `wowforever-discordbot-docs/Entscheidungen/`.
+
 ## Projektstruktur
 
 ```
@@ -44,6 +55,7 @@ src/wowbot/
   ingest/     Loader für QuestieDB, CMaNGOS, Wiki und Forever-Client
   db/         schema.sql mit Tabellen, Views und Leserolle
   graph.py    Abfrage als LangGraph-Zustandsgraph
+  agent_runs.py  Protokoll, Kosten, Budget und Wiederholungen
   retrieval.py, sql_tools.py, places.py, links.py, cards.py
 eval/         Goldset, Evaluationslauf und Vergleich
 tests/        pytest
@@ -98,18 +110,20 @@ python eval/run_eval.py    # Lauf gegen API und Datenbank, Ergebnis in eval/resu
 python eval/compare.py     # vergleicht die zwei neuesten Läufe
 ```
 
+Ein Eintrag in `contains` darf gleichwertige Schreibweisen in DE und EN haben, offene Lore-Fragen prüfen mit `contains_any` mehrere Fakten. Jede Änderung an Fällen oder Regeln erhöht die Goldset-Version, ältere Läufe werden nicht neu bewertet. Belegläufe für Entscheidungen liegen in `eval/baselines/`.
+
 `compare.py` vergleicht Fall für Fall und endet mit Exit-Code 1, sobald ein vorher bestandener Fall scheitert. Ein Durchschnitt allein verdeckt Rückschritte: Einmal stieg der Gesamtwert von 0.909 auf 0.915, während drei Fälle schlechter wurden.
 
-Letzter Lauf:
+Letzter Lauf (Goldset Version 2, 14.12.2026, neue Vergleichsbasis):
 
 | Kennzahl | Wert |
 |---|---|
-| Alle Prüfungen bestanden | 64 von 72 (89 %) |
+| Alle Prüfungen bestanden | 63 von 72 (87.5 %) |
 | Route | 100 % |
 | Recall der erwarteten Entitäten | 87.5 % |
-| Absage korrekt | 97 % |
-| Latenz im Schnitt | 4.1 s |
-| Kosten für den ganzen Lauf | 0.065 USD |
+| Absage korrekt | 100 % |
+| Latenz im Schnitt | 4.0 s |
+| Kosten für den ganzen Lauf | 0.068 USD |
 
 Das Set ist klein und teilweise selbst geschrieben. Grenzen und offene Punkte: [Evaluation mit Goldset](<wowforever-discordbot-docs/Konzepte/Evaluation mit Goldset.md>).
 
@@ -119,6 +133,8 @@ Modellausgaben, Nutzerfragen und Spieldaten gelten als nicht vertrauenswürdig.
 
 - **Text-to-SQL:** Nur ein einzelnes SELECT auf eine Positivliste von Views, höchstens 30 Zeilen, Transaktion `READ ONLY` mit 3 s Timeout, eigene Leserolle. Mehrere Anweisungen lehnt das Extended Protocol ab. Siehe [Text-to-SQL-Absicherung](<wowforever-discordbot-docs/Konzepte/Text-to-SQL-Absicherung.md>).
 - **Export:** Führt Lua-Code aus einem fremden Repo aus, deshalb in einem Container ohne Netzwerk und mit schreibgeschütztem Dateisystem.
+- **Verwalter:** Das Modell wählt nur eine feste Aktion, ausgeführt wird erst nach Klick der auftraggebenden Person oder eines Admins. Personen kommen nur aus echten Erwähnungen.
+- **Kosten:** Tagesbudget pro Person, geprüft vor jedem LLM-Aufruf.
 - **Korrekturen:** Nutzer können Antworten melden. In den Prompt gelangen sie erst nach Freigabe durch einen Admin.
 
 ## Entwicklung mit Claude Code

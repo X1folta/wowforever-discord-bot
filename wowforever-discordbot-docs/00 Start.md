@@ -22,14 +22,14 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch a
 
 **Abfrage:** [[graph.py]], [[corrections.py]], [[commands.py]], [[places.py]], [[retrieval.py]], [[sql_tools.py]], [[llm.py]], [[links.py]], [[cards.py]], [[provenance.py]], [[embeddings.py]]
 
-**Discord:** [[bot-main.py]], [[bot-messages.py]]
+**Discord:** [[bot-main.py]], [[bot-messages.py]], [[steward_flow.py]], [[progress.py]]
 
-**Grundlagen:** [[config.py]], [[db-init.py]], [[schema.sql]]
+**Grundlagen:** [[config.py]], [[agent_runs.py]], [[db-init.py]], [[schema.sql]]
 
 **Betrieb und Tests:** [[Dockerfile]], [[docker-compose.yml]], [[deploy.sh]], [[run_eval.py]], [[goldset.jsonl]], [[Testsuite]]
 
 ## Konzepte
-[[Hybrid-Suche]], [[Reciprocal Rank Fusion]], [[Text-to-SQL-Absicherung]], [[Hash-basierter Ingest]], [[Strukturierte Ausgaben]], [[LangGraph-Zustandsgraph]], [[Prompt Injection]], [[Discord-Interaktionen]], [[Quellenstatus]], [[Ortsprüfung]], [[Bestätigte Fakten]], [[Evaluation mit Goldset]], [[Embeddings mit bge-m3]]
+[[Hybrid-Suche]], [[Reciprocal Rank Fusion]], [[Text-to-SQL-Absicherung]], [[Hash-basierter Ingest]], [[Strukturierte Ausgaben]], [[LangGraph-Zustandsgraph]], [[Prompt Injection]], [[Discord-Interaktionen]], [[Quellenstatus]], [[Ortsprüfung]], [[Bestätigte Fakten]], [[Evaluation mit Goldset]], [[Embeddings mit bge-m3]], [[Agent-Läufe und Budget]], [[Freigabe mit Interrupt]]
 
 ## Entscheidungen
-[[ADR-001 Wowhead-Daten ausschliessen]], [[ADR-002 Haiku als Start-LLM]], [[ADR-003 Suchtext und Fakten trennen]], [[ADR-004 Wiki-Seiten nach Version wählen]], [[ADR-005 Ausführung im isolierten Container]], [[ADR-006 Volltextsuche statt echtem BM25]], [[ADR-007 Orte im Code auflösen]], [[ADR-008 Wiki-Text mit Versionsgewicht]], [[ADR-009 Fakten nur nach Admin-Freigabe]]
+[[ADR-001 Wowhead-Daten ausschliessen]], [[ADR-002 Haiku als Start-LLM]], [[ADR-003 Suchtext und Fakten trennen]], [[ADR-004 Wiki-Seiten nach Version wählen]], [[ADR-005 Ausführung im isolierten Container]], [[ADR-006 Volltextsuche statt echtem BM25]], [[ADR-007 Orte im Code auflösen]], [[ADR-008 Wiki-Text mit Versionsgewicht]], [[ADR-009 Fakten nur nach Admin-Freigabe]], [[ADR-010 Wissen und Nutzerdaten trennen]], [[ADR-011 Dropchancen aus CMaNGOS]], [[ADR-012 Spielwerte aus Client und CMaNGOS]], [[ADR-013 Projektregeln als Hooks und Skill]], [[ADR-014 Goldset-Prüfungen mit Alternativen]], [[ADR-015 Agent-Läufe mit Protokoll und Tagesbudget]], [[ADR-016 Verwalter als Graph mit Freigabe]], [[ADR-017 Eigene Wiederholungen statt SDK]], [[ADR-018 Schrittanzeige statt Token-Streaming]], [[ADR-019 Unsicherheit in der Antwort ausweisen]]

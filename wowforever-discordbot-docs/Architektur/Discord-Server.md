@@ -32,7 +32,7 @@ Die Rolle `Gründervater` vergibt nur ein Admin von Hand. Sie schaltet den priva
 - **Mitreden:** `src/wowbot/bot/chat.py` reagiert selten und meist nur mit einem Emoji, mit Pausen pro Kanal.
 
 ## Verwalter
-`src/wowbot/bot/steward.py` nimmt von Admins Aufträge in normaler Sprache an: Event, Umfrage, Ankündigung, Erinnerung, Verlies, Schaf, Murloc-Fluch und Freilassen. Das Modell wählt nur eine dieser festen Aktionen aus. Die Grenzen liegen im Code: Personen kommen nur aus echten Erwähnungen, ein Ping an alle nur aus dem Text des Admins, Strafen dauern höchstens 60 Minuten, und ausgeführt wird erst nach dem Klick der Person, die den Auftrag gab.
+`src/wowbot/bot/steward.py` nimmt von Admins Aufträge in normaler Sprache an: Event, Umfrage, Ankündigung, Erinnerung, Verlies, Schaf, Murloc-Fluch und Freilassen. Das Modell wählt nur eine dieser festen Aktionen aus. Die Grenzen liegen im Code: Personen kommen nur aus echten Erwähnungen, ein Ping an alle nur aus dem Text des Admins, Strafen dauern höchstens 60 Minuten, und ausgeführt wird erst nach dem Klick der Person, die den Auftrag gab, oder eines Admins. Der Ablauf ist ein eigener Graph mit Freigabe, persistenten Buttons, Ablauf nach 5 Minuten und Rücknahme innerhalb von 30 Minuten, siehe [[Freigabe mit Interrupt]] und [[ADR-016 Verwalter als Graph mit Freigabe]].
 
 Beim Murloc-Fluch sendet Findus den übersetzten Text per Webhook unter dem Namen der Person und löscht erst danach das Original. Nachrichten mit Anhängen bleiben stehen. Der Originaltext wird nirgends gespeichert.
 

@@ -16,7 +16,9 @@ Definiert in [[schema.sql]].
 | `wiki_links` | Geprüfte Wiki-Seiten, `url` ist `NULL`, wenn keine passt |
 | `zones` | Zonen-ID und lesbarer Name |
 | `areas` | Gebiete aus dem Spielclient mit deutschem Namen und Hauptzone, nur für die [[Ortsprüfung]] |
-| `answers` | Frage, Antwort, Sprache, Quellen, Tokens, Latenz |
+| `answers` | Frage, Antwort, Sprache, Quellen, Tokens, Latenz, `run_id` auf den Run |
+| `agent_runs` | Ein Eintrag pro Anfrage: Art, Status, Auftraggeber, Freigeber, Aktion mit Umkehrung, Tokens, Kosten, Fehlversuche, siehe [[Agent-Läufe und Budget]] |
+| `checkpoint*` | Zustand des Verwalter-Graphen, angelegt von `langgraph-checkpoint-postgres`, siehe [[Freigabe mit Interrupt]] |
 | `feedback` | 👍 und 👎 pro Antwort und Nutzer |
 | `reports`, `report_votes` | Meldungen und wer sie gemeldet hat, siehe [[Bestätigte Fakten]] |
 | `confirmed_facts` | Von Admins bestätigte Aussagen |
@@ -28,3 +30,4 @@ Definiert in [[schema.sql]].
 - HNSW auf `embedding` für Vektorsuche
 - GIN auf `fts` für Volltext
 - GIN mit Trigrammen auf den Namen für Tippfehler
+- `agent_runs (requested_by, created_at)` für das Tagesbudget, Teilindex auf offene Vorschläge
