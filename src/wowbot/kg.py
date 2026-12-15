@@ -89,6 +89,8 @@ class Node:
     source: Source
     source_ref: str | None = None
     props: dict = field(default_factory=dict, hash=False)
+    # Version der Quelle, etwa Commit-Hash. Leer, wenn die Quelle keine liefert.
+    source_version: str | None = None
 
     def __post_init__(self):
         parse_id(self.id)
@@ -110,6 +112,7 @@ class Edge:
     dst: str
     source: Source
     props: dict = field(default_factory=dict, hash=False)
+    source_version: str | None = field(default=None, compare=False)
 
     def __post_init__(self):
         try:

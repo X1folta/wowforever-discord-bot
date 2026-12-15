@@ -35,6 +35,7 @@ def data(**changes) -> SourceData:
         recipes=[(3000, 9999, 1)],
         trainer_spells=[(7, 3000, "Bolt of Cloth", 100, 10)],
         item_teaches=[],
+        cmangos_version="cm1",
         facts=[(5, "Rak'shiri ist in Forever eine Katze.", "npc:10200"), (6, "Gibt es nicht.", "npc:424242")],
     )
     return replace(base, **changes)
@@ -105,6 +106,34 @@ def test_pet_stats_stored_with_source():
                      "health": 3758, "source": "cmangos", "note": PET_NOTE}
     family = by_key(build(data()).edges)[("npc:10200", "pet_family", "family:2", "cmangos")]
     assert family.props == {"tameable": True}
+
+
+def test_source_version_from_each_source():
+    graph = build(data())
+    nodes, edges = {n.id: n for n in graph.nodes}, by_key(graph.edges)
+    assert nodes["npc:10200"].source_version == "c1"
+    assert edges[("npc:10200", "spawns_in", "zone:618", "questie")].source_version == "c1"
+    assert edges[("npc:10200", "drops", "item:4580", "cmangos")].source_version == "cm1"
+    assert edges[("npc:7", "teaches", "spell:3000", "cmangos")].source_version == "cm1"
+    # Client, bestätigte Fakten und Questie-Zonen liefern keine Version, das Feld bleibt leer.
+    assert nodes["zone:618"].source_version is None and nodes["fact:5"].source_version is None
+    assert edges[("item:4581", "reagent_of", "spell:3000", "client")].source_version is None
+    assert edges[("quest:101", "rewards_item", "item:4580", "questie")].source_version is None
+
+
+def test_unversioned_rows_counted_per_source():
+    counts = build(data()).unversioned()
+    assert counts["nodes"]["client"] >= 1 and counts["edges"]["client"] == 3
+    # Questie ohne Version: nur die Belohnung aus entities.facts. Beide Fakten werden Knoten.
+    assert counts["edges"]["questie"] == 1 and counts["nodes"]["confirmed"] == 2
+    assert "cmangos" not in counts["edges"]
+
+
+def test_new_source_version_updates_row():
+    nodes, edges, skipped = rows_of(build(data()))
+    plan = plan_changes(nodes, edges, build(data(cmangos_version="cm2")), skipped)
+    assert plan.edge_updates and all(row[3] == "cmangos" for row in plan.edge_updates)
+    assert not plan.node_updates and not plan.edge_inserts
 
 
 def test_quest_relations():

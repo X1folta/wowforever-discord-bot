@@ -611,12 +611,16 @@ ALTER TABLE kg_edges ADD CONSTRAINT kg_edges_trust_check CHECK (trust IN ('confi
 ALTER TABLE kg_skipped DROP CONSTRAINT IF EXISTS kg_skipped_source_check;
 ALTER TABLE kg_skipped ADD CONSTRAINT kg_skipped_source_check CHECK (source IN ('confirmed', 'client', 'questie', 'cmangos', 'wiki', 'derived'));
 
+-- Version der Quelle pro Zeile, etwa Commit-Hash. Leer, wenn die Quelle keine liefert.
+ALTER TABLE kg_nodes ADD COLUMN IF NOT EXISTS source_version text;
+ALTER TABLE kg_edges ADD COLUMN IF NOT EXISTS source_version text;
+
 -- Optionaler Bezug auf einen Knoten, etwa npc:10200. Nur Fakten mit Bezug werden Kanten im Graphen.
 ALTER TABLE confirmed_facts ADD COLUMN IF NOT EXISTS entity_id text;
 
 -- Lesezugriff auf den Graphen für Bot und MCP-Server über die Leserolle. Text-to-SQL sieht sie nicht.
 CREATE OR REPLACE VIEW bot_read.kg_nodes AS
-SELECT id, type, name_en, name_de, props, source, source_ref, updated_at, trust FROM kg_nodes;
+SELECT id, type, name_en, name_de, props, source, source_ref, updated_at, trust, source_version FROM kg_nodes;
 CREATE OR REPLACE VIEW bot_read.kg_edges AS
-SELECT src, rel, dst, props, source, updated_at, trust FROM kg_edges;
+SELECT src, rel, dst, props, source, updated_at, trust, source_version FROM kg_edges;
 GRANT SELECT ON bot_read.kg_nodes, bot_read.kg_edges TO wowbot_reader;

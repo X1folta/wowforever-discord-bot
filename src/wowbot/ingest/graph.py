@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 
 from wowbot.config import Settings
 from wowbot.db import apply_schema, connect
-from wowbot.ingest.cmangos_loot import DUMP_NAME, as_dicts, read_dump
+from wowbot.ingest.cmangos_loot import COMMIT as CMANGOS_COMMIT, DUMP_NAME, as_dicts, read_dump
 from wowbot.kg import SOURCE_PRIORITY, Edge, Node, NodeType, Relation, Source, node_id
 
 log = logging.getLogger(__name__)
@@ -45,6 +45,7 @@ class SourceData:
     trainer_spells: list[tuple]  # npc_id, spell_id, spell_name, cost, req_level
     item_teaches: list[tuple]    # item_id, spell_id
     facts: list[tuple] = field(default_factory=list)  # id, statement, entity_id
+    cmangos_version: str | None = None  # Commit des classic-db-Dumps
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,10 @@ class Graph:
     def skipped_by_relation(self) -> dict[str, int]:
         return dict(Counter(f"{entry.key[1]}/{entry.key[3]}" for entry in self.skipped))
 
+    def unversioned(self) -> dict[str, dict[str, int]]:
+        return {"nodes": dict(Counter(n.source.value for n in self.nodes if n.source_version is None)),
+                "edges": dict(Counter(e.source.value for e in self.edges if e.source_version is None))}
+
 
 class _Builder:
     def __init__(self):
@@ -75,28 +80,29 @@ class _Builder:
         self.edges: dict[tuple, Edge] = {}
 
     def node(self, kind: NodeType, game_id: int, name_en: str | None, name_de: str | None, source: Source,
-             source_ref: str | None = None, **props) -> None:
+             source_ref: str | None = None, *, source_version: str | None = None, **props) -> None:
         if not name_en:
             return
         nid = node_id(kind, game_id)
-        self.candidates[nid][source] = (name_en, name_de or None, source_ref)
+        self.candidates[nid][source] = (name_en, name_de or None, source_ref, source_version)
         self.props[nid].update({key: value for key, value in props.items() if value is not None})
 
-    def edge(self, src: str, rel: Relation, dst: str, source: Source, **props) -> None:
-        edge = Edge(src, rel, dst, source, props)
+    def edge(self, src: str, rel: Relation, dst: str, source: Source, *, source_version: str | None = None,
+             **props) -> None:
+        edge = Edge(src, rel, dst, source, props, source_version)
         self.edges.setdefault(edge.key, edge)
 
     def finish(self) -> Graph:
         nodes = []
         for nid, by_source in self.candidates.items():
             ordered = sorted(by_source, key=SOURCE_PRIORITY.index)
-            name_en, name_de, ref = by_source[ordered[0]]
+            name_en, name_de, ref, version = by_source[ordered[0]]
             props = dict(self.props[nid])
             other = {src.value: {"en": en, "de": de} for src in ordered[1:]
-                     for en, de, _ in [by_source[src]] if (en, de) != (name_en, name_de)}
+                     for en, de, *_ in [by_source[src]] if (en, de) != (name_en, name_de)}
             if other:
                 props["other_names"] = other
-            nodes.append(Node(nid, name_en, name_de, ordered[0], ref, props))
+            nodes.append(Node(nid, name_en, name_de, ordered[0], ref, props, version))
         ids = {node.id for node in nodes}
         edges, skipped = [], []
         for edge in self.edges.values():
@@ -135,17 +141,18 @@ def _add_entities(b: _Builder, data: SourceData) -> None:
     Q = Source.QUESTIE
     for kind, game_id, name_en, name_de, d, commit in data.entities:
         if kind == "npc":
-            b.node(NodeType.NPC, game_id, name_en, name_de, Q, commit, min_level=d.get("minLevel"),
-                   max_level=d.get("maxLevel"), rank=d.get("rank"), zone_id=d.get("zoneID"),
+            b.node(NodeType.NPC, game_id, name_en, name_de, Q, commit, source_version=commit,
+                   min_level=d.get("minLevel"), max_level=d.get("maxLevel"), rank=d.get("rank"), zone_id=d.get("zoneID"),
                    health=d.get("minLevelHealth"))
         elif kind == "quest":
-            b.node(NodeType.QUEST, game_id, name_en, name_de, Q, commit, level=d.get("questLevel"),
-                   required_level=d.get("requiredLevel"), zone_id=d.get("zoneOrSort"))
+            b.node(NodeType.QUEST, game_id, name_en, name_de, Q, commit, source_version=commit,
+                   level=d.get("questLevel"), required_level=d.get("requiredLevel"), zone_id=d.get("zoneOrSort"))
         elif kind == "item":
-            b.node(NodeType.ITEM, game_id, name_en, name_de, Q, commit, item_level=d.get("itemLevel"),
-                   required_level=d.get("requiredLevel"))
+            b.node(NodeType.ITEM, game_id, name_en, name_de, Q, commit, source_version=commit,
+                   item_level=d.get("itemLevel"), required_level=d.get("requiredLevel"))
         elif kind == "object":
-            b.node(NodeType.OBJECT, game_id, name_en, name_de, Q, commit, zone_id=d.get("zoneID"))
+            b.node(NodeType.OBJECT, game_id, name_en, name_de, Q, commit, source_version=commit,
+                   zone_id=d.get("zoneID"))
         else:
             continue
         me = node_id(kind, game_id)
@@ -153,53 +160,56 @@ def _add_entities(b: _Builder, data: SourceData) -> None:
         if kind in ("npc", "object"):
             spawns = d.get("spawns") if isinstance(d.get("spawns"), dict) else {}
             for zone, points in spawns.items():
-                b.edge(me, Relation.SPAWNS_IN, node_id(NodeType.ZONE, int(zone)), Q, count=len(points or []))
+                b.edge(me, Relation.SPAWNS_IN, node_id(NodeType.ZONE, int(zone)), Q, source_version=commit,
+                       count=len(points or []))
 
         if kind == "quest":
             started = d.get("startedBy") or []
             for position, kind_of in enumerate((NodeType.NPC, NodeType.OBJECT, NodeType.ITEM)):
                 for giver in _ids(started[position] if position < len(started) else None):
-                    b.edge(node_id(kind_of, giver), Relation.STARTS_QUEST, me, Q)
+                    b.edge(node_id(kind_of, giver), Relation.STARTS_QUEST, me, Q, source_version=commit)
             finished = d.get("finishedBy") or []
             for position, kind_of in enumerate((NodeType.NPC, NodeType.OBJECT)):
                 for taker in _ids(finished[position] if position < len(finished) else None):
-                    b.edge(node_id(kind_of, taker), Relation.ENDS_QUEST, me, Q)
+                    b.edge(node_id(kind_of, taker), Relation.ENDS_QUEST, me, Q, source_version=commit)
             # preQuestSingle: eine davon reicht, preQuestGroup: alle nötig.
             for pre in _ids(d.get("preQuestSingle")):
-                b.edge(me, Relation.REQUIRES_QUEST, node_id(NodeType.QUEST, pre), Q, mode="any")
+                b.edge(me, Relation.REQUIRES_QUEST, node_id(NodeType.QUEST, pre), Q, source_version=commit, mode="any")
             # Negative Einträge sind laut Questie ebenfalls Pflicht, nur ohne exclusiveTo-Prüfung.
             for pre in _ids(d.get("preQuestGroup")):
                 extra = {"exclusive_check": False} if pre < 0 else {}
-                b.edge(me, Relation.REQUIRES_QUEST, node_id(NodeType.QUEST, abs(pre)), Q, mode="all", **extra)
+                b.edge(me, Relation.REQUIRES_QUEST, node_id(NodeType.QUEST, abs(pre)), Q, source_version=commit, mode="all", **extra)
             following = d.get("nextQuestInChain")
             if isinstance(following, int) and following > 0:
-                b.edge(me, Relation.NEXT_QUEST, node_id(NodeType.QUEST, following), Q)
+                b.edge(me, Relation.NEXT_QUEST, node_id(NodeType.QUEST, following), Q, source_version=commit)
             objectives = d.get("objectives") or []
             for position, kind_of in enumerate((NodeType.NPC, NodeType.OBJECT, NodeType.ITEM)):
                 for target in _first_ids(objectives[position] if position < len(objectives) else None):
-                    b.edge(node_id(kind_of, target), Relation.OBJECTIVE_OF, me, Q)
+                    b.edge(node_id(kind_of, target), Relation.OBJECTIVE_OF, me, Q, source_version=commit)
             # Kill-Credit: [[NPC-IDs], Basis-NPC, Text, ...]
             for credit in (objectives[4] if len(objectives) > 4 and isinstance(objectives[4], list) else []):
                 if isinstance(credit, list) and credit:
                     for target in _ids(credit[0]):
-                        b.edge(node_id(NodeType.NPC, target), Relation.OBJECTIVE_OF, me, Q)
+                        b.edge(node_id(NodeType.NPC, target), Relation.OBJECTIVE_OF, me, Q, source_version=commit)
 
         if kind == "item":
             for npc in _ids(d.get("npcDrops")):
-                b.edge(node_id(NodeType.NPC, npc), Relation.DROPS, me, Q)
+                b.edge(node_id(NodeType.NPC, npc), Relation.DROPS, me, Q, source_version=commit)
             for obj in _ids(d.get("objectDrops")):
-                b.edge(node_id(NodeType.OBJECT, obj), Relation.DROPS, me, Q)
+                b.edge(node_id(NodeType.OBJECT, obj), Relation.DROPS, me, Q, source_version=commit)
             for container in _ids(d.get("itemDrops")):
-                b.edge(node_id(NodeType.ITEM, container), Relation.DROPS, me, Q)
+                b.edge(node_id(NodeType.ITEM, container), Relation.DROPS, me, Q, source_version=commit)
             for npc in _ids(d.get("vendors")):
-                b.edge(me, Relation.SOLD_BY, node_id(NodeType.NPC, npc), Q)
+                b.edge(me, Relation.SOLD_BY, node_id(NodeType.NPC, npc), Q, source_version=commit)
 
 
 def build(data: SourceData) -> Graph:
     b = _Builder()
     _add_entities(b, data)
     C, CM = Source.CLIENT, Source.CMANGOS
+    cm = data.cmangos_version
 
+    # Belohnungen stammen aus entities.facts, dort ist kein Commit gespeichert. Ebenso bei zones.
     for quest, item in data.quest_rewards:
         b.edge(node_id(NodeType.QUEST, quest), Relation.REWARDS_ITEM, node_id(NodeType.ITEM, item), Source.QUESTIE)
     for game_id, name_en, name_de, quality, item_level, required_level in data.client_items:
@@ -215,7 +225,7 @@ def build(data: SourceData) -> Graph:
         b.node(NodeType.FAMILY, game_id, name_en, name_de, C, "CreatureFamily")
 
     for npc, family, tameable in data.cm_npcs:
-        b.edge(node_id(NodeType.NPC, npc), Relation.PET_FAMILY, node_id(NodeType.FAMILY, family), CM,
+        b.edge(node_id(NodeType.NPC, npc), Relation.PET_FAMILY, node_id(NodeType.FAMILY, family), CM, source_version=cm,
                tameable=tameable)
         if tameable and npc in data.creatures:
             b.props[node_id(NodeType.NPC, npc)]["pet_stats"] = _pet_stats(data.creatures[npc])
@@ -228,7 +238,7 @@ def build(data: SourceData) -> Graph:
              "quest_only": quest_only})
     for (src, dst), ways in chances.items():
         ways.sort(key=lambda w: (w["via"], -w["chance_percent"], w["min_count"], w["max_count"], w["quest_only"]))
-        b.edge(src, Relation.DROPS, dst, CM, chances=ways)
+        b.edge(src, Relation.DROPS, dst, CM, source_version=cm, chances=ways)
 
     spells_used = {spell for spell, *_ in data.reagents} | {spell for spell, *_ in data.recipes}
     for spell, item, count in data.reagents:
@@ -238,12 +248,12 @@ def build(data: SourceData) -> Graph:
             b.edge(node_id(NodeType.SPELL, spell), Relation.CREATES, node_id(NodeType.ITEM, item), C, count=count)
     for npc, spell, name, cost, level in data.trainer_spells:
         spells_used.add(spell)
-        b.node(NodeType.SPELL, spell, name, None, CM, "npc_trainer")
-        b.edge(node_id(NodeType.NPC, npc), Relation.TEACHES, node_id(NodeType.SPELL, spell), CM,
+        b.node(NodeType.SPELL, spell, name, None, CM, "npc_trainer", source_version=cm)
+        b.edge(node_id(NodeType.NPC, npc), Relation.TEACHES, node_id(NodeType.SPELL, spell), CM, source_version=cm,
                cost_copper=cost, required_level=level)
     for item, spell in data.item_teaches:
         spells_used.add(spell)
-        b.edge(node_id(NodeType.ITEM, item), Relation.TEACHES, node_id(NodeType.SPELL, spell), CM)
+        b.edge(node_id(NodeType.ITEM, item), Relation.TEACHES, node_id(NodeType.SPELL, spell), CM, source_version=cm)
     for spell in spells_used:
         if spell in data.spell_names:
             name_en, name_de = data.spell_names[spell]
@@ -265,9 +275,9 @@ def _json(value: dict) -> str:
 
 
 def rows_of(graph: Graph) -> tuple[dict[str, tuple], dict[tuple, tuple], dict[tuple, tuple]]:
-    nodes = {n.id: (n.type.value, n.name_en, n.name_de, _json(n.props), n.source.value, n.source_ref, n.trust.value)
-             for n in graph.nodes}
-    edges = {e.key: (_json(e.props), e.trust.value) for e in graph.edges}
+    nodes = {n.id: (n.type.value, n.name_en, n.name_de, _json(n.props), n.source.value, n.source_ref, n.trust.value,
+                    n.source_version) for n in graph.nodes}
+    edges = {e.key: (_json(e.props), e.trust.value, e.source_version) for e in graph.edges}
     skipped = {entry.key: (entry.reason, list(entry.missing)) for entry in graph.skipped}
     return nodes, edges, skipped
 
@@ -344,25 +354,26 @@ def read_creatures(dump: Path) -> dict[int, dict]:
 def read_sources(conn, dump: Path) -> SourceData:
     values = {name: conn.execute(sql).fetchall() for name, sql in READ_SQL.items()}
     values["spell_names"] = {row[0]: (row[1], row[2]) for row in values["spell_names"]}
-    return SourceData(**values, creatures=read_creatures(dump))
+    # Der Dump kommt aus diesem festen Commit, siehe cmangos_loot.download.
+    return SourceData(**values, creatures=read_creatures(dump), cmangos_version=CMANGOS_COMMIT)
 
 
 def read_graph(conn) -> tuple[dict, dict, dict]:
-    nodes = {row[0]: (row[1], row[2], row[3], _json(row[4]), row[5], row[6], row[7]) for row in conn.execute(
-        "SELECT id, type, name_en, name_de, props, source, source_ref, trust FROM kg_nodes")}
-    edges = {(row[0], row[1], row[2], row[3]): (_json(row[4]), row[5]) for row in conn.execute(
-        "SELECT src, rel, dst, source, props, trust FROM kg_edges")}
+    nodes = {row[0]: (row[1], row[2], row[3], _json(row[4]), row[5], row[6], row[7], row[8]) for row in conn.execute(
+        "SELECT id, type, name_en, name_de, props, source, source_ref, trust, source_version FROM kg_nodes")}
+    edges = {(row[0], row[1], row[2], row[3]): (_json(row[4]), row[5], row[6]) for row in conn.execute(
+        "SELECT src, rel, dst, source, props, trust, source_version FROM kg_edges")}
     skipped = {(row[0], row[1], row[2], row[3]): (row[4], row[5]) for row in conn.execute(
         "SELECT src, rel, dst, source, reason, missing FROM kg_skipped")}
     return nodes, edges, skipped
 
 
 NODE_UPSERT = """
-    INSERT INTO kg_nodes (id, type, name_en, name_de, props, source, source_ref, trust, updated_at)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())
+    INSERT INTO kg_nodes (id, type, name_en, name_de, props, source, source_ref, trust, source_version, updated_at)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now())
     ON CONFLICT (id) DO UPDATE SET type = EXCLUDED.type, name_en = EXCLUDED.name_en, name_de = EXCLUDED.name_de,
         props = EXCLUDED.props, source = EXCLUDED.source, source_ref = EXCLUDED.source_ref,
-        trust = EXCLUDED.trust, updated_at = now()
+        trust = EXCLUDED.trust, source_version = EXCLUDED.source_version, updated_at = now()
 """
 SKIPPED_UPSERT = """
     INSERT INTO kg_skipped (src, rel, dst, source, reason, missing, ingest_run) VALUES (%s, %s, %s, %s, %s, %s, %s)
@@ -370,9 +381,10 @@ SKIPPED_UPSERT = """
         ingest_run = EXCLUDED.ingest_run
 """
 EDGE_UPSERT = """
-    INSERT INTO kg_edges (src, rel, dst, source, props, trust, updated_at) VALUES (%s, %s, %s, %s, %s, %s, now())
+    INSERT INTO kg_edges (src, rel, dst, source, props, trust, source_version, updated_at)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, now())
     ON CONFLICT (src, rel, dst, source) DO UPDATE SET props = EXCLUDED.props, trust = EXCLUDED.trust,
-        updated_at = now()
+        source_version = EXCLUDED.source_version, updated_at = now()
 """
 
 
@@ -381,7 +393,7 @@ def write_plan(conn, plan: Plan, run: datetime) -> None:
         return (*row[:4], Jsonb(json.loads(row[4])), *row[5:])
 
     def edge_row(row):
-        return (*row[:4], Jsonb(json.loads(row[4])), row[5])
+        return (*row[:4], Jsonb(json.loads(row[4])), *row[5:])
 
     with conn.transaction(), conn.cursor() as cur:
         cur.executemany("DELETE FROM kg_edges WHERE src = %s AND rel = %s AND dst = %s AND source = %s",
@@ -413,6 +425,7 @@ def main() -> None:
     log.info("Graph: %d Knoten, %d Kanten, Änderungen %s, %.1f s", len(graph.nodes), len(graph.edges),
              plan.summary(), time.monotonic() - started)
     log.info("Übersprungen nach Grund %s, nach Beziehung %s", graph.skipped_by_reason(), graph.skipped_by_relation())
+    log.info("Ohne Quellversion, weil die Quelle keine liefert: %s", graph.unversioned())
 
 
 if __name__ == "__main__":

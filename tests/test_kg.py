@@ -79,3 +79,17 @@ def test_confirmed_facts_can_point_to_an_entity():
 def test_fact_node_and_describes_relation():
     edge = Edge("fact:3", Relation.DESCRIBES, "npc:10200", Source.CONFIRMED)
     assert edge.trust is Trust.CONFIRMED and parse_id("fact:3") == (NodeType.FACT, 3)
+
+
+@pytest.mark.parametrize("table", ["kg_nodes", "kg_edges"])
+def test_source_version_column_and_view(table):
+    schema = SCHEMA.read_text(encoding="utf-8")
+    assert f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS source_version text" in schema
+    view = re.search(rf"CREATE OR REPLACE VIEW bot_read.{table} AS\s+SELECT (.*?) FROM", schema, re.S).group(1)
+    assert "source_version" in view
+
+
+def test_source_version_not_part_of_edge_key():
+    old = Edge("npc:1", Relation.DROPS, "item:2", Source.CMANGOS, source_version="a")
+    new = Edge("npc:1", Relation.DROPS, "item:2", Source.CMANGOS, source_version="b")
+    assert old.key == new.key and Node("npc:1", "A", None, Source.QUESTIE, source_version="c").source_version == "c"
