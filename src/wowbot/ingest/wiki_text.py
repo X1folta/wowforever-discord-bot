@@ -44,6 +44,15 @@ MAX_SECTIONS = 999
 EMBED_BATCH = 32
 WRITE_EVERY = 256
 REQUEST_PAUSE_SECONDS = 0.3
+# Seltene zähmbare Tiere, damit Fragen nach Pets die Wiki-Seite des Tiers finden.
+RARE_PETS_SQL = """
+    SELECT DISTINCT w.title
+    FROM entities e
+    JOIN cm_npcs c ON c.npc_id = e.id AND c.tameable
+    JOIN wiki_links w ON w.kind = 'npc' AND w.entity_id = e.id
+    WHERE e.kind = 'npc' AND (e.data->>'rank')::int IN (2, 4) AND w.url IS NOT NULL
+    ORDER BY w.title
+"""
 VERSION_LABELS = {
     "forever": "Forever", "classic": "Classic", "general": "keine bestimmte Version",
     "lore": "Hintergrund, Stand bis Classic",
@@ -210,6 +219,12 @@ def fetch_all(titles: list[str], cache_path: Path) -> list[dict]:
     return list(unique.values())
 
 
+def only_requested(pages: list[dict], titles: list[str]) -> list[dict]:
+    """fetch_all liefert den ganzen Cache, hier zählen nur die angefragten Titel."""
+    wanted = set(titles)
+    return [page for page in pages if page["requested"] in wanted]
+
+
 def build_rows(page: dict) -> list[dict]:
     rows = []
     sections = split_page(page["text"])
@@ -347,6 +362,7 @@ def main() -> None:
     parser.add_argument("--categories", type=Path, default=Path("data/wiki_text/categories.json"))
     parser.add_argument("--refresh-titles", action="store_true")
     parser.add_argument("--fetch-only", action="store_true")
+    parser.add_argument("--rare-pets", action="store_true", help="Nur Seiten seltener zähmbarer Tiere")
     # Gerät 0 ist hier die 7900 XTX, Gerät 1 die viel langsamere Grafik im Prozessor.
     parser.add_argument("--device-id", type=int, default=0)
     args = parser.parse_args()
@@ -355,6 +371,14 @@ def main() -> None:
 
     settings = Settings()
     apply_schema(settings.database_url)
+    if args.rare_pets:
+        with connect(settings.database_url) as conn:
+            titles = [row[0] for row in conn.execute(RARE_PETS_SQL)]
+        pages = only_requested(fetch_all(titles, args.cache), titles)
+        log.info("%d Titel seltener Tiere, %d Seiten mit Text", len(titles), len(pages))
+        if not args.fetch_only:
+            embed_and_store(settings.database_url, pages, args.device_id)
+        return
     if args.titles.exists() and args.categories.exists() and not args.refresh_titles:
         titles = json.loads(args.titles.read_text(encoding="utf-8"))
         categories = json.loads(args.categories.read_text(encoding="utf-8"))

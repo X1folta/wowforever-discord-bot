@@ -12,12 +12,12 @@ SUGGEST_MIN_SCORE = 0.30
 
 HAS_QUESTS = "EXISTS (SELECT FROM entities e WHERE e.kind = 'quest' AND e.data->>'zoneOrSort' = z.id::text)"
 
-EXACT_ZONE_SQL = "SELECT name FROM zones WHERE lower(name) = lower(%s)"
+EXACT_ZONE_SQL = "SELECT name FROM zones WHERE bot_read.name_key(name) = bot_read.name_key(%s)"
 # Klettert vom Teilgebiet bis zur Hauptzone, UNION stoppt auch bei einem Zyklus in den Daten.
 AREA_SQL = """
     WITH RECURSIVE chain AS (
         SELECT id, parent_id, id AS start_id FROM areas
-        WHERE lower(%(place)s) IN (lower(name_en), lower(name_de), lower(name_de_alt))
+        WHERE bot_read.name_key(%(place)s) IN (bot_read.name_key(name_en), bot_read.name_key(name_de), bot_read.name_key(name_de_alt))
         UNION
         SELECT a.id, a.parent_id, c.start_id FROM areas a JOIN chain c ON a.id = c.parent_id
     )
@@ -26,7 +26,7 @@ AREA_SQL = """
     WHERE c.parent_id = 0
 """
 # Nur Zonen mit Quests, sonst macht etwa Stormwind Harbor Forever den Namen Stormwind mehrdeutig.
-PREFIX_SQL = f"SELECT z.name FROM zones z WHERE z.name ILIKE %s AND {HAS_QUESTS} ORDER BY z.name LIMIT 2"
+PREFIX_SQL = f"SELECT z.name FROM zones z WHERE bot_read.name_key(z.name) LIKE bot_read.name_key(%s) AND {HAS_QUESTS} ORDER BY z.name LIMIT 2"
 FUZZY_SQL = f"""
     WITH RECURSIVE labels AS (
         SELECT id, name AS label FROM zones
@@ -36,11 +36,11 @@ FUZZY_SQL = f"""
     ), chain AS (
         SELECT l.id AS start_id, l.id, coalesce(a.parent_id, 0) AS parent_id, l.label
         FROM labels l LEFT JOIN areas a ON a.id = l.id
-        WHERE similarity(l.label, %(place)s) > 0.2
+        WHERE similarity(bot_read.name_key(l.label), bot_read.name_key(%(place)s)) > 0.2
         UNION
         SELECT c.start_id, a.id, a.parent_id, c.label FROM chain c JOIN areas a ON a.id = c.parent_id
     )
-    SELECT c.label, z.name, c.start_id <> c.id, similarity(c.label, %(place)s)
+    SELECT c.label, z.name, c.start_id <> c.id, similarity(bot_read.name_key(c.label), bot_read.name_key(%(place)s))
     FROM chain c JOIN zones z ON z.id = c.id
     WHERE c.parent_id = 0 AND {HAS_QUESTS}
 """

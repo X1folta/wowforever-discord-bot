@@ -18,9 +18,11 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch a
 - [[Tag-System]]: Wie die Notizen getaggt sind
 
 ## Dateien
-**Ingest:** [[questiedb_export.lua]], [[export_questiedb.sh]], [[documents.py]], [[run.py]], [[facts.py]], [[wiki_links.py]], [[areas.py]], [[wiki_text.py]]
+**Ingest:** [[questiedb_export.lua]], [[export_questiedb.sh]], [[documents.py]], [[run.py]], [[facts.py]], [[wiki_links.py]], [[areas.py]], [[wiki_text.py]], [[client_world.py]], [[client_factions.py]], [[ingest-graph.py]]
 
-**Abfrage:** [[graph.py]], [[corrections.py]], [[commands.py]], [[places.py]], [[retrieval.py]], [[sql_tools.py]], [[llm.py]], [[links.py]], [[cards.py]], [[provenance.py]], [[embeddings.py]]
+**Abfrage:** [[graph.py]], [[corrections.py]], [[commands.py]], [[places.py]], [[retrieval.py]], [[sql_tools.py]], [[llm.py]], [[links.py]], [[cards.py]], [[provenance.py]], [[embeddings.py]], [[names.py]]
+
+**Wissensgraph:** [[kg.py]], [[kg_queries.py]], [[factions.py]], [[mcp_server.py]]
 
 **Discord:** [[bot-main.py]], [[bot-messages.py]], [[steward_flow.py]], [[progress.py]]
 
@@ -29,7 +31,7 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch a
 **Betrieb und Tests:** [[Dockerfile]], [[docker-compose.yml]], [[deploy.sh]], [[run_eval.py]], [[goldset.jsonl]], [[Testsuite]]
 
 ## Konzepte
-[[Hybrid-Suche]], [[Reciprocal Rank Fusion]], [[Text-to-SQL-Absicherung]], [[Hash-basierter Ingest]], [[Strukturierte Ausgaben]], [[LangGraph-Zustandsgraph]], [[Prompt Injection]], [[Discord-Interaktionen]], [[Quellenstatus]], [[Ortsprüfung]], [[Bestätigte Fakten]], [[Evaluation mit Goldset]], [[Embeddings mit bge-m3]], [[Agent-Läufe und Budget]], [[Freigabe mit Interrupt]]
+[[Hybrid-Suche]], [[Reciprocal Rank Fusion]], [[Text-to-SQL-Absicherung]], [[Hash-basierter Ingest]], [[Strukturierte Ausgaben]], [[LangGraph-Zustandsgraph]], [[Prompt Injection]], [[Discord-Interaktionen]], [[Quellenstatus]], [[Ortsprüfung]], [[Bestätigte Fakten]], [[Evaluation mit Goldset]], [[Embeddings mit bge-m3]], [[Agent-Läufe und Budget]], [[Freigabe mit Interrupt]], [[Wissensgraph]], [[Herkunft und Vertrauen]], [[Knowledge-MCP-Server]], [[Angreifbarkeit nach Fraktion]]
 
 ## Entscheidungen
-[[ADR-001 Wowhead-Daten ausschliessen]], [[ADR-002 Haiku als Start-LLM]], [[ADR-003 Suchtext und Fakten trennen]], [[ADR-004 Wiki-Seiten nach Version wählen]], [[ADR-005 Ausführung im isolierten Container]], [[ADR-006 Volltextsuche statt echtem BM25]], [[ADR-007 Orte im Code auflösen]], [[ADR-008 Wiki-Text mit Versionsgewicht]], [[ADR-009 Fakten nur nach Admin-Freigabe]], [[ADR-010 Wissen und Nutzerdaten trennen]], [[ADR-011 Dropchancen aus CMaNGOS]], [[ADR-012 Spielwerte aus Client und CMaNGOS]], [[ADR-013 Projektregeln als Hooks und Skill]], [[ADR-014 Goldset-Prüfungen mit Alternativen]], [[ADR-015 Agent-Läufe mit Protokoll und Tagesbudget]], [[ADR-016 Verwalter als Graph mit Freigabe]], [[ADR-017 Eigene Wiederholungen statt SDK]], [[ADR-018 Schrittanzeige statt Token-Streaming]], [[ADR-019 Unsicherheit in der Antwort ausweisen]]
+[[ADR-001 Wowhead-Daten ausschliessen]], [[ADR-002 Haiku als Start-LLM]], [[ADR-003 Suchtext und Fakten trennen]], [[ADR-004 Wiki-Seiten nach Version wählen]], [[ADR-005 Ausführung im isolierten Container]], [[ADR-006 Volltextsuche statt echtem BM25]], [[ADR-007 Orte im Code auflösen]], [[ADR-008 Wiki-Text mit Versionsgewicht]], [[ADR-009 Fakten nur nach Admin-Freigabe]], [[ADR-010 Wissen und Nutzerdaten trennen]], [[ADR-011 Dropchancen aus CMaNGOS]], [[ADR-012 Spielwerte aus Client und CMaNGOS]], [[ADR-013 Projektregeln als Hooks und Skill]], [[ADR-014 Goldset-Prüfungen mit Alternativen]], [[ADR-015 Agent-Läufe mit Protokoll und Tagesbudget]], [[ADR-016 Verwalter als Graph mit Freigabe]], [[ADR-017 Eigene Wiederholungen statt SDK]], [[ADR-018 Schrittanzeige statt Token-Streaming]], [[ADR-019 Unsicherheit in der Antwort ausweisen]], [[ADR-020 Quellenvorrang und Herkunft pro Zeile]], [[ADR-021 Wissensgraph in Postgres]], [[ADR-022 Feste Graph-Muster statt freier Abfragen]], [[ADR-023 Knowledge-MCP-Server per stdio]], [[ADR-024 Angreifbarkeit aus Fraktionsdaten]]

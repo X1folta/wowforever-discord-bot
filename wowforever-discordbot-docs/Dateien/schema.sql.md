@@ -15,4 +15,6 @@ Tabellen, Indizes, Views und die Rolle `wowbot_reader`. Details im [[Datenmodell
 
 Die Datei ist idempotent: `IF NOT EXISTS`, `CREATE OR REPLACE VIEW`, `ADD COLUMN IF NOT EXISTS`. [[bot-main.py]] und die Ingest-Werkzeuge wenden sie beim Start an.
 
-Die Views in `bot_read` sind die Angriffsfläche für [[Text-to-SQL-Absicherung]]. Feedback und Nutzer-IDs sind dort bewusst nicht enthalten.
+Der [[Wissensgraph]] steht am Ende der Datei: `kg_nodes`, `kg_edges`, `kg_skipped`, `source_version` und die Views `bot_read.kg_nodes` und `bot_read.kg_edges`. Die CHECK-Regeln stehen getrennt als `DROP CONSTRAINT IF EXISTS` und `ADD CONSTRAINT`, damit bestehende Tabellen neue Werte bekommen. `bot_read.name_key` gleicht Apostrophe aus, siehe [[names.py]]. `client_faction_templates` und `client_factions` liefern [[client_factions.py]].
+
+Die Views in `bot_read` sind die Angriffsfläche für [[Text-to-SQL-Absicherung]]. Feedback und Nutzer-IDs sind dort bewusst nicht enthalten. Die Graph-Views sind für Text-to-SQL gesperrt.

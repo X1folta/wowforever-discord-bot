@@ -12,7 +12,7 @@ code: "src/wowbot/llm.py"
 
 LLM-Aufrufe hinter einer kleinen Schnittstelle.
 
-- Ausgabeformate: [[QuestionAnalysis]], [[SqlPlan]], [[GeneratedAnswer]]
+- Ausgabeformate: [[QuestionAnalysis]], [[GraphQuery]], [[SqlPlan]], [[GeneratedAnswer]]
 - Ergebnis: [[Completion]]
 - Implementierung: [[AnthropicLLM]]
 - Schnittstelle: `LLM`, siehe [[Protocol-Schnittstellen]]

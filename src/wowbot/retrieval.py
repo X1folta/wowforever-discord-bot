@@ -33,11 +33,13 @@ TEXT_SQL = """
     ORDER BY rank DESC, kind, entity_id
     LIMIT %(limit)s
 """
+# Vergleich über name_key, damit Rakshiri auch Rak'shiri findet.
 NAME_SQL = """
     SELECT kind, id AS entity_id
-    FROM entities
-    WHERE name_en %% %(text)s OR name_de %% %(text)s
-    ORDER BY GREATEST(similarity(name_en, %(text)s), similarity(coalesce(name_de, ''), %(text)s)) DESC
+    FROM entities, bot_read.name_key(%(text)s) AS key
+    WHERE bot_read.name_key(name_en) %% key OR bot_read.name_key(name_de) %% key
+    ORDER BY GREATEST(similarity(bot_read.name_key(name_en), key),
+                      similarity(coalesce(bot_read.name_key(name_de), ''), key)) DESC
     LIMIT %(limit)s
 """
 HITS_SQL = """

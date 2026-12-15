@@ -56,6 +56,8 @@ src/wowbot/
   db/         schema.sql mit Tabellen, Views und Leserolle
   graph.py    Abfrage als LangGraph-Zustandsgraph
   agent_runs.py  Protokoll, Kosten, Budget und Wiederholungen
+  kg.py, kg_queries.py  Wissensgraph: Typen, feste Abfragemuster
+  mcp_server.py  Knowledge-MCP-Server per stdio
   retrieval.py, sql_tools.py, places.py, links.py, cards.py
 eval/         Goldset, Evaluationslauf und Vergleich
 tests/        pytest
@@ -87,10 +89,12 @@ Die Schritte bauen aufeinander auf und laufen in dieser Reihenfolge. Nur die Sch
 | 7. Spielwerte aus dem Forever-Client | `docker compose exec bot python -m wowbot.ingest.client_world` | Rezepte, Mounts, Namen |
 | 8. Spielwerte aus CMaNGOS | `docker compose exec bot python -m wowbot.ingest.cmangos_world` | Lehrer, Ruf, Itemwerte, Instanzen |
 | 9. Dropchancen aus CMaNGOS | `docker compose exec bot python -m wowbot.ingest.cmangos_loot` | Drops, rund 450 MB RAM |
+| 10. Fraktionen aus dem Forever-Client | `docker compose exec bot python -m wowbot.ingest.client_factions` | `client_faction_templates`, `client_factions`, Grundlage für `attackable_by` |
+| 11. Wissensgraph | `python -m wowbot.ingest.graph` | `kg_nodes`, `kg_edges`, `kg_skipped`, liest alle Schritte davor und den CMaNGOS-Dump aus `data/cmangos/` |
 
 Die Items aus dem Forever-Client lädt der Bot beim Start selbst, wenn `client_items` leer ist. Neu laden: `python -m wowbot.ingest.client_items`, unabhängig von den anderen Schritten.
 
-Schritt 1 braucht Git Bash unter Windows. Schritt 6 läuft ausserhalb von Docker in einer lokalen Umgebung mit `pip install -e .`. Hintergrund zu den Schritten: [Ingest-Ablauf](<wowforever-discordbot-docs/Architektur/Ingest-Ablauf.md>). Betrieb auf einem Server und Übertragen der Daten per Dump: [DEPLOY.md](DEPLOY.md).
+Schritt 1 braucht Git Bash unter Windows. Die Schritte 6 und 11 laufen ausserhalb von Docker in einer lokalen Umgebung mit `pip install -e .`. Hintergrund zu den Schritten: [Ingest-Ablauf](<wowforever-discordbot-docs/Architektur/Ingest-Ablauf.md>). Betrieb auf einem Server und Übertragen der Daten per Dump: [DEPLOY.md](DEPLOY.md).
 
 ## Tests
 
@@ -100,6 +104,40 @@ pytest
 ```
 
 Die Tests ersetzen LLM, Suche und SQL durch Fakes und brauchen weder API-Key noch Datenbank.
+
+Tests mit der Markierung `@pytest.mark.db` laufen gegen die lokale Datenbank aus `DATABASE_URL` (aus `.env`). Sie prüfen SQL, das nur Postgres ausführen kann, zum Beispiel rekursive Questketten, die Leserolle und die erlaubten Funktionen im Text-to-SQL. Sie schreiben nur in temporäre Tabellen und rollen jede Transaktion zurück. Ist die Datenbank nicht erreichbar, werden sie mit einem Hinweis übersprungen.
+
+```bash
+docker compose up -d db
+pytest -m db          # nur Datenbanktests
+pytest -m "not db"    # ohne Datenbanktests
+```
+
+## Knowledge-MCP-Server
+
+[mcp_server.py](src/wowbot/mcp_server.py) stellt den Wissensgraphen als MCP-Server per stdio bereit, zum Beispiel für Claude Code. Er liest nur, über die Rolle `wowbot_reader` in einer `READ ONLY`-Transaktion mit Zeitlimit, und braucht nur `DATABASE_URL`.
+
+| Tool | Zweck |
+|---|---|
+| `search_entities(text, type?)` | Knoten nach deutschem oder englischem Namen, Apostrophe egal |
+| `get_entity(id)` | Knoten mit Eigenschaften und Zahl der Kanten pro Beziehung |
+| `neighbors(id, rel?, direction?)` | Kanten eines Knotens mit den Knoten am anderen Ende |
+| `find_path(from_id, to_id, max_hops)` | kürzester Weg, höchstens 4 Schritte |
+| `quest_chain(quest_id, direction?)` | Vorquests (`prev`), Folgequests (`next`) oder beides, mit den Kanten |
+
+Jeder Knoten und jede Kante trägt `source`, `source_version`, `updated_at` und `trust`. Pro Aufruf kommen höchstens 50 Ergebnisse, `truncated` zeigt, dass es mehr gibt.
+
+Das MCP-SDK ist eine optionale Abhängigkeit, das Bot-Image enthält es nicht. Ohne SDK überspringt pytest die MCP-Tests mit einem Hinweis.
+
+Einbinden in Claude Code, aus dem Repo-Verzeichnis, damit der Server die `.env` findet:
+
+```bash
+pip install -e ".[mcp]"
+claude mcp add wowbot-knowledge -- .venv/Scripts/python -m wowbot.mcp_server   # Windows
+claude mcp add wowbot-knowledge -- .venv/bin/python -m wowbot.mcp_server       # Linux, macOS
+```
+
+Startet Claude Code den Server in einem anderen Verzeichnis, `DATABASE_URL` mit `-e DATABASE_URL=...` mitgeben. Die lokale Datenbank muss laufen (`docker compose up -d db`).
 
 ## Evaluation
 

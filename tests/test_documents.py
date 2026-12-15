@@ -186,3 +186,12 @@ def test_selection_drops_races_and_keeps_fixed_pages_without_biography():
     page = {"requested": "Rexxar", "title": "Rexxar", "url": "u", "page_id": 1, "revision": 1, "version": "general",
             "text": "Rexxar is a half-ogre. " * 1000 + "\n== History ==\nOld."}
     assert prepare(page) is not None
+
+
+def test_rare_pet_mode_keeps_only_requested_pages():
+    from wowbot.ingest.wiki_text import RARE_PETS_SQL, only_requested
+
+    cached = [{"requested": "Rak'shiri", "page_id": 1}, {"requested": "Elwynn Forest", "page_id": 2}]
+    assert only_requested(cached, ["Rak'shiri"]) == [cached[0]]
+    # Nur seltene (4) und seltene Elite (2), die laut CMaNGOS zähmbar sind, mit geprüftem Wiki-Titel.
+    assert "tameable" in RARE_PETS_SQL and "IN (2, 4)" in RARE_PETS_SQL and "w.url IS NOT NULL" in RARE_PETS_SQL

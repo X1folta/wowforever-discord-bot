@@ -1,0 +1,49 @@
+"""Gemeinsame Fixtures. Tests mit @pytest.mark.db laufen nur, wenn die Datenbank erreichbar ist."""
+
+import asyncio
+
+import psycopg
+import pytest
+
+SKIP_REASON = "Datenbank nicht erreichbar: DATABASE_URL (.env) zeigt auf keine laufende Postgres, siehe README"
+
+
+def _reachable_database_url() -> str | None:
+    try:
+        from wowbot.config import Settings
+        url = Settings().database_url
+        with psycopg.connect(url, connect_timeout=2):
+            return url
+    except Exception:
+        return None
+
+
+_URL: list[str | None] = []
+
+
+def database_url() -> str | None:
+    # Nur einmal pro Lauf prüfen, sonst wartet jeder Test auf den Timeout.
+    if not _URL:
+        _URL.append(_reachable_database_url())
+    return _URL[0]
+
+
+def pytest_collection_modifyitems(config, items):
+    marked = [item for item in items if item.get_closest_marker("db")]
+    if marked and database_url() is None:
+        for item in marked:
+            item.add_marker(pytest.mark.skip(reason=SKIP_REASON))
+
+
+@pytest.fixture
+def db_url() -> str:
+    return database_url()
+
+
+def run_async(coro):
+    # psycopg async braucht unter Windows die Selector-Eventloop.
+    loop = asyncio.SelectorEventLoop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()

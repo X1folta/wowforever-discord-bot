@@ -17,4 +17,6 @@ Hybrid-Suche, siehe [[Hybrid-Suche]].
 - `reciprocal_rank_fusion`: siehe [[Reciprocal Rank Fusion]]
 - `select_language`: nimmt den Chunk in der Antwortsprache, sonst Englisch
 
+Die Namenssuche vergleicht über `name_key`, Apostrophe sind egal, siehe [[names.py]].
+
 `MIN_COSINE = 0.40` ist eine Schätzung und noch nicht kalibriert.

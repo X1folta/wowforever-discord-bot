@@ -18,6 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0"]
+# Nur für den Knowledge-MCP-Server, das Bot-Image bleibt ohne.
+mcp = ["mcp==2.3.0"]
 
 [build-system]
 requires = ["setuptools>=75"]
@@ -32,3 +34,4 @@ wowbot = ["db/schema.sql"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["db: braucht die lokale Datenbank aus DATABASE_URL, ohne sie übersprungen"]

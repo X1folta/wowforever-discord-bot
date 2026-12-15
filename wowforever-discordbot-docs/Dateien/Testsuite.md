@@ -7,15 +7,31 @@ tags:
 
 # Testsuite
 
-142 Unit-Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`.
+499 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
-| `test_documents.py` | Texte, Sprachen, Mischmarkierung |
-| `test_graph.py` | Routen, Absagen, Karte, Quellenstatus, SQL-Rückfall, mit Attrappen |
-| `test_sql_tools.py` | 21 abgelehnte Angriffe, erlaubte Abfragen, Limit, `NULLS LAST` |
-| `test_links.py` | Verlinkung, Kandidaten, Weiterleitungen |
-| `test_cards.py` | Questbox, Fakten, Geld, Quellenstatus |
-| `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall |
+| `test_documents.py` | Texte, Sprachen, Mischmarkierung, Auswahl seltener Tiere im Wiki-Lauf |
+| `test_graph.py`, `test_graph_route.py` | Routen, Absagen, Karte, Quellenstatus, SQL-Rückfall, Route `graph` mit Rückfall und zitierten Kantenquellen |
+| `test_sql_tools.py` | Angriffe, erlaubte Abfragen, Limit, `NULLS LAST`, gesperrte Graph-Views |
+| `test_names.py` | Apostroph-Varianten, gleiche Regel in Python und SQL, Umschreiben von `ILIKE` inklusive `NOT`, `ESCAPE` und Platzhaltern |
+| `test_kg.py` | IDs, Beziehungen, Vertrauen, Vorrang, CHECK-Regeln gleich mit dem Code, `source_version` |
+| `test_graph_ingest.py` | stabile IDs, Idempotenz, eine Kante pro Quelle, Vorrang, Pet-Werte, Quellversion, `kg_skipped`, `attackable_by` |
+| `test_kg_queries.py` | Muster mit Attrappen, Prüfung der Werte, Farmzonen nach Ertrag |
+| `test_factions.py` | Angreifbarkeit mit echten Zeilen aus dem Forever-Client, Loader |
+| `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
+| `test_links.py`, `test_cards.py` | Verlinkung, Questbox, Fakten, Geld |
+| `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet` |
+| weitere | Agent-Läufe, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
+
+## Datenbanktests
+Mit `@pytest.mark.db` markiert, laufen gegen die lokale Datenbank aus `DATABASE_URL`: `test_kg_queries_db.py`, `test_sql_tools_db.py`, `test_mcp_server_db.py`. Sie prüfen SQL, das nur Postgres ausführen kann, etwa rekursive Ketten, die Leserolle und jede erlaubte Funktion im Text-to-SQL. Temporäre Tabellen verdecken die echten, jede Transaktion wird zurückgerollt. Ohne Datenbank überspringt `tests/conftest.py` sie mit einem Hinweis.
+
+```bash
+pytest -m db          # nur Datenbanktests
+pytest -m "not db"    # ohne
+```
+
+Ohne MCP-SDK überspringen sich die beiden MCP-Testdateien ebenfalls mit Hinweis.
 
 Grenze: Keine Tests gegen das echte Discord. Das ergänzt [[run_eval.py]] für den echten Graphen.

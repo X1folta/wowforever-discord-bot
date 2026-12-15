@@ -1,0 +1,145 @@
+import asyncio
+from collections import Counter
+
+from test_graph import FakeCarder, FakeCorrections, FakeLinker, FakePlaces, FakeSearcher, FakeSql, hit
+
+from wowbot.graph import GRAPH_SOURCE, REFUSALS, build_graph
+from wowbot.kg_queries import GraphResult, InvalidGraphQuery
+from wowbot.llm import Completion, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
+from wowbot.places import PlaceMatch
+
+RAKSHIRI = GraphQuery(pattern="compare_to_family", entity="Rak'shiri", entity_type="npc")
+
+
+class GraphLLM:
+    def __init__(self, route="graph", graph=RAKSHIRI, ids=(GRAPH_SOURCE,), places=(), language="de"):
+        self.route, self.graph, self.ids, self.places, self.language = route, graph, list(ids), list(places), language
+        self.prompts = []
+
+    async def complete(self, system, user, schema):
+        self.prompts.append(user)
+        if schema is QuestionAnalysis:
+            return Completion(QuestionAnalysis(language=self.language, route=self.route, search_queries=["q"],
+                                               places=self.places, graph=self.graph), 10, 1)
+        if schema is SqlPlan:
+            return Completion(SqlPlan(sql="SELECT 1"), 1, 1)
+        return Completion(GeneratedAnswer(answerable=True, answer="Rak'shiri greift alle **1,5 s** an.",
+                                          source_ids=self.ids), 100, 20)
+
+
+class FakeKg:
+    def __init__(self, result=None, error=None):
+        self.result = result or GraphResult(
+            "compare_to_family", {"pet": {"id": "npc:10200", "stats": {"attack_speed_s": 1.5}}},
+            Counter({"cmangos": 5, "questie": 2}), {"classic", "wild_family"})
+        self.error = error
+        self.calls = []
+
+    async def run(self, query, zones):
+        self.calls.append((query, zones))
+        if self.error:
+            raise self.error
+        return self.result
+
+
+class CountingSearcher(FakeSearcher):
+    def __init__(self, hits):
+        super().__init__(hits)
+        self.searched = 0
+
+    async def search(self, queries, lang, top_k):
+        self.searched += 1
+        return self.hits
+
+
+def run(llm, kg, hits=(), sql=None, places=()):
+    searcher = CountingSearcher(list(hits))
+    graph = build_graph(llm, searcher, FakeLinker(), FakeCarder(), sql or FakeSql([]), FakePlaces(places),
+                        FakeCorrections(), 8, kg=kg)
+    return asyncio.run(graph.ainvoke({"question": "Welche Werte hat Rak'shiri?"})), searcher
+
+
+def test_graph_route_chosen_for_multi_hop():
+    kg, sql = FakeKg(), FakeSql([])
+    result, searcher = run(GraphLLM(), kg, sql=sql)
+    assert kg.calls == [(RAKSHIRI, [])]
+    assert result["answered"] and "1,5 s" in result["answer"]
+    assert searcher.searched == 0 and sql.received == []
+    assert result["sources"] == [{"kind": "graph", "pattern": "compare_to_family",
+                                  "edge_sources": {"cmangos": 5, "questie": 2}}]
+
+
+def test_graph_result_reaches_the_model_as_data():
+    llm = GraphLLM()
+    run(llm, FakeKg())
+    context = llm.prompts[1]
+    assert f'<source id="{GRAPH_SOURCE}">' in context and '"attack_speed_s": 1.5' in context
+    assert "compare_to_family" in context
+
+
+def test_graph_answer_cites_edge_sources():
+    result, _ = run(GraphLLM(), FakeKg())
+    answer = result["answer"]
+    assert "CMaNGOS (5), QuestieDB (2)" in answer
+    assert "wilder Tiere derselben Familie" in answer
+    assert "CMaNGOS-Datenbank (GPL-3.0) für Classic" in answer
+
+
+def test_graph_answer_in_english_cites_sources_in_english():
+    result, _ = run(GraphLLM(language="en"), FakeKg())
+    assert "edges from CMaNGOS (5), QuestieDB (2)" in result["answer"]
+    assert "wild animals of the same family" in result["answer"]
+
+
+def test_invalid_graph_params_fall_back_to_search():
+    kg = FakeKg(error=InvalidGraphQuery("Unbekannte Entität"))
+    result, searcher = run(GraphLLM(ids=("quest:2",)), kg, hits=[hit()])
+    assert searcher.searched == 1 and result["answered"]
+    assert all(source["kind"] != "graph" for source in result["sources"])
+
+
+def test_empty_graph_result_falls_back_to_search():
+    kg = FakeKg(result=GraphResult("material_sources", {"found": False}))
+    _, searcher = run(GraphLLM(ids=("quest:2",)), kg, hits=[hit()])
+    assert searcher.searched == 1
+
+
+def test_graph_route_without_pattern_searches():
+    kg = FakeKg()
+    _, searcher = run(GraphLLM(graph=None, ids=("quest:2",)), kg, hits=[hit()])
+    assert kg.calls == [] and searcher.searched == 1
+
+
+def test_graph_without_runner_searches():
+    llm = GraphLLM(ids=("quest:2",))
+    graph = build_graph(llm, FakeSearcher([hit()]), FakeLinker(), FakeCarder(), FakeSql([]), FakePlaces(),
+                        FakeCorrections(), 8)
+    assert asyncio.run(graph.ainvoke({"question": "x"}))["answered"]
+
+
+def test_zone_pattern_gets_only_resolved_zones():
+    query = GraphQuery(pattern="zone_quests", level_min=20, level_max=25)
+    kg = FakeKg(result=GraphResult("zone_quests", {"quests": [{"id": "quest:1"}]}, Counter({"questie": 1})))
+    run(GraphLLM(graph=query, places=["Eschental"]), kg, places=[PlaceMatch("Eschental", "Ashenvale")])
+    assert kg.calls == [(query, ["Ashenvale"])]
+
+
+def test_unknown_place_on_zone_pattern_refuses_without_graph():
+    query = GraphQuery(pattern="zone_quests")
+    kg = FakeKg()
+    result, _ = run(GraphLLM(graph=query, places=["Nirgendwo"]), kg)
+    assert kg.calls == [] and not result["answered"] and "Nirgendwo" in result["answer"]
+
+
+def test_uncited_graph_result_is_a_refusal():
+    result, _ = run(GraphLLM(ids=()), FakeKg())
+    assert not result["answered"] and result["answer"].startswith(REFUSALS["de"])
+
+
+def test_existing_routes_unchanged():
+    # Mit Graph-Runner laufen search, sql und both wie bisher und rufen den Graphen nie auf.
+    kg = FakeKg()
+    for route in ("search", "sql", "both"):
+        rows = [{"quest_id": 2, "name_en": "x"}]
+        run(GraphLLM(route=route, graph=None, ids=("quest:2",)), kg, hits=[hit()], sql=FakeSql([rows, rows, rows]))
+    assert kg.calls == []

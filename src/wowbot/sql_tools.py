@@ -17,7 +17,8 @@ ALLOWED_TABLES = {
     "npc_kill_reputation", "trainer_spells", "item_stats", "recipes", "recipe_reagents", "mounts", "instances",
 }
 # Unbekannte Funktionen bleiben gesperrt, darunter pg_read_file, pg_sleep und set_config.
-ALLOWED_CUSTOM_FUNCTIONS = {"similarity", "unaccent"}
+# unaccent war erlaubt, die Erweiterung ist aber nicht installiert. Ein DB-Test ruft jede Funktion auf.
+ALLOWED_CUSTOM_FUNCTIONS = {"similarity", "name_key"}
 
 SCHEMA_DESCRIPTION = """
 quests(id, name_en, name_de, level, required_level, zone, not_in_era_base, experience, money_copper, reward_item_count, faction, required_quests, next_quest_id)
@@ -72,6 +73,8 @@ def validate_sql(sql: str) -> str:
         if function.name.lower() not in ALLOWED_CUSTOM_FUNCTIONS:
             raise UnsafeSql(f"Funktion nicht freigegeben: {function.name}")
 
+    _compare_names_by_key(statement)
+
     # Postgres sortiert NULL bei DESC nach vorn, Rangfragen träfen sonst nur Einträge ohne Wert.
     for ordered in statement.find_all(exp.Ordered):
         if ordered.args.get("desc"):
@@ -82,6 +85,35 @@ def validate_sql(sql: str) -> str:
     if not isinstance(limit_value, exp.Literal) or int(limit_value.this) > MAX_ROWS:
         statement = statement.limit(MAX_ROWS, copy=False)
     return statement.sql(dialect="postgres")
+
+
+def _name_key(node: exp.Expression) -> exp.Expression:
+    return exp.Anonymous(this="name_key", expressions=[node.copy()])
+
+
+def _is_keyed(node: exp.Expression) -> bool:
+    return isinstance(node, exp.Like) and isinstance(node.this, exp.Anonymous) and node.this.name.lower() == "name_key"
+
+
+def _compare_names_by_key(statement: exp.Expression) -> None:
+    """Rak'shiri, Rak’shiri und Rakshiri sollen gleich treffen, deshalb zusätzlich ein Vergleich über name_key.
+
+    Der ursprüngliche Vergleich bleibt per OR erhalten, sonst träfe etwa 'Rak_shiri' nicht mehr.
+    """
+    for match in list(statement.find_all(exp.ILike, exp.Like)):
+        column, pattern = match.this, match.expression
+        if not (isinstance(column, exp.Column) and column.name.lower().endswith(("name_en", "name_de"))
+                and isinstance(pattern, exp.Literal) and pattern.is_string):
+            continue
+        parent = match.parent
+        # Schon umgeschrieben, oder mit ESCAPE: dann bleibt der Vergleich, wie er ist.
+        if isinstance(parent, exp.Escape) or (
+                isinstance(parent, exp.Or) and (_is_keyed(parent.this) or _is_keyed(parent.expression))):
+            continue
+        original = match.__class__(this=column.copy(), expression=pattern.copy())
+        keyed = exp.Like(this=_name_key(column), expression=_name_key(pattern))
+        combined: exp.Expression = exp.Paren(this=exp.Or(this=original, expression=keyed))
+        match.replace(exp.Not(this=combined) if match.args.get("negate") else combined)
 
 
 def uses_column(sql: str, name: str) -> bool:
@@ -142,7 +174,8 @@ class SqlRunner:
             async with conn.transaction():
                 await conn.execute("SET TRANSACTION READ ONLY")
                 await conn.execute(f"SET LOCAL ROLE {READER_ROLE}")
-                await conn.execute(f"SET LOCAL search_path = {READ_SCHEMA}")
+                # public nur für pg_trgm (similarity). Tabellen dort sind gesperrt, Validator und Rolle verhindern Zugriff.
+                await conn.execute(f"SET LOCAL search_path = {READ_SCHEMA}, public")
                 await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
                 # Leere Parameter erzwingen das Extended Protocol, das mehrere Anweisungen ablehnt.
                 cursor = await conn.execute(safe_sql.replace("%", "%%"), ())

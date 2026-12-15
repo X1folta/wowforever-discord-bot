@@ -22,6 +22,6 @@ Lädt Tabellen des Forever-Clients von wago.tools (Branch `wowf`) und schreibt s
 - `ItemDisenchantLoot` hat für alle Regeln Skill 0 und wird nicht genutzt.
 - Die Herstellmenge ist ein Mittelwert, Grobes Dynamit ergibt in Classic 1 bis 3.
 
-Laden: `python -m wowbot.ingest.client_world`, unter einer Minute.
+Laden: `python -m wowbot.ingest.client_world`, unter einer Minute. Fraktionen für die Angreifbarkeit lädt getrennt [[client_factions.py]].
 
 Siehe [[ADR-012 Spielwerte aus Client und CMaNGOS]], [[schema.sql]], [[sql_tools.py]]

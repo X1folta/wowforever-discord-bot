@@ -1,0 +1,501 @@
+"""Feste, geprüfte Abfragemuster im Wissensgraphen. Das Modell wählt nur Muster und Werte, nie das SQL."""
+
+from collections import Counter
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from statistics import mean
+from typing import Any
+
+from psycopg import AsyncConnection
+from psycopg_pool import AsyncConnectionPool
+
+from wowbot.kg import parse_id
+from wowbot.llm import GraphQuery
+
+MAX_CHAIN_DEPTH = 15
+MAX_RESULTS = 50
+MAX_LEVEL = 60
+STATEMENT_TIMEOUT = "2s"
+READER_ROLE = "wowbot_reader"
+# Ähnlichkeit, ab der ein Name ohne exakten Treffer als gemeint gilt.
+MIN_NAME_SCORE = 0.6
+SOURCES_PER_REAGENT = 5
+# Farmorte: Zonen nach erwartetem Ertrag, Einzel-NPCs (ein Spawn) nur mit hoher Chance.
+FARM_ZONES = 3
+MOBS_PER_ZONE = 3
+SINGLE_NPCS = 3
+SINGLE_MIN_CHANCE = 25.0
+NEIGHBORS_PER_RELATION = 10
+# Vergleich der Kampfwerte nur mit Tieren ähnlicher Stufe, sonst sagt der Durchschnitt nichts.
+FAMILY_LEVEL_WINDOW = 3
+TYPES = {
+    "entity_details": None, "quest_chain": ["quest"], "material_sources": ["item", "spell"],
+    "compare_to_family": ["npc"],
+}
+ALL_TYPES = ["npc", "quest", "item", "object", "zone", "family", "spell"]
+
+SQL = {
+    # Exakte Treffer zuerst, dann Ähnlichkeit. name_key gleicht Apostroph-Varianten aus.
+    "resolve": """
+        SELECT id, type, name_en, name_de,
+               -- coalesce, sonst wäre exact ohne deutschen Namen NULL und stünde bei DESC vorn.
+               coalesce(bot_read.name_key(name_en) = k, false) OR coalesce(bot_read.name_key(name_de) = k, false) AS exact,
+               GREATEST(similarity(bot_read.name_key(name_en), k),
+                        similarity(coalesce(bot_read.name_key(name_de), ''), k)) AS score
+        FROM kg_nodes, bot_read.name_key(%(name)s) AS k
+        WHERE (bot_read.name_key(name_en) %% k OR bot_read.name_key(name_de) %% k) AND type = ANY(%(types)s)
+        ORDER BY exact DESC, score DESC, id
+        LIMIT 5
+    """,
+    "node": "SELECT id, type, name_en, name_de, props, source, updated_at, trust FROM kg_nodes WHERE id = %(id)s",
+    # Pro Richtung und Beziehung die wichtigsten Nachbarn, Drops nach bester Chance.
+    "neighbors": """
+        SELECT * FROM (
+            SELECT x.*, row_number() OVER (PARTITION BY dir, rel ORDER BY chance DESC NULLS LAST, other) AS pos,
+                   count(*) OVER (PARTITION BY dir, rel) AS total
+            FROM (
+                SELECT 'out' AS dir, e.rel, e.dst AS other, n.type, n.name_en, n.name_de, e.props, e.source,
+                       e.trust, e.updated_at,
+                       (SELECT max((c->>'chance_percent')::real) FROM jsonb_array_elements(
+                           CASE WHEN jsonb_typeof(e.props->'chances') = 'array' THEN e.props->'chances' ELSE '[]' END
+                       ) c) AS chance
+                FROM kg_edges e JOIN kg_nodes n ON n.id = e.dst WHERE e.src = %(id)s
+                UNION ALL
+                SELECT 'in', e.rel, e.src, n.type, n.name_en, n.name_de, e.props, e.source, e.trust, e.updated_at,
+                       NULL
+                FROM kg_edges e JOIN kg_nodes n ON n.id = e.src WHERE e.dst = %(id)s
+            ) x
+        ) ranked
+        WHERE pos <= %(per_relation)s
+        ORDER BY dir, rel, pos
+    """,
+    # Vorquests rückwärts: requires_quest zeigt auf die Vorquest, next_quest kommt von ihr.
+    # Eine Stufe über dem Limit, damit sich ein abgeschnittener Rest erkennen lässt. CYCLE stoppt Zyklen.
+    "chain": """
+        WITH RECURSIVE chain(quest, depth, src, rel, dst, source, trust, props, updated_at, source_version) AS (
+            SELECT %(start)s::text, 0, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::jsonb,
+                   NULL::timestamptz, NULL::text
+            UNION ALL
+            SELECT CASE WHEN e.rel = 'requires_quest' THEN e.dst ELSE e.src END, c.depth + 1,
+                   e.src, e.rel, e.dst, e.source, e.trust, e.props, e.updated_at, e.source_version
+            FROM chain c
+            JOIN kg_edges e ON (e.rel = 'requires_quest' AND e.src = c.quest)
+                            OR (e.rel = 'next_quest' AND e.dst = c.quest)
+            WHERE c.depth <= %(depth)s
+        ) CYCLE quest SET is_cycle USING path
+        SELECT c.quest, c.depth, c.src, c.rel, c.dst, c.source, c.trust, c.props, c.updated_at, c.source_version,
+               c.is_cycle,
+               n.name_en, n.name_de, (n.props->>'level')::int AS level
+        FROM chain c LEFT JOIN kg_nodes n ON n.id = c.quest
+        WHERE c.depth > 0
+    """,
+    "recipes_for": """
+        SELECT e.src AS spell, n.name_en, n.name_de, e.props, e.source, e.trust
+        FROM kg_edges e JOIN kg_nodes n ON n.id = e.src
+        WHERE e.rel = 'creates' AND e.dst = %(item)s
+        ORDER BY e.src LIMIT 5
+    """,
+    "reagents": """
+        SELECT e.dst AS spell, e.src AS item, n.name_en, n.name_de, (e.props->>'count')::int AS count,
+               e.source, e.trust
+        FROM kg_edges e JOIN kg_nodes n ON n.id = e.src
+        WHERE e.rel = 'reagent_of' AND e.dst = ANY(%(spells)s)
+        ORDER BY e.dst, e.src
+    """,
+    # Händler und Herstellung. Drops stehen in farm_spots, gewichtet nach Ertrag.
+    "material_sources": """
+        WITH ranked AS (
+            SELECT * FROM (
+                SELECT x.*, row_number() OVER (PARTITION BY reagent, way ORDER BY source_id) AS pos
+                FROM (
+                    SELECT e.src AS reagent, 'vendor' AS way, e.dst AS source_id, e.source, e.trust,
+                           NULL::real AS chance
+                    FROM kg_edges e WHERE e.rel = 'sold_by' AND e.src = ANY(%(items)s)
+                    UNION ALL
+                    SELECT e.dst, 'craft', e.src, e.source, e.trust, NULL
+                    FROM kg_edges e WHERE e.rel = 'creates' AND e.dst = ANY(%(items)s)
+                ) x
+            ) y WHERE pos <= %(per_reagent)s
+        )
+        SELECT r.reagent, r.way, r.source_id, n.name_en, n.name_de, r.source, r.trust, r.chance,
+               z.name_en AS zone_en, z.name_de AS zone_de
+        FROM ranked r
+        JOIN kg_nodes n ON n.id = r.source_id
+        LEFT JOIN LATERAL (
+            SELECT zn.name_en, zn.name_de FROM kg_edges s JOIN kg_nodes zn ON zn.id = s.dst
+            WHERE s.src = r.source_id AND s.rel = 'spawns_in'
+            ORDER BY (s.props->>'count')::int DESC NULLS LAST, s.dst LIMIT 1
+        ) z ON true
+        ORDER BY r.reagent, r.way, r.pos
+    """,
+    # Erwartete Stück pro Kill: Chance mal mittlere Menge über den ergiebigsten Weg, etwa Beute oder Kürschnern.
+    # Pro Zone zählt die Summe über alle Spawns. NPCs mit nur einem Spawn laufen separat.
+    # Nie angreifbare NPCs fehlen, mit Fraktion nur die für sie angreifbaren. Unbekannt bleibt drin.
+    "farm_spots": """
+        WITH drops AS (
+            SELECT e.dst AS reagent, e.src AS npc, e.source, e.trust, best.chance, best.per_kill, best.via,
+                   n.props->'attackable_by'->>'value' AS attackable_by
+            FROM kg_edges e
+            JOIN kg_nodes n ON n.id = e.src
+            CROSS JOIN LATERAL (
+                SELECT (c->>'chance_percent')::float8 AS chance, c->>'via' AS via,
+                       (c->>'chance_percent')::float8 / 100
+                       * (coalesce((c->>'min_count')::float8, 1) + coalesce((c->>'max_count')::float8, 1)) / 2 AS per_kill
+                FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(e.props->'chances') = 'array' THEN e.props->'chances' ELSE '[]' END) c
+                ORDER BY per_kill DESC LIMIT 1
+            ) best
+            WHERE e.rel = 'drops' AND e.dst = ANY(%(items)s) AND e.src LIKE 'npc:%%'
+              AND coalesce(n.props->'attackable_by'->>'value', '') <> 'none'
+              AND (%(faction)s = 'any'
+                   OR coalesce(n.props->'attackable_by'->>'value', 'both') IN (%(faction)s, 'both'))
+        ), placed AS (
+            SELECT d.*, s.dst AS zone, (s.props->>'count')::int AS spawns, s.source AS spawn_source,
+                   sum((s.props->>'count')::int) OVER (PARTITION BY d.reagent, d.npc) AS npc_spawns
+            FROM drops d JOIN kg_edges s ON s.src = d.npc AND s.rel = 'spawns_in'
+        ), zones AS (
+            SELECT reagent, zone, round(sum(per_kill * spawns)::numeric, 2)::float8 AS expected,
+                   row_number() OVER (PARTITION BY reagent ORDER BY sum(per_kill * spawns) DESC, zone) AS zone_pos
+            FROM placed WHERE npc_spawns > 1 GROUP BY reagent, zone
+        ), mobs AS (
+            SELECT p.*, z.expected AS zone_expected, z.zone_pos,
+                   row_number() OVER (PARTITION BY p.reagent, p.zone ORDER BY p.per_kill * p.spawns DESC, p.npc) AS mob_pos
+            FROM placed p JOIN zones z ON z.reagent = p.reagent AND z.zone = p.zone
+            WHERE z.zone_pos <= %(zones)s AND p.npc_spawns > 1
+        ), singles AS (
+            SELECT p.*, row_number() OVER (PARTITION BY p.reagent ORDER BY p.chance DESC, p.npc) AS single_pos
+            FROM placed p
+            WHERE p.npc_spawns <= 1 AND p.chance >= %(single_min_chance)s
+        )
+        SELECT 'zone' AS kind, m.reagent, m.zone, z.name_en AS zone_en, z.name_de AS zone_de, m.zone_expected,
+               m.zone_pos, m.mob_pos, m.npc, n.name_en, n.name_de, m.chance,
+               round(m.per_kill::numeric, 3)::float8 AS per_kill, m.via, m.spawns, m.source, m.trust, m.spawn_source,
+               m.attackable_by
+        FROM mobs m JOIN kg_nodes n ON n.id = m.npc JOIN kg_nodes z ON z.id = m.zone
+        WHERE m.mob_pos <= %(mobs)s
+        UNION ALL
+        SELECT 'single', s.reagent, s.zone, z.name_en, z.name_de, NULL, NULL, s.single_pos, s.npc, n.name_en,
+               n.name_de, s.chance, round(s.per_kill::numeric, 3)::float8, s.via, s.spawns, s.source, s.trust,
+               s.spawn_source, s.attackable_by
+        FROM singles s JOIN kg_nodes n ON n.id = s.npc JOIN kg_nodes z ON z.id = s.zone
+        WHERE s.single_pos <= %(singles)s
+        ORDER BY 1 DESC, 2, 7, 8
+    """,
+    "zone_ids": """
+        SELECT id FROM kg_nodes
+        WHERE type = 'zone' AND (name_en = ANY(%(zones)s) OR props->'other_names'->'questie'->>'en' = ANY(%(zones)s))
+    """,
+    "zone_quests": """
+        SELECT n.id, n.name_en, n.name_de, (n.props->>'level')::int AS level,
+               (n.props->>'required_level')::int AS required_level, n.source, n.trust,
+               coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'name_en', i.name_en, 'name_de', i.name_de,
+                                                     'source', r.source))
+                        FILTER (WHERE i.id IS NOT NULL), '[]') AS rewards
+        FROM kg_nodes n
+        LEFT JOIN kg_edges r ON r.src = n.id AND r.rel = 'rewards_item'
+        LEFT JOIN kg_nodes i ON i.id = r.dst
+        WHERE n.type = 'quest' AND (n.props->>'zone_id')::bigint = ANY(%(zone_ids)s)
+          AND (n.props->>'level')::int BETWEEN %(level_min)s AND %(level_max)s
+        GROUP BY n.id, n.name_en, n.name_de, n.props, n.source, n.trust
+        HAVING NOT %(with_item)s OR count(i.id) > 0
+        ORDER BY level, n.id
+        LIMIT %(limit)s
+    """,
+    "pet": """
+        SELECT n.id, n.name_en, n.name_de, n.props, n.source, n.trust, f.dst AS family, fn.name_en AS family_en,
+               fn.name_de AS family_de, f.source AS family_source, f.trust AS family_trust
+        FROM kg_nodes n
+        JOIN kg_edges f ON f.src = n.id AND f.rel = 'pet_family'
+        JOIN kg_nodes fn ON fn.id = f.dst
+        WHERE n.id = %(id)s
+    """,
+    "family_members": """
+        SELECT n.id, (n.props->>'min_level')::int AS level, n.props->'pet_stats' AS stats
+        FROM kg_edges f JOIN kg_nodes n ON n.id = f.src
+        WHERE f.rel = 'pet_family' AND f.dst = %(family)s AND n.props ? 'pet_stats'
+        LIMIT 1000
+    """,
+}
+
+Fetch = Callable[[str, dict], Awaitable[list[dict[str, Any]]]]
+
+
+class InvalidGraphQuery(ValueError):
+    pass
+
+
+@dataclass
+class GraphResult:
+    pattern: str
+    data: dict
+    # Herkunft der benutzten Kanten, Quelle -> Anzahl.
+    edge_sources: Counter = field(default_factory=Counter)
+    notes: set[str] = field(default_factory=set)
+
+    @property
+    def empty(self) -> bool:
+        return not self.data.get("found", True)
+
+
+@dataclass(frozen=True)
+class CheckedQuery:
+    pattern: str
+    entity: str
+    types: list[str]
+    depth: int
+    level_min: int
+    level_max: int
+    with_item: bool
+    zones: list[str]
+    faction: str = "any"
+
+
+def check_query(query: GraphQuery, zones: list[str]) -> CheckedQuery:
+    """Prüft alle Werte vor der Ausführung. Zonen kommen nur aus der Ortsprüfung, nie vom Modell."""
+    entity = " ".join(query.entity.split())
+    if query.pattern != "zone_quests" and not entity:
+        raise InvalidGraphQuery("Kein Name angegeben")
+    if len(entity) > 100:
+        raise InvalidGraphQuery("Name zu lang")
+    if not 1 <= query.max_depth <= MAX_CHAIN_DEPTH:
+        raise InvalidGraphQuery(f"Tiefe {query.max_depth} ausserhalb von 1 bis {MAX_CHAIN_DEPTH}")
+    level_min = 1 if query.level_min is None else query.level_min
+    level_max = MAX_LEVEL if query.level_max is None else query.level_max
+    if not 1 <= level_min <= level_max <= MAX_LEVEL:
+        raise InvalidGraphQuery(f"Stufen {level_min} bis {level_max} ungültig")
+    if query.pattern == "zone_quests" and len(zones) != 1:
+        raise InvalidGraphQuery("zone_quests braucht genau eine geprüfte Zone")
+    types = TYPES.get(query.pattern)
+    if types is None:
+        types = ALL_TYPES if query.entity_type == "any" else [query.entity_type]
+    return CheckedQuery(query.pattern, entity, types, query.max_depth, level_min, level_max,
+                        query.reward == "item", list(zones), query.faction)
+
+
+async def resolve(fetch: Fetch, name: str, types: list[str]) -> list[dict]:
+    rows = await fetch("resolve", {"name": name, "types": types})
+    exact = [row for row in rows if row["exact"]]
+    if exact:
+        return exact
+    best = sorted((row for row in rows if row["score"] >= MIN_NAME_SCORE), key=lambda row: -row["score"])
+    if not best:
+        raise InvalidGraphQuery(f"Unbekannte Entität: {name}")
+    return best[:1]
+
+
+def _node(row: dict) -> dict:
+    return {"id": row["id"], "name_en": row["name_en"], "name_de": row["name_de"]}
+
+
+def _edge(row: dict, **extra) -> dict:
+    return {"source": row["source"], "trust": row["trust"], **extra}
+
+
+async def entity_details(fetch: Fetch, query: CheckedQuery) -> GraphResult:
+    found = (await resolve(fetch, query.entity, query.types))[0]
+    node = (await fetch("node", {"id": found["id"]}))[0]
+    rows = await fetch("neighbors", {"id": found["id"], "per_relation": NEIGHBORS_PER_RELATION})
+    result = GraphResult("entity_details", {})
+    groups: dict[str, dict] = {}
+    for row in rows:
+        group = groups.setdefault(f"{row['dir']}:{row['rel']}", {"total": row["total"], "items": []})
+        group["items"].append({"id": row["other"], "type": row["type"], "name_en": row["name_en"],
+                               "name_de": row["name_de"], "props": row["props"], **_edge(row)})
+        result.edge_sources[row["source"]] += 1
+    result.data = {"node": {**_node(node), "type": node["type"], "props": node["props"],
+                            "source": node["source"], "trust": node["trust"]},
+                   "relations": groups}
+    if node["props"].get("pet_stats"):
+        result.notes.add("classic")
+    return result
+
+
+def order_chain(rows: list[dict], depth: int) -> dict:
+    """Früheste Vorquest zuerst. Zeilen über dem Limit zeigen nur, dass die Kette weitergeht."""
+    quests: dict[str, dict] = {}
+    steps, truncated, cycle = [], False, False
+    for row in rows:
+        if row["is_cycle"]:
+            cycle = True
+            continue
+        if row["depth"] > depth:
+            truncated = True
+            continue
+        entry = quests.setdefault(row["quest"], {"id": row["quest"], "name_en": row["name_en"],
+                                                 "name_de": row["name_de"], "level": row["level"], "depth": 0})
+        entry["depth"] = max(entry["depth"], row["depth"])
+        steps.append(row)
+    ordered = sorted(quests.values(), key=lambda q: (-q["depth"], q["level"] or 0, q["id"]))
+    return {"quests": ordered[:MAX_RESULTS], "truncated": truncated or len(ordered) > MAX_RESULTS,
+            "cycle": cycle, "steps": steps}
+
+
+async def quest_chain(fetch: Fetch, query: CheckedQuery) -> GraphResult:
+    candidates = await resolve(fetch, query.entity, query.types)
+    best: tuple[dict, dict] | None = None
+    # Gleichnamige Teile einer Reihe: die Quest mit der längsten Vorgeschichte ist die gemeinte.
+    for candidate in candidates:
+        chain = order_chain(await fetch("chain", {"start": candidate["id"], "depth": query.depth}), query.depth)
+        if best is None or len(chain["quests"]) > len(best[1]["quests"]):
+            best = (candidate, chain)
+    candidate, chain = best
+    result = GraphResult("quest_chain", {
+        "quest": _node(candidate), "before": chain["quests"], "truncated": chain["truncated"],
+        "cycle_in_data": chain["cycle"], "max_depth": query.depth,
+    })
+    for step in chain["steps"]:
+        result.edge_sources[step["source"]] += 1
+    return result
+
+
+async def material_sources(fetch: Fetch, query: CheckedQuery) -> GraphResult:
+    target = (await resolve(fetch, query.entity, query.types))[0]
+    if parse_id(target["id"])[0] == "spell":
+        recipes = [{"spell": target["id"], "name_en": target["name_en"], "name_de": target["name_de"]}]
+    else:
+        recipes = await fetch("recipes_for", {"item": target["id"]})
+    result = GraphResult("material_sources", {"target": _node(target), "recipes": [], "found": bool(recipes)})
+    if not recipes:
+        return result
+    for recipe in recipes:
+        if "source" in recipe:
+            result.edge_sources[recipe["source"]] += 1
+    reagents = await fetch("reagents", {"spells": [r["spell"] for r in recipes]})
+    for row in reagents:
+        result.edge_sources[row["source"]] += 1
+    items = sorted({row["item"] for row in reagents})
+    obtain = await fetch("material_sources", {"items": items, "per_reagent": SOURCES_PER_REAGENT}) if items else []
+    farm = await fetch("farm_spots", {"items": items, "zones": FARM_ZONES, "mobs": MOBS_PER_ZONE,
+                                      "singles": SINGLE_NPCS, "single_min_chance": SINGLE_MIN_CHANCE,
+                                      "faction": query.faction}) if items else []
+    by_item: dict[str, dict] = {item: {"obtain": [], "farm_zones": [], "single_npcs": []} for item in items}
+    for row in obtain:
+        by_item[row["reagent"]]["obtain"].append({
+            "way": row["way"], "id": row["source_id"], "name_en": row["name_en"], "name_de": row["name_de"],
+            "zone_en": row["zone_en"], "zone_de": row["zone_de"], "source": row["source"], "trust": row["trust"]})
+        result.edge_sources[row["source"]] += 1
+    for row in farm:
+        entry = by_item[row["reagent"]]
+        sources = [row["source"], row["spawn_source"]]
+        if row["kind"] == "zone":
+            zones = entry["farm_zones"]
+            if not zones or zones[-1]["zone_id"] != row["zone"]:
+                zones.append({"zone_id": row["zone"], "zone_en": row["zone_en"], "zone_de": row["zone_de"],
+                              "expected_per_round": row["zone_expected"], "mobs": []})
+            zones[-1]["mobs"].append({"id": row["npc"], "name_en": row["name_en"], "name_de": row["name_de"],
+                                      "chance_percent": row["chance"], "per_kill": row["per_kill"],
+                                      "via": row["via"], "spawns": row["spawns"],
+                                      "attackable_by": row["attackable_by"], "sources": sources})
+        else:
+            entry["single_npcs"].append({"id": row["npc"], "name_en": row["name_en"], "name_de": row["name_de"],
+                                         "chance_percent": row["chance"], "via": row["via"], "zone_en": row["zone_en"],
+                                         "zone_de": row["zone_de"], "attackable_by": row["attackable_by"],
+                                         "sources": sources})
+        for source in sources:
+            result.edge_sources[source] += 1
+        if row["source"] == "cmangos":
+            result.notes.add("classic")
+    for recipe in recipes:
+        result.data["recipes"].append({
+            **_node({"id": recipe["spell"], **recipe}),
+            "reagents": [{**_node({"id": r["item"], **r}), "count": r["count"], "source": r["source"],
+                          **by_item[r["item"]]}
+                         for r in reagents if r["spell"] == recipe["spell"]],
+        })
+    return result
+
+
+async def zone_quests(fetch: Fetch, query: CheckedQuery) -> GraphResult:
+    zone_ids = [parse_id(row["id"])[1] for row in await fetch("zone_ids", {"zones": query.zones})]
+    if not zone_ids:
+        raise InvalidGraphQuery(f"Zone nicht im Graphen: {query.zones[0]}")
+    rows = await fetch("zone_quests", {"zone_ids": zone_ids, "level_min": query.level_min,
+                                       "level_max": query.level_max, "with_item": query.with_item,
+                                       "limit": MAX_RESULTS + 1})
+    result = GraphResult("zone_quests", {
+        "zone": query.zones[0], "level_min": query.level_min, "level_max": query.level_max,
+        "only_with_item_reward": query.with_item, "quests": rows[:MAX_RESULTS],
+        "truncated": len(rows) > MAX_RESULTS, "found": bool(rows),
+    })
+    for row in rows[:MAX_RESULTS]:
+        for reward in row["rewards"]:
+            result.edge_sources[reward["source"]] += 1
+    return result
+
+
+def _stat_summary(values: list[float]) -> dict | None:
+    if not values:
+        return None
+    return {"average": round(mean(values), 2), "min": min(values), "max": max(values), "count": len(values)}
+
+
+async def compare_to_family(fetch: Fetch, query: CheckedQuery) -> GraphResult:
+    found = await resolve(fetch, query.entity, query.types)
+    pets = [row for candidate in found for row in await fetch("pet", {"id": candidate["id"]})]
+    pet = next((row for row in pets if row["props"].get("pet_stats")), None)
+    if pet is None:
+        return GraphResult("compare_to_family", {"entity": _node(found[0]), "found": False})
+    stats, level = pet["props"]["pet_stats"], pet["props"].get("min_level")
+    members = [m for m in await fetch("family_members", {"family": pet["family"]}) if m["id"] != pet["id"]]
+    near = [m for m in members if level is not None and m["level"] is not None
+            and abs(m["level"] - level) <= FAMILY_LEVEL_WINDOW]
+    comparison = {
+        # Angriffstempo hängt in Classic nicht von der Stufe ab, deshalb gegen die ganze Familie.
+        "attack_speed_s": {"pet": stats["attack_speed_s"],
+                           "family": _stat_summary([m["stats"]["attack_speed_s"] for m in members]),
+                           "faster_than_share": round(sum(m["stats"]["attack_speed_s"] > stats["attack_speed_s"]
+                                                          for m in members) / len(members), 2) if members else None},
+    }
+    for key in ("damage_min", "damage_max", "armor", "health"):
+        comparison[key] = {"pet": stats[key], "family_similar_level": _stat_summary([m["stats"][key] for m in near])}
+    result = GraphResult("compare_to_family", {
+        "pet": {**_node(pet), "level": level, "rank": pet["props"].get("rank"), "stats": stats},
+        "family": {"id": pet["family"], "name_en": pet["family_en"], "name_de": pet["family_de"],
+                   "source": pet["family_source"], "trust": pet["family_trust"]},
+        "level_window": FAMILY_LEVEL_WINDOW, "comparison": comparison,
+        "compared_with": "wild animals of the same family, not tamed pets",
+    })
+    result.edge_sources[pet["family_source"]] += 1 + len(members)
+    result.notes |= {"classic", "wild_family"}
+    return result
+
+
+PATTERNS = {"entity_details": entity_details, "quest_chain": quest_chain, "material_sources": material_sources,
+            "zone_quests": zone_quests, "compare_to_family": compare_to_family}
+
+
+async def execute(query: CheckedQuery, fetch: Fetch) -> GraphResult:
+    return await PATTERNS[query.pattern](fetch, query)
+
+
+@asynccontextmanager
+async def read_only(pool: AsyncConnectionPool, role: str | None = READER_ROLE) -> AsyncIterator[AsyncConnection]:
+    """Lesende Transaktion mit Leserolle und Zeitlimit wie beim Text-to-SQL."""
+    async with pool.connection() as conn, conn.transaction():
+        await conn.execute("SET TRANSACTION READ ONLY")
+        if role:
+            await conn.execute(f"SET LOCAL ROLE {role}")
+        # public nur für die pg_trgm-Funktionen, die Leserolle sieht dort keine Tabellen.
+        await conn.execute("SET LOCAL search_path = bot_read, public")
+        await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
+        yield conn
+
+
+class GraphRunner:
+    """Führt geprüfte Muster lesend aus."""
+
+    def __init__(self, pool: AsyncConnectionPool, role: str | None = READER_ROLE):
+        self.pool = pool
+        self.role = role
+
+    async def run(self, query: GraphQuery, zones: list[str]) -> GraphResult:
+        checked = check_query(query, zones)
+        async with read_only(self.pool, self.role) as conn:
+
+            async def fetch(name: str, params: dict) -> list[dict]:
+                cursor = await conn.execute(SQL[name], params)
+                columns = [column.name for column in cursor.description]
+                return [dict(zip(columns, row)) for row in await cursor.fetchall()]
+
+            return await execute(checked, fetch)
