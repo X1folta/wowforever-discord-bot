@@ -156,6 +156,37 @@ def test_material_sources_without_recipe_is_empty():
     assert run(GraphQuery(pattern="material_sources", entity="Linen Cloth"), fetch).empty
 
 
+LINEN_VENDOR = {"reagent": "item:2589", "way": "vendor", "source_id": "npc:9", "name_en": "Vendor", "name_de": None,
+                "source": "questie", "trust": "game_data", "chance": None, "zone_en": "Elwynn Forest", "zone_de": None}
+
+
+def test_item_sources_farm_the_item_itself():
+    rows = [farm_row("zone", "zone:17", "npc:7", 38.5, 70, expected=591.4),
+            farm_row("single", "zone:1", "npc:1245", 100.0, 1, attackable_by="horde")]
+    fetch = FakeFetch(resolve=[found("item:2589", "Linen Cloth", de="Leinenstoff")],
+                      material_sources=[LINEN_VENDOR], farm_spots=rows)
+    result = run(GraphQuery(pattern="item_sources", entity="Leinenstoff", entity_type="npc", faction="horde"), fetch)
+    # Kein Rezept nötig: Das Item selbst ist das Material.
+    assert [name for name, _ in fetch.calls] == ["resolve", "material_sources", "farm_spots"]
+    assert fetch.calls[0][1]["types"] == ["item"]
+    assert fetch.calls[1][1]["items"] == ["item:2589"] and fetch.calls[2][1]["items"] == ["item:2589"]
+    assert fetch.calls[2][1]["faction"] == "horde"
+    data = result.data
+    assert data["item"] == {"id": "item:2589", "name_en": "Linen Cloth", "name_de": "Leinenstoff"}
+    assert data["farm_zones"][0]["expected_per_round"] == 591.4
+    assert data["farm_zones"][0]["mobs"][0]["chance_percent"] == 38.5
+    assert data["single_npcs"][0]["id"] == "npc:1245" and data["single_npcs"][0]["attackable_by"] == "horde"
+    assert data["obtain"][0]["way"] == "vendor"
+    assert not result.empty and "classic" in result.notes
+    assert result.edge_sources == {"questie": 3, "cmangos": 2}
+
+
+def test_item_sources_without_any_source_is_empty():
+    fetch = FakeFetch(resolve=[found("item:9", "Quest Item")])
+    result = run(GraphQuery(pattern="item_sources", entity="Quest Item"), fetch)
+    assert result.empty and result.data["item"]["id"] == "item:9"
+
+
 def test_zone_quests_filters_level_and_reward():
     rows = [{"id": "quest:1", "name_en": "A", "name_de": None, "level": 22, "required_level": 18, "source": "questie",
              "trust": "game_data", "rewards": [{"id": "item:9", "name_en": "Sword", "name_de": None, "source": "questie"}]}]
@@ -192,6 +223,8 @@ def test_compare_to_family():
     assert comparison["attack_speed_s"]["faster_than_share"] == 0.67
     assert comparison["damage_min"]["family_similar_level"] == {"average": 310, "min": 300, "max": 320, "count": 2}
     assert result.data["family"]["name_de"] == "Katze"
+    # Questie-Rang 4 ist selten, als Zahl wäre er für Spieler unverständlich.
+    assert result.data["pet"]["rank"] == "rare"
     assert {"classic", "wild_family"} <= result.notes
     assert "wild" in result.data["compared_with"]
 

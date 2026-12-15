@@ -18,8 +18,15 @@ tags:
 | contains, sql, count | Inhalte und Zählwert aus der Datenbank |
 | contains_any | Mindestens `min` von mehreren Fakten, für offene Lore-Fragen |
 | not_contains, not_sql | Dinge, die nicht vorkommen dürfen, etwa eine falsche Zone |
+| graph_pattern, graph_faction | Muster und Fraktion, die die Analyse für die Route `graph` gewählt hat |
+| graph_used, graph_contains | Graph-Ergebnis zitiert, bestimmte Einträge darin vorhanden |
+| followup | Eine Nachfrage mit `history` wurde zu einer eigenständigen Frage umgeschrieben |
 
 **Stand 2026-12-14, Version 2:** 63 von 72 Fragen bestanden, im Schnitt rund 4 Sekunden, rund 6.8 Cent für den ganzen Lauf. Offen sind vor allem Wiki-Fragen, deren Antwort je nach Lauf andere Details nennt.
+
+**Stand 2026-12-15, Version 3:** Fälle für die Route `graph` und Nachfragen mit Verlauf. 73 von 80 Fragen bestanden, alle acht Graph-Fälle, im Schnitt rund 3,8 Sekunden, rund 8,8 Cent für den ganzen Lauf. Der Lauf ist die Baseline `eval/baselines/baseline_v3_20261215T202534Z.json`, siehe [[ADR-026 Goldset Version 3 mit Graph-Fällen]].
+
+**Rückschritte:** Ein einzelner Rückschritt gegenüber der Baseline zählt erst, wenn er sich in einer Nachprüfung mit je 5 Läufen auf main und auf dem Branch bestätigt. Ein Fall, der nur auf dem Branch durchfällt, gilt bis dahin als Schwankung des Modells.
 
 **Versionen:** Jede Änderung an Fällen oder Prüfregeln erhöht `GOLDSET_VERSION`. Läufe verschiedener Versionen vergleicht `compare.py` mit Warnung. Liegt ein Rückschritt nahe, läuft derselbe Goldset mit dem vorherigen Commit in einem separaten Worktree auf derselben Datenbank, um Daten- und Codeänderung zu trennen, siehe [[ADR-014 Goldset-Prüfungen mit Alternativen]].
 

@@ -1,10 +1,12 @@
 import asyncio
+import re
 from collections import Counter
+from typing import get_args
 
 from test_graph import FakeCarder, FakeCorrections, FakeLinker, FakePlaces, FakeSearcher, FakeSql, hit
 
-from wowbot.graph import GRAPH_SOURCE, REFUSALS, build_graph
-from wowbot.kg_queries import GraphResult, InvalidGraphQuery
+from wowbot.graph import ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph
+from wowbot.kg_queries import PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.llm import Completion, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch
 
@@ -134,6 +136,71 @@ def test_unknown_place_on_zone_pattern_refuses_without_graph():
 def test_uncited_graph_result_is_a_refusal():
     result, _ = run(GraphLLM(ids=()), FakeKg())
     assert not result["answered"] and result["answer"].startswith(REFUSALS["de"])
+
+
+def test_every_pattern_has_runner_and_header():
+    patterns = set(get_args(GraphQuery.model_fields["pattern"].annotation))
+    assert patterns == set(PATTERNS) == set(GRAPH_HEADER)
+
+
+def test_analyze_prompt_describes_every_pattern():
+    # Ein Muster, das der Prompt nicht nennt, wählt das Modell nie.
+    for pattern in get_args(GraphQuery.model_fields["pattern"].annotation):
+        assert re.search(rf"^  {pattern}: \S", ANALYZE_SYSTEM, re.MULTILINE), pattern
+
+
+def test_analyze_prompt_sets_faction_for_both_material_patterns():
+    line = next(line for line in ANALYZE_SYSTEM.splitlines() if "faction" in line)
+    assert "item_sources" in line and "material_sources" in line
+    assert "item_sources" in GraphQuery.model_fields["faction"].description
+
+
+def _pattern_text(pattern):
+    # Beschreibung eines Musters im Prompt, bis zum nächsten Muster oder zur Regel für entity.
+    match = re.search(rf"^  {pattern}: (.*?)(?=^  [a-z_]+: |^  Trage |^\S)", ANALYZE_SYSTEM, re.MULTILINE | re.DOTALL)
+    return " ".join(match.group(1).split())
+
+
+def test_compare_to_family_needs_no_pet_keyword():
+    text = _pattern_text("compare_to_family")
+    assert "auch ohne das Wort Pet" in text and "Angriffstempo" in text
+    assert "Jäger-Pet" not in text
+
+
+def test_compare_to_family_needs_a_name():
+    text = _pattern_text("compare_to_family")
+    assert "mit Namen genannten" in text and "Ohne Namen" in text and "bleibt sql" in text
+
+
+def test_compare_header_names_the_family_and_the_rank_in_words():
+    header = GRAPH_HEADER["compare_to_family"]
+    assert "Familiennamen" in header and "Katzen ähnlicher Stufe" in header and "nie Gegner" in header
+    assert "rank ist normal, elite, rare, rare_elite oder boss" in header
+
+
+def test_non_pet_npc_on_compare_falls_back_to_search():
+    # Ohne das Wort Pet trifft das Muster auch NPCs ohne Tierwerte, dann antwortet die Suche.
+    kg = FakeKg(result=GraphResult("compare_to_family", {"entity": {"id": "npc:448"}, "found": False}))
+    result, searcher = run(GraphLLM(graph=GraphQuery(pattern="compare_to_family", entity="Hogger"), ids=("quest:2",)),
+                           kg, hits=[hit()])
+    assert kg.calls and searcher.searched == 1 and result["answered"]
+    assert all(source["kind"] != "graph" for source in result["sources"])
+
+
+def test_farming_needs_a_named_item_and_reputation_stays_sql():
+    text = " ".join(ANALYZE_SYSTEM.split())
+    assert "Ruf durch Töten bleibt sql, auch als Frage, wo man Ruf farmt." in text
+    assert "Wo man einen genannten Gegenstand farmt, geht an graph." in text
+    assert "Nur mit Gegenstand: Ruf und andere Farmziele bleiben sql." in text
+
+
+def test_item_sources_result_reaches_the_model():
+    data = {"item": {"id": "item:2589"}, "farm_zones": [{"zone_en": "The Barrens"}], "single_npcs": [], "obtain": []}
+    kg = FakeKg(result=GraphResult("item_sources", data, Counter({"cmangos": 3})))
+    llm = GraphLLM(graph=GraphQuery(pattern="item_sources", entity="Leinenstoff", faction="horde"))
+    result, _ = run(llm, kg)
+    assert "Muster item_sources" in llm.prompts[1] and "The Barrens" in llm.prompts[1]
+    assert result["sources"][0]["pattern"] == "item_sources"
 
 
 def test_existing_routes_unchanged():

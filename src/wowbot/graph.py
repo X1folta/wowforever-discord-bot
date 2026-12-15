@@ -6,6 +6,7 @@ import re
 from typing import Any, Protocol, TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from psycopg.errors import QueryCanceled
 
 from wowbot.cards import QuestCard, facts_text, format_money
 from wowbot.kg_queries import GraphResult, InvalidGraphQuery
@@ -45,14 +46,26 @@ Erkenne die Sprache der Frage. Wähle die Route:
   Objekte. Ebenso für Dropchancen und wer oder was ein Item fallen lässt, Händler, Lehrer,
   Flugmeister, Gastwirte, Banken und seltene Gegner in einer Zone, wer ein Item verkauft, zähmbare
   Tiere, Ruf durch Töten, was ein Lehrer beibringt, Itemwerte, Rezepte und Materialien, Reittiere,
-  ab welcher Stufe eine Instanz betreten werden kann, Entzaubern und Angeln.
+  ab welcher Stufe eine Instanz betreten werden kann, Entzaubern und Angeln. Ruf durch Töten bleibt
+  sql, auch als Frage, wo man Ruf farmt. Wo man einen genannten Gegenstand farmt, geht an graph.
 - both, wenn beides nötig ist.
-- graph nur für diese Fragen über mehrere Schritte zu einer genannten Sache, dann mit graph:
-  quest_chain für die Questreihe oder die Vorquests einer Quest. compare_to_family für Kampfwerte
-  oder Stats eines zähmbaren Tiers als Jäger-Pet und den Vergleich mit seiner Familie.
-  material_sources dafür, woher man die Materialien eines Rezepts oder hergestellten Gegenstands
-  bekommt. Trage in entity den Namen genau wie geschrieben ein. Nennt die Frage Allianz oder
-  Horde, setze faction. Welche Materialien ein Rezept braucht, ohne ihre Herkunft, bleibt sql.
+- graph nur für diese Fragen zu einer genannten Sache, dann mit graph und einem dieser Muster:
+  item_sources: Wo man einen genannten Gegenstand am besten farmt oder woher man ihn bekommt, etwa
+  Stoff, Erz oder Leder, mit Farmzonen, Gegnern und Händlern. Nur mit Gegenstand: Ruf und andere
+  Farmziele bleiben sql. Eine reine Liste der Dropchancen bleibt sql.
+  material_sources: Woher man die Materialien eines Rezepts oder hergestellten Gegenstands bekommt.
+  Welche Materialien ein Rezept braucht, ohne ihre Herkunft, bleibt sql.
+  quest_chain: Die Questreihe oder die Vorquests einer Quest.
+  compare_to_family: Kampfwerte oder Stats eines mit Namen genannten Tiers oder NPCs wie
+  Angriffstempo, Schaden, Rüstung oder Leben, auch ohne das Wort Pet, und der Vergleich mit seiner
+  Familie. Ohne Namen, etwa zähmbare oder seltene Tiere einer Zone, bleibt sql. Werte von
+  Gegenständen bleiben sql.
+  zone_quests: Quests einer Zone in einem Stufenbereich zusammen mit ihren Gegenstandsbelohnungen,
+  die Zone auch in places. Andere Fragen zu Quests einer Zone bleiben sql.
+  entity_details: Alle Beziehungen einer genannten Sache auf einmal, etwa was ein NPC droppt,
+  verkauft und wo er steht, nur wenn ausdrücklich danach gefragt ist und kein anderes Muster passt.
+  Trage in entity den Namen genau wie geschrieben ein.
+  Nennt die Frage Allianz oder Horde, setze bei item_sources und material_sources faction.
 Erzeuge Suchanfragen auf Englisch und Deutsch mit den genannten Namen von Quests, NPCs,
 Gegenständen oder Objekten. Trage in places jeden Ort ein, auf den sich die Frage bezieht, genau
 wie geschrieben und nicht übersetzt. Personen, Quests, Gegenstände und Fraktionen wie
@@ -188,12 +201,14 @@ WILD_FAMILY_NOTE = {
     "en": "Compared with the values of wild animals of the same family, not with tamed pets.",
 }
 # Beschreibt die Daten im Kontext, damit das Modell die Felder richtig liest.
+SOURCES_HEADER = "obtain nennt Händler (vendor) und Herstellung (craft). farm_zones sind die Zonen mit dem höchsten erwarteten Ertrag pro Runde über alle Spawns (expected_per_round), mit ihren besten Mobs, chance_percent pro Plünderung und per_kill als erwartete Stückzahl pro Kill. single_npcs sind einzelne NPCs mit hoher Chance, aber nur einem Spawn. attackable_by nennt, wer den NPC angreifen kann: alliance, horde oder both, null heisst unbekannt. Ohne Fraktion in der Frage sind NPCs beider Fraktionen enthalten, mit Fraktion nur die für sie angreifbaren."
 GRAPH_HEADER = {
     "entity_details": "Muster entity_details: Knoten mit Eigenschaften und Nachbarn, pro Beziehung die wichtigsten und total als Gesamtzahl.",
     "quest_chain": "Muster quest_chain: before sind die Vorquests, die früheste zuerst. truncated heisst, die Kette geht über max_depth hinaus weiter.",
-    "material_sources": "Muster material_sources: Rezepte mit Materialien, count pro Herstellung. obtain nennt Händler (vendor) und Herstellung (craft). farm_zones sind die Zonen mit dem höchsten erwarteten Ertrag pro Runde über alle Spawns (expected_per_round), mit ihren besten Mobs, chance_percent pro Plünderung und per_kill als erwartete Stückzahl pro Kill. single_npcs sind einzelne NPCs mit hoher Chance, aber nur einem Spawn. attackable_by nennt, wer den NPC angreifen kann: alliance, horde oder both, null heisst unbekannt. Ohne Fraktion in der Frage sind NPCs beider Fraktionen enthalten, mit Fraktion nur die für sie angreifbaren.",
+    "material_sources": f"Muster material_sources: Rezepte mit Materialien, count pro Herstellung. {SOURCES_HEADER}",
+    "item_sources": f"Muster item_sources: Woher man den Gegenstand item selbst bekommt. {SOURCES_HEADER}",
     "zone_quests": "Muster zone_quests: Quests der Zone im Stufenbereich, rewards sind Gegenstandsbelohnungen.",
-    "compare_to_family": "Muster compare_to_family: Werte des Tiers gegen wilde Tiere derselben Familie, Kampfwerte nur gegen ähnliche Stufe (level_window), Angriffstempo gegen die ganze Familie. Classic-Werte aus CMaNGOS.",
+    "compare_to_family": "Muster compare_to_family: Werte des Tiers gegen wilde Tiere derselben Familie, Kampfwerte nur gegen ähnliche Stufe (level_window), Angriffstempo gegen die ganze Familie. Nenne die Vergleichsgruppe mit dem Familiennamen, etwa Katzen ähnlicher Stufe, nie Gegner. rank ist normal, elite, rare, rare_elite oder boss: nenne ihn in der Antwortsprache (selten, Elite, seltene Elite, Boss) oder lass ihn weg. Classic-Werte aus CMaNGOS.",
 }
 SQL_NOTICE = {
     "de": "Ausgewertet nach den Zonen in QuestieDB. Neue Forever-Quests haben fast nie eine Zone und fehlen deshalb hier.",
@@ -255,6 +270,8 @@ CONFIRMED_NOTE = {
 }
 # Der dritte Versuch sieht beide Fehler und die Spalten aller genutzten Views. Kostet nur bei Fehlern.
 SQL_ATTEMPTS = 3
+# Nach einem Zeitlimit nur noch ein Versuch, jeder weitere kostet wieder das volle Limit.
+ATTEMPTS_AFTER_TIMEOUT = 1
 GERMAN_WORDS = re.compile(r"(?i)\b(der|die|das|ein|eine|nicht|fehlt|fehlen|im|und|meinen|mit)\b")
 
 
@@ -517,7 +534,9 @@ def build_graph(
         if parts:
             base += f"\nTeilgebiete der erlaubten Zonen, kommen in den Views nicht vor: {', '.join(parts)}"
         prompt, errors = base, []
-        for _ in range(SQL_ATTEMPTS):
+        attempt, attempts = 0, SQL_ATTEMPTS
+        while attempt < attempts:
+            attempt += 1
             plan = await llm.complete(SQL_SYSTEM, prompt, SqlPlan)
             input_tokens += plan.input_tokens
             output_tokens += plan.output_tokens
@@ -539,6 +558,10 @@ def build_graph(
             except UnsafeSql as error:
                 log.warning("SQL abgelehnt: %s", error)
                 errors.append(f"Abgelehnt: {plan.parsed.sql}\nGrund: {error}")
+            except QueryCanceled as error:
+                log.warning("SQL zu langsam: %s", error)
+                attempts = min(attempts, attempt + ATTEMPTS_AFTER_TIMEOUT)
+                errors.append(f"Zu langsam: {plan.parsed.sql}\nFehler: {error}\nFiltere enger und lass unnötige Joins weg.")
             except Exception as error:
                 log.warning("SQL fehlgeschlagen: %s", error)
                 hint = columns_hint(plan.parsed.sql)

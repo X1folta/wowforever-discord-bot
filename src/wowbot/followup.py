@@ -9,8 +9,10 @@ Entscheide, ob die Nachricht eine Frage oder Bitte an den Bot ist. Dank, Reaktio
 Nutzer untereinander sind es nicht.
 
 Falls ja: Formuliere sie so um, dass sie ohne den Verlauf verständlich ist. Ersetze Bezüge wie "er",
-"dort" oder "die zweite" durch die konkreten Namen aus dem Verlauf. Behalte die Sprache der neuen
-Nachricht bei und erfinde nichts dazu, das nicht im Verlauf steht."""
+"dort" oder "die zweite" durch die konkreten Namen aus dem Verlauf. Behalte das Thema des Verlaufs
+bei, wenn die Nachricht daran anschliesst, etwa dass es um ein Jäger-Pet, eine Fraktion, einen Beruf
+oder einen Ort geht. Behalte die Sprache der neuen Nachricht bei und erfinde nichts dazu, das nicht
+im Verlauf steht."""
 MAX_ANSWER = 600
 
 

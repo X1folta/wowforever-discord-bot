@@ -27,7 +27,7 @@ Die Rolle `Gründervater` vergibt nur ein Admin von Hand. Sie schaltet den priva
 `src/wowbot/bot/main.py` wertet jede Nachricht in dieser Reihenfolge aus:
 
 - **Item-Karten:** `[Name]` zeigt eine Karte in Seltenheitsfarbe, ein ähnlicher Name führt zu „Meinst du“, und ein Klick auf ✅ macht daraus die Karte, sonst bleibt er still. Der Name steht im Nachrichtentext, deshalb klappt das auch nach einem Neustart. Daten: Tabelle `client_items` aus dem Forever-Client (wago.tools, Branch `wowf`), die sich beim ersten Start füllt.
-- **Nachfragen:** Im eigenen Thread schreibt `src/wowbot/followup.py` die Nachricht mit dem Verlauf zu einer eigenständigen Frage um und schickt sie durch den normalen Graphen. Dank und Gespräche der Nutzer untereinander bleiben unbeantwortet.
+- **Nachfragen:** Im eigenen Thread schreibt `src/wowbot/followup.py` die Nachricht mit dem Verlauf zu einer eigenständigen Frage um und schickt sie durch den normalen Graphen. Das Thema des Verlaufs bleibt erhalten, etwa dass es um ein Jäger-Pet oder eine Fraktion geht, sonst wählt die Analyse für „Was sind seine Stats?“ die Suche statt [[Wissensgraph|des Graphen]]. Dank und Gespräche der Nutzer untereinander bleiben unbeantwortet.
 - **Ansprache:** `@Findus` mit Text gilt als Frage, ohne Text kommt ein Spruch. Wer zu oft stupst, bekommt wie in Warcraft 3 genervte Antworten.
 - **Mitreden:** `src/wowbot/bot/chat.py` reagiert selten und meist nur mit einem Emoji, mit Pausen pro Kanal.
 

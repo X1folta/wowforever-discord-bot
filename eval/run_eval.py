@@ -14,6 +14,7 @@ from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
 from wowbot.db import apply_schema, configure_async
+from wowbot.followup import rewrite_followup
 from wowbot.graph import build_graph
 from wowbot.kg_queries import GraphRunner
 from wowbot.links import LinkResolver
@@ -24,7 +25,7 @@ from wowbot.sql_tools import SqlRunner
 
 HERE = Path(__file__).parent
 # Bei jeder Änderung an Fällen oder Prüfregeln erhöhen, ältere Läufe behalten ihre Version.
-GOLDSET_VERSION = 2
+GOLDSET_VERSION = 3
 
 
 def ratio(values: list[bool]) -> float | None:
@@ -34,6 +35,26 @@ def ratio(values: list[bool]) -> float | None:
 def mentions(answer: str, fact: str | list[str]) -> bool:
     """Ein Fakt ist ein Wort oder eine Liste gleichwertiger Schreibweisen (DE und EN)."""
     return any(text in answer for text in ([fact] if isinstance(fact, str) else fact))
+
+
+def contains_entry(data, wanted: dict) -> bool:
+    """Sucht im Graph-Ergebnis an beliebiger Stelle einen Eintrag mit allen Werten aus wanted."""
+    if isinstance(data, dict):
+        if all(data.get(key) == value for key, value in wanted.items()):
+            return True
+        return any(contains_entry(value, wanted) for value in data.values())
+    if isinstance(data, list):
+        return any(contains_entry(value, wanted) for value in data)
+    return False
+
+
+async def case_question(llm, case: dict) -> str | None:
+    """Mit Verlauf schreibt der Bot die Nachricht erst um. None heisst, er hätte nicht geantwortet."""
+    if not case.get("history"):
+        return case["question"]
+    rewritten = await rewrite_followup(llm, [tuple(pair) for pair in case["history"]], case["question"])
+    question = rewritten.parsed.question.strip()
+    return question if rewritten.parsed.is_question and question else None
 
 
 def score(case: dict, state: dict, expected_count: int | None) -> dict:
@@ -61,6 +82,19 @@ def score(case: dict, state: dict, expected_count: int | None) -> dict:
         checks["not_sql"] = not any(text.lower() in (state.get("sql") or "").lower() for text in case["not_sql_contains"])
     if expected_count is not None:
         checks["count"] = str(expected_count) in answer
+    graph_query, graph_result = state.get("graph_query"), state.get("graph_result")
+    if "graph_pattern" in case:
+        checks["graph_pattern"] = graph_query is not None and graph_query.pattern == case["graph_pattern"]
+    if "graph_faction" in case:
+        checks["graph_faction"] = graph_query is not None and graph_query.faction == case["graph_faction"]
+    if "graph_used" in case:
+        used = any(source.get("kind") == "graph" for source in state.get("sources") or [])
+        checks["graph_used"] = used == case["graph_used"]
+    if "graph_contains" in case:
+        data = graph_result.data if graph_result is not None else {}
+        checks["graph_contains"] = all(contains_entry(data, wanted) for wanted in case["graph_contains"])
+    if "history" in case:
+        checks["followup"] = bool(state.get("rewritten"))
     return checks
 
 
@@ -71,9 +105,10 @@ async def main() -> None:
         settings.database_url, min_size=1, max_size=2, open=False, configure=configure_async
     )
     await pool.open(wait=True)
+    # Gleiche Wiederholungen und Preise wie im Bot, ein Modell ohne Preis bricht sofort ab.
+    llm = MeteredLLM(AnthropicLLM(settings.anthropic_api_key, settings.llm_model), settings.llm_model)
     graph = build_graph(
-        # Gleiche Wiederholungen und Preise wie im Bot, ein Modell ohne Preis bricht sofort ab.
-        MeteredLLM(AnthropicLLM(settings.anthropic_api_key, settings.llm_model), settings.llm_model),
+        llm,
         Retriever(pool, settings.embedding_model),
         LinkResolver(pool),
         CardBuilder(pool),
@@ -95,7 +130,12 @@ async def main() -> None:
         meter = Meter()
         token = current_meter.set(meter)
         try:
-            state = await graph.ainvoke({"question": case["question"]})
+            question = await case_question(llm, case)
+            if question is None:
+                state = {"answer": "", "answered": False, "sources": []}
+            else:
+                state = await graph.ainvoke({"question": question})
+            state["rewritten"] = question if case.get("history") else None
         finally:
             current_meter.reset(token)
         latency = time.monotonic() - started
@@ -104,6 +144,8 @@ async def main() -> None:
         results.append({
             "id": case["id"], "origin": case["origin"], "question": case["question"],
             "route": state.get("route"), "sql": state.get("sql"), "answered": state.get("answered"),
+            "rewritten": state["rewritten"],
+            "graph_query": state["graph_query"].model_dump() if state.get("graph_query") else None,
             "answer": state["answer"], "hits": [hit.key for hit in state.get("hits") or []],
             "checks": checks, "expected_count": expected_count,
             "latency_s": round(latency, 2), "cost_usd": round(cost, 6), "llm_errors": meter.errors,
@@ -114,7 +156,8 @@ async def main() -> None:
 
     summary = {
         name: ratio([r["checks"][name] for r in results if name in r["checks"]])
-        for name in ("route", "recall", "refusal", "contains", "contains_any", "not_contains", "sql", "not_sql", "count")
+        for name in ("route", "recall", "refusal", "contains", "contains_any", "not_contains", "sql", "not_sql", "count",
+                     "graph_pattern", "graph_faction", "graph_used", "graph_contains", "followup")
     }
     summary["goldset_version"] = GOLDSET_VERSION
     summary["all_checks"] = ratio([all(r["checks"].values()) for r in results])

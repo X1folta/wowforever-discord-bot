@@ -33,6 +33,8 @@ Eingebettet wird immer auf dem PC mit GPU, der Server bekommt nur das Ergebnis. 
 
 `db_update_graph.sh` prüft vorher, dass das Schema die Tabellen schon angelegt hat und der Dump nur diese fünf Tabellen enthält. Danach leert es sie und spielt den Dump in einer Transaktion ein, sodass der Bot nie leere Tabellen sieht. Am Ende zählt es die Zeilen mit `scripts/graph_counts.sql`, derselben Abfrage wie `db_dump.sh graph`. Damit der neue Bot erst mit Daten startet, kommt das Schema vorher über `docker compose run` mit dem neuen Image, während der alte Bot weiterläuft. Rolle und Datenbank lesen die Skripte aus der Umgebung des db-Containers.
 
+Nach dem Einspielen führen `db_update_knowledge.sh` und `db_update_graph.sh` `VACUUM (ANALYZE)` auf den ausgetauschten Tabellen aus und geben die Dauer aus. Das setzt Statistiken, Hint-Bits und die Sichtbarkeitskarte, bevor der Bot Anfragen bekommt. VACUUM geht nicht in einer Transaktion und läuft deshalb als eigener Aufruf. Anlass: Nach dem ersten Deploy des Graphen lief die erste Frage zweimal ins Zeitlimit von 3 Sekunden, siehe [[Fehler und Lehren]].
+
 ## Discord-Server
 Kanäle, Rollen und Profilbild richtet `scripts/setup_discord.py` ein. Details: [[Discord-Server]].
 

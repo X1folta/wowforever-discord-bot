@@ -12,7 +12,8 @@ SchemaT = TypeVar("SchemaT", bound=BaseModel)
 class GraphQuery(BaseModel):
     """Festes Abfragemuster im Wissensgraphen. Der Code prüft alle Werte, bevor etwas ausgeführt wird."""
 
-    pattern: Literal["entity_details", "quest_chain", "material_sources", "zone_quests", "compare_to_family"]
+    pattern: Literal["entity_details", "quest_chain", "material_sources", "item_sources", "zone_quests",
+                     "compare_to_family"]
     entity: str = Field(default="", description="Name der Quest, des NPCs, Items oder Rezepts genau wie geschrieben")
     entity_type: Literal["any", "npc", "quest", "item", "spell", "object"] = "any"
     level_min: int | None = Field(default=None, description="Nur zone_quests: niedrigste Queststufe")
@@ -20,7 +21,8 @@ class GraphQuery(BaseModel):
     reward: Literal["any", "item"] = Field(default="any", description="Nur zone_quests: item für Gegenstandsbelohnung")
     max_depth: int = Field(default=15, description="Nur quest_chain: höchstens 15 Schritte")
     faction: Literal["any", "alliance", "horde"] = Field(
-        default="any", description="Nur material_sources: Fraktion, wenn die Frage Allianz oder Horde nennt")
+        default="any",
+        description="Nur material_sources und item_sources: Fraktion, wenn die Frage Allianz oder Horde nennt")
 
 
 class QuestionAnalysis(BaseModel):
