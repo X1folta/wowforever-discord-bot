@@ -177,6 +177,13 @@ CREATE TABLE IF NOT EXISTS cm_instances (
 -- Text-to-SQL sieht nur diese Views, nie die Basistabellen oder Feedback und Nutzer-IDs.
 CREATE SCHEMA IF NOT EXISTS bot_read;
 
+-- Namen ohne Apostroph-Varianten vergleichen, wie wowbot.names.name_key.
+CREATE OR REPLACE FUNCTION bot_read.name_key(value text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT
+    AS $$ SELECT translate(lower(value), '''’‘`´ʼ', '') $$;
+CREATE INDEX IF NOT EXISTS entities_name_en_key_trgm ON entities USING gin (bot_read.name_key(name_en) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS entities_name_de_key_trgm ON entities USING gin (bot_read.name_key(name_de) gin_trgm_ops);
+
 CREATE OR REPLACE VIEW bot_read.quests AS
 SELECT e.id, e.name_en, e.name_de,
        (e.data->>'questLevel')::int AS level,

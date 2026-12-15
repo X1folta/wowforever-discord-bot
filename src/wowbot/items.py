@@ -16,18 +16,18 @@ MENTION = re.compile(r"\[([^\[\]\n]{3,70})\](?!\()")
 COLUMNS = """c.id, c.name_en, c.name_de, c.description, c.description_de, c.quality, c.item_level,
              c.required_level, c.inventory_type, c.delay_ms, c.sell_price, c.bonding, w.url"""
 EXACT_SQL = f"""
-    SELECT {COLUMNS}, lower(c.name_de) = lower(%(name)s) AND lower(c.name_en) <> lower(%(name)s)
+    SELECT {COLUMNS}, bot_read.name_key(c.name_de) = bot_read.name_key(%(name)s) AND bot_read.name_key(c.name_en) <> bot_read.name_key(%(name)s)
     FROM client_items c
     LEFT JOIN wiki_links w ON w.kind = 'item' AND w.entity_id = c.id
-    WHERE lower(c.name_en) = lower(%(name)s) OR lower(c.name_de) = lower(%(name)s)
+    WHERE bot_read.name_key(c.name_en) = bot_read.name_key(%(name)s) OR bot_read.name_key(c.name_de) = bot_read.name_key(%(name)s)
     ORDER BY c.quality DESC, c.item_level DESC, c.id
     LIMIT 1
 """
 SIMILAR_SQL = """
     SELECT name, score, is_german FROM (
-        SELECT name_en AS name, similarity(name_en, %(name)s) AS score, false AS is_german FROM client_items
+        SELECT name_en AS name, similarity(bot_read.name_key(name_en), bot_read.name_key(%(name)s)) AS score, false AS is_german FROM client_items
         UNION ALL
-        SELECT name_de, similarity(name_de, %(name)s), true FROM client_items WHERE name_de IS NOT NULL
+        SELECT name_de, similarity(bot_read.name_key(name_de), bot_read.name_key(%(name)s)), true FROM client_items WHERE name_de IS NOT NULL
     ) AS candidates
     WHERE score >= %(threshold)s
     ORDER BY score DESC, length(name)
