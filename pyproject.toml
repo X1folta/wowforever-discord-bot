@@ -18,6 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0"]
+# Nur für den Knowledge-MCP-Server, das Bot-Image bleibt ohne.
+mcp = ["mcp==2.3.0"]
 
 [build-system]
 requires = ["setuptools>=75"]
