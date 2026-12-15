@@ -40,5 +40,11 @@ docker compose exec -T -e DB_NAME="${DB_NAME:-}" -e TRUNCATE_LIST="${tables// /,
   pg_restore -f - /tmp/graph.dump
 } | psql -U "$POSTGRES_USER" -d "${DB_NAME:-$POSTGRES_DB}" --single-transaction -v ON_ERROR_STOP=1 -q'
 docker compose exec -T db rm /tmp/graph.dump
-echo "Wissensgraph ausgetauscht. Zeilen, zum Vergleich mit der Ausgabe von db_dump.sh graph:"
+echo "Wissensgraph ausgetauscht."
+
+# Wie bei den Spieldaten: Statistiken und Hint-Bits vor der ersten Bot-Abfrage setzen, ausserhalb der Transaktion.
+start=$SECONDS
+psql_db -v ON_ERROR_STOP=1 -q -c "VACUUM (ANALYZE) ${tables// /, };"
+echo "VACUUM (ANALYZE) in $((SECONDS - start)) s."
+echo "Zeilen, zum Vergleich mit der Ausgabe von db_dump.sh graph:"
 psql_db < scripts/graph_counts.sql

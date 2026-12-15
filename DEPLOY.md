@@ -102,7 +102,7 @@ scp backups/wowbot-wissen-DATUM.dump root@SERVER:/opt/wowbot/
 cd /opt/wowbot && bash scripts/db_update_knowledge.sh wowbot-wissen-DATUM.dump
 ```
 
-Meldungen und Fakten bleiben dabei erhalten. Solange der Index neu gebaut wird, warten Anfragen an den Bot.
+Meldungen und Fakten bleiben dabei erhalten. Solange der Index neu gebaut wird, warten Anfragen an den Bot. Danach läuft `VACUUM (ANALYZE)` auf den ausgetauschten Tabellen, das Skript gibt die Dauer aus.
 
 **Wissensgraph mit Code-Update:** Graph und Fraktionen entstehen auf dem PC (`python -m wowbot.ingest.client_factions`, danach `python -m wowbot.ingest.graph`) und kommen als Dump auf den Server. Die Reihenfolge sorgt dafür, dass der neue Bot erst startet, wenn die Daten liegen. `<server>` steht für deinen SSH-Zugang, etwa einen Eintrag in `~/.ssh/config`.
 
@@ -152,7 +152,7 @@ Auf dem Server, in `/opt/wowbot`:
    bash scripts/deploy.sh
    ```
 
-Schlägt Schritt 4 oder 5 fehl, bleibt der alte Stand der jeweiligen Tabellen stehen, beide laufen in einer Transaktion. Zurück auf den Stand von Schritt 0 geht es mit `bash scripts/db_restore.sh backups/wowbot-voll-DATUM.dump --ersetzen`. Das ersetzt auch alles, was Nutzer seit der Sicherung geschrieben haben.
+Schritt 4 und 5 führen nach dem Einspielen `VACUUM (ANALYZE)` aus und geben die Dauer aus, damit die erste Frage nicht auf kalte Seiten ohne Statistik trifft. Schlägt Schritt 4 oder 5 fehl, bleibt der alte Stand der jeweiligen Tabellen stehen, beide laufen in einer Transaktion. Zurück auf den Stand von Schritt 0 geht es mit `bash scripts/db_restore.sh backups/wowbot-voll-DATUM.dump --ersetzen`. Das ersetzt auch alles, was Nutzer seit der Sicherung geschrieben haben.
 
 **Spielwerte und Dropchancen:** Ohne Embedding, deshalb direkt auf dem Server im laufenden Bot-Container. Ein erneuter Lauf ersetzt die alten Werte. In dieser Reihenfolge ausführen:
 
