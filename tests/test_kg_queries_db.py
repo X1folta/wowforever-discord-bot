@@ -87,19 +87,34 @@ def test_db_zone_quests_filters_level_and_reward():
     assert [q["id"] for q in result.data["quests"]] == ["quest:2", "quest:3"]
 
 
-def test_db_material_sources_rank_drops_by_chance():
+def test_db_material_sources_rank_zones_by_yield():
     nodes = [("spell:5", "Bandage", {}), ("item:1", "Bandage Item", {}), ("item:2589", "Linen Cloth", {}),
-             ("zone:40", "Westfall", {})]
-    nodes += [(f"npc:{n}", f"Npc {n}", {}) for n in range(10)]
+             ("zone:1", "Many Weak", {}), ("zone:2", "Few Strong", {}), ("zone:3", "Boss Room", {}),
+             ("npc:10", "Common Mob", {}), ("npc:11", "Strong Mob", {}), ("npc:12", "Named Boss", {}),
+             ("npc:13", "Rare Dropper", {}), ("npc:14", "Vendor", {})]
+
+    def chance(percent, high=1):
+        return {"chances": [{"via": "npc", "chance_percent": percent, "min_count": 1, "max_count": high}]}
+
     edges = [("spell:5", "creates", "item:1", {"count": 1}, "client"),
              ("item:2589", "reagent_of", "spell:5", {"count": 2}, "client"),
-             ("npc:0", "spawns_in", "zone:40", {"count": 3}, "questie")]
-    edges += [(f"npc:{n}", "drops", "item:2589", {"chances": [{"via": "npc", "chance_percent": float(n)}]}, "cmangos")
-              for n in range(10)]
+             # zone:1: 10 x 5 % = 0,5. zone:2: 3 x 20 % x 1,5 Stück = 0,9. Der Boss hat nur einen Spawn.
+             ("npc:10", "drops", "item:2589", chance(5.0), "cmangos"),
+             ("npc:10", "spawns_in", "zone:1", {"count": 10}, "questie"),
+             ("npc:11", "drops", "item:2589", chance(20.0, high=2), "cmangos"),
+             ("npc:11", "spawns_in", "zone:2", {"count": 3}, "questie"),
+             ("npc:12", "drops", "item:2589", chance(100.0), "cmangos"),
+             ("npc:12", "spawns_in", "zone:3", {"count": 1}, "questie"),
+             ("npc:13", "drops", "item:2589", chance(10.0), "cmangos"),
+             ("npc:13", "spawns_in", "zone:3", {"count": 1}, "questie"),
+             ("item:2589", "sold_by", "npc:14", {}, "questie")]
     result = _run(_with_graph(nodes, edges, GraphQuery(pattern="material_sources", entity="Bandage Item")))
-    obtain = result.data["recipes"][0]["reagents"][0]["obtain"]
-    assert [entry["id"] for entry in obtain] == ["npc:9", "npc:8", "npc:7", "npc:6", "npc:5"]
-    assert obtain[0]["chance_percent"] == 9.0
+    reagent = result.data["recipes"][0]["reagents"][0]
+    assert [(z["zone_id"], z["expected_per_round"]) for z in reagent["farm_zones"]] == [("zone:2", 0.9), ("zone:1", 0.5)]
+    assert reagent["farm_zones"][0]["mobs"][0]["per_kill"] == 0.3
+    # Unter 25 % zählt ein Einzel-NPC nicht als Farmtipp.
+    assert [n["id"] for n in reagent["single_npcs"]] == ["npc:12"]
+    assert [o["id"] for o in reagent["obtain"]] == ["npc:14"]
 
 
 def test_db_resolve_ignores_apostrophes():

@@ -19,6 +19,11 @@ READER_ROLE = "wowbot_reader"
 # Ähnlichkeit, ab der ein Name ohne exakten Treffer als gemeint gilt.
 MIN_NAME_SCORE = 0.6
 SOURCES_PER_REAGENT = 5
+# Farmorte: Zonen nach erwartetem Ertrag, Einzel-NPCs (ein Spawn) nur mit hoher Chance.
+FARM_ZONES = 3
+MOBS_PER_ZONE = 3
+SINGLE_NPCS = 3
+SINGLE_MIN_CHANCE = 25.0
 NEIGHBORS_PER_RELATION = 10
 # Vergleich der Kampfwerte nur mit Tieren ähnlicher Stufe, sonst sagt der Durchschnitt nichts.
 FAMILY_LEVEL_WINDOW = 3
@@ -94,19 +99,14 @@ SQL = {
         WHERE e.rel = 'reagent_of' AND e.dst = ANY(%(spells)s)
         ORDER BY e.dst, e.src
     """,
-    # Erst die besten Quellen pro Material, dann erst die Zone dazu, sonst liefe die Zonensuche für Tausende Drops.
+    # Händler und Herstellung. Drops stehen in farm_spots, gewichtet nach Ertrag.
     "material_sources": """
         WITH ranked AS (
             SELECT * FROM (
-                SELECT x.*, row_number() OVER (PARTITION BY reagent, way ORDER BY chance DESC NULLS LAST, source_id) AS pos
+                SELECT x.*, row_number() OVER (PARTITION BY reagent, way ORDER BY source_id) AS pos
                 FROM (
-                    SELECT e.dst AS reagent, 'drop' AS way, e.src AS source_id, e.source, e.trust,
-                           (SELECT max((c->>'chance_percent')::real) FROM jsonb_array_elements(
-                               CASE WHEN jsonb_typeof(e.props->'chances') = 'array' THEN e.props->'chances'
-                                    ELSE '[]' END) c) AS chance
-                    FROM kg_edges e WHERE e.rel = 'drops' AND e.dst = ANY(%(items)s)
-                    UNION ALL
-                    SELECT e.src, 'vendor', e.dst, e.source, e.trust, NULL
+                    SELECT e.src AS reagent, 'vendor' AS way, e.dst AS source_id, e.source, e.trust,
+                           NULL::real AS chance
                     FROM kg_edges e WHERE e.rel = 'sold_by' AND e.src = ANY(%(items)s)
                     UNION ALL
                     SELECT e.dst, 'craft', e.src, e.source, e.trust, NULL
@@ -124,6 +124,51 @@ SQL = {
             ORDER BY (s.props->>'count')::int DESC NULLS LAST, s.dst LIMIT 1
         ) z ON true
         ORDER BY r.reagent, r.way, r.pos
+    """,
+    # Erwartete Stück pro Kill: Chance mal mittlere Menge über den ergiebigsten Weg, etwa Beute oder Kürschnern.
+    # Pro Zone zählt die Summe über alle Spawns. NPCs mit nur einem Spawn laufen separat.
+    "farm_spots": """
+        WITH drops AS (
+            SELECT e.dst AS reagent, e.src AS npc, e.source, e.trust, best.chance, best.per_kill, best.via
+            FROM kg_edges e
+            CROSS JOIN LATERAL (
+                SELECT (c->>'chance_percent')::float8 AS chance, c->>'via' AS via,
+                       (c->>'chance_percent')::float8 / 100
+                       * (coalesce((c->>'min_count')::float8, 1) + coalesce((c->>'max_count')::float8, 1)) / 2 AS per_kill
+                FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(e.props->'chances') = 'array' THEN e.props->'chances' ELSE '[]' END) c
+                ORDER BY per_kill DESC LIMIT 1
+            ) best
+            WHERE e.rel = 'drops' AND e.dst = ANY(%(items)s) AND e.src LIKE 'npc:%%'
+        ), placed AS (
+            SELECT d.*, s.dst AS zone, (s.props->>'count')::int AS spawns, s.source AS spawn_source,
+                   sum((s.props->>'count')::int) OVER (PARTITION BY d.reagent, d.npc) AS npc_spawns
+            FROM drops d JOIN kg_edges s ON s.src = d.npc AND s.rel = 'spawns_in'
+        ), zones AS (
+            SELECT reagent, zone, round(sum(per_kill * spawns)::numeric, 2)::float8 AS expected,
+                   row_number() OVER (PARTITION BY reagent ORDER BY sum(per_kill * spawns) DESC, zone) AS zone_pos
+            FROM placed WHERE npc_spawns > 1 GROUP BY reagent, zone
+        ), mobs AS (
+            SELECT p.*, z.expected AS zone_expected, z.zone_pos,
+                   row_number() OVER (PARTITION BY p.reagent, p.zone ORDER BY p.per_kill * p.spawns DESC, p.npc) AS mob_pos
+            FROM placed p JOIN zones z ON z.reagent = p.reagent AND z.zone = p.zone
+            WHERE z.zone_pos <= %(zones)s AND p.npc_spawns > 1
+        ), singles AS (
+            SELECT *, row_number() OVER (PARTITION BY reagent ORDER BY chance DESC, npc) AS single_pos
+            FROM placed WHERE npc_spawns <= 1 AND chance >= %(single_min_chance)s
+        )
+        SELECT 'zone' AS kind, m.reagent, m.zone, z.name_en AS zone_en, z.name_de AS zone_de, m.zone_expected,
+               m.zone_pos, m.mob_pos, m.npc, n.name_en, n.name_de, m.chance,
+               round(m.per_kill::numeric, 3)::float8 AS per_kill, m.via, m.spawns, m.source, m.trust, m.spawn_source
+        FROM mobs m JOIN kg_nodes n ON n.id = m.npc JOIN kg_nodes z ON z.id = m.zone
+        WHERE m.mob_pos <= %(mobs)s
+        UNION ALL
+        SELECT 'single', s.reagent, s.zone, z.name_en, z.name_de, NULL, NULL, s.single_pos, s.npc, n.name_en,
+               n.name_de, s.chance, round(s.per_kill::numeric, 3)::float8, s.via, s.spawns, s.source, s.trust,
+               s.spawn_source
+        FROM singles s JOIN kg_nodes n ON n.id = s.npc JOIN kg_nodes z ON z.id = s.zone
+        WHERE s.single_pos <= %(singles)s
+        ORDER BY 1 DESC, 2, 7, 8
     """,
     "zone_ids": """
         SELECT id FROM kg_nodes
@@ -304,36 +349,44 @@ async def material_sources(fetch: Fetch, query: CheckedQuery) -> GraphResult:
         if "source" in recipe:
             result.edge_sources[recipe["source"]] += 1
     reagents = await fetch("reagents", {"spells": [r["spell"] for r in recipes]})
-    items = sorted({row["item"] for row in reagents})
-    sources = await fetch("material_sources", {"items": items, "per_reagent": SOURCES_PER_REAGENT + 3}) if items else []
-    by_item: dict[str, list[dict]] = {}
-    seen: dict[tuple, dict] = {}
-    for row in sources:
-        key = (row["reagent"], row["way"], row["source_id"])
-        if key in seen:
-            # Derselbe Drop aus QuestieDB und CMaNGOS: ein Eintrag, beide Quellen genannt.
-            seen[key]["sources"].append(row["source"])
-            seen[key]["chance_percent"] = seen[key]["chance_percent"] or row["chance"]
-        else:
-            entry = {"way": row["way"], "id": row["source_id"], "name_en": row["name_en"], "name_de": row["name_de"],
-                     "chance_percent": row["chance"], "zone_en": row["zone_en"], "zone_de": row["zone_de"],
-                     "sources": [row["source"]], "trust": row["trust"]}
-            seen[key] = entry
-            by_item.setdefault(row["reagent"], []).append(entry)
+    for row in reagents:
         result.edge_sources[row["source"]] += 1
+    items = sorted({row["item"] for row in reagents})
+    obtain = await fetch("material_sources", {"items": items, "per_reagent": SOURCES_PER_REAGENT}) if items else []
+    farm = await fetch("farm_spots", {"items": items, "zones": FARM_ZONES, "mobs": MOBS_PER_ZONE,
+                                      "singles": SINGLE_NPCS, "single_min_chance": SINGLE_MIN_CHANCE}) if items else []
+    by_item: dict[str, dict] = {item: {"obtain": [], "farm_zones": [], "single_npcs": []} for item in items}
+    for row in obtain:
+        by_item[row["reagent"]]["obtain"].append({
+            "way": row["way"], "id": row["source_id"], "name_en": row["name_en"], "name_de": row["name_de"],
+            "zone_en": row["zone_en"], "zone_de": row["zone_de"], "source": row["source"], "trust": row["trust"]})
+        result.edge_sources[row["source"]] += 1
+    for row in farm:
+        entry = by_item[row["reagent"]]
+        sources = [row["source"], row["spawn_source"]]
+        if row["kind"] == "zone":
+            zones = entry["farm_zones"]
+            if not zones or zones[-1]["zone_id"] != row["zone"]:
+                zones.append({"zone_id": row["zone"], "zone_en": row["zone_en"], "zone_de": row["zone_de"],
+                              "expected_per_round": row["zone_expected"], "mobs": []})
+            zones[-1]["mobs"].append({"id": row["npc"], "name_en": row["name_en"], "name_de": row["name_de"],
+                                      "chance_percent": row["chance"], "per_kill": row["per_kill"],
+                                      "via": row["via"], "spawns": row["spawns"], "sources": sources})
+        else:
+            entry["single_npcs"].append({"id": row["npc"], "name_en": row["name_en"], "name_de": row["name_de"],
+                                         "chance_percent": row["chance"], "via": row["via"], "zone_en": row["zone_en"],
+                                         "zone_de": row["zone_de"], "sources": sources})
+        for source in sources:
+            result.edge_sources[source] += 1
         if row["source"] == "cmangos":
             result.notes.add("classic")
     for recipe in recipes:
         result.data["recipes"].append({
             **_node({"id": recipe["spell"], **recipe}),
-            "reagents": [{
-                **_node({"id": r["item"], **r}), "count": r["count"], "source": r["source"],
-                "obtain": [s for s in by_item.get(r["item"], []) if s["way"] != "drop"][:SOURCES_PER_REAGENT]
-                + [s for s in by_item.get(r["item"], []) if s["way"] == "drop"][:SOURCES_PER_REAGENT],
-            } for r in reagents if r["spell"] == recipe["spell"]],
+            "reagents": [{**_node({"id": r["item"], **r}), "count": r["count"], "source": r["source"],
+                          **by_item[r["item"]]}
+                         for r in reagents if r["spell"] == recipe["spell"]],
         })
-    for row in reagents:
-        result.edge_sources[row["source"]] += 1
     return result
 
 
