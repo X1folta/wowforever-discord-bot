@@ -36,7 +36,7 @@ flowchart TD
 
 1. **analyze:** [[QuestionAnalysis]] bestimmt Sprache, Route, Suchanfragen und genannte Orte.
 2. **resolve_places:** [[PlaceResolver]] löst Orte gegen die Daten auf, siehe [[Ortsprüfung]]. Unbekannte Orte ergeben bei `sql` eine Absage ohne weiteren LLM-Aufruf.
-3. **run_graph:** Für Fragen über mehrere Schritte wählt die Analyse ein festes Muster als [[GraphQuery]], der [[GraphRunner]] führt es im [[Wissensgraph]] aus, siehe [[ADR-022 Feste Graph-Muster statt freier Abfragen]]. Bei `zone_quests` mit unbekanntem Ort wird abgesagt, sonst fällt jeder Fehlschlag auf die Suche zurück.
+3. **run_graph:** Für Fragen über mehrere Schritte wählt die Analyse ein festes Muster als [[GraphQuery]], der [[GraphRunner]] führt es im [[Wissensgraph]] aus, siehe [[ADR-022 Feste Graph-Muster statt freier Abfragen]]. Der Analyse-Prompt beschreibt jedes Muster mit seinem Anwendungsfall, ein Test prüft, dass keines fehlt. Bei `zone_quests` mit unbekanntem Ort wird abgesagt, sonst fällt jeder Fehlschlag auf die Suche zurück.
 4. **run_sql:** Haiku schreibt ein SELECT, [[sql_tools.py]] prüft und führt es aus, siehe [[Text-to-SQL-Absicherung]]. Es gibt zwei Versuche.
 5. **retrieve:** [[Retriever]] kombiniert Vektor, Volltext und Namen, siehe [[Hybrid-Suche]].
 6. **generate:** Haiku antwortet nur aus dem Kontext und liefert [[GeneratedAnswer]]. Ohne belegbare Quelle wird abgesagt.

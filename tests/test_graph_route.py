@@ -1,10 +1,11 @@
 import asyncio
+import re
 from collections import Counter
 from typing import get_args
 
 from test_graph import FakeCarder, FakeCorrections, FakeLinker, FakePlaces, FakeSearcher, FakeSql, hit
 
-from wowbot.graph import GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph
+from wowbot.graph import ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph
 from wowbot.kg_queries import PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.llm import Completion, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch
@@ -140,6 +141,25 @@ def test_uncited_graph_result_is_a_refusal():
 def test_every_pattern_has_runner_and_header():
     patterns = set(get_args(GraphQuery.model_fields["pattern"].annotation))
     assert patterns == set(PATTERNS) == set(GRAPH_HEADER)
+
+
+def test_analyze_prompt_describes_every_pattern():
+    # Ein Muster, das der Prompt nicht nennt, wählt das Modell nie.
+    for pattern in get_args(GraphQuery.model_fields["pattern"].annotation):
+        assert re.search(rf"^  {pattern}: \S", ANALYZE_SYSTEM, re.MULTILINE), pattern
+
+
+def test_analyze_prompt_sets_faction_for_both_material_patterns():
+    line = next(line for line in ANALYZE_SYSTEM.splitlines() if "faction" in line)
+    assert "item_sources" in line and "material_sources" in line
+    assert "item_sources" in GraphQuery.model_fields["faction"].description
+
+
+def test_farming_needs_a_named_item_and_reputation_stays_sql():
+    text = " ".join(ANALYZE_SYSTEM.split())
+    assert "Ruf durch Töten bleibt sql, auch als Frage, wo man Ruf farmt." in text
+    assert "Wo man einen genannten Gegenstand farmt, geht an graph." in text
+    assert "Nur mit Gegenstand: Ruf und andere Farmziele bleiben sql." in text
 
 
 def test_item_sources_result_reaches_the_model():

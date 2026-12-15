@@ -45,14 +45,24 @@ Erkenne die Sprache der Frage. Wähle die Route:
   Objekte. Ebenso für Dropchancen und wer oder was ein Item fallen lässt, Händler, Lehrer,
   Flugmeister, Gastwirte, Banken und seltene Gegner in einer Zone, wer ein Item verkauft, zähmbare
   Tiere, Ruf durch Töten, was ein Lehrer beibringt, Itemwerte, Rezepte und Materialien, Reittiere,
-  ab welcher Stufe eine Instanz betreten werden kann, Entzaubern und Angeln.
+  ab welcher Stufe eine Instanz betreten werden kann, Entzaubern und Angeln. Ruf durch Töten bleibt
+  sql, auch als Frage, wo man Ruf farmt. Wo man einen genannten Gegenstand farmt, geht an graph.
 - both, wenn beides nötig ist.
-- graph nur für diese Fragen über mehrere Schritte zu einer genannten Sache, dann mit graph:
-  quest_chain für die Questreihe oder die Vorquests einer Quest. compare_to_family für Kampfwerte
-  oder Stats eines zähmbaren Tiers als Jäger-Pet und den Vergleich mit seiner Familie.
-  material_sources dafür, woher man die Materialien eines Rezepts oder hergestellten Gegenstands
-  bekommt. Trage in entity den Namen genau wie geschrieben ein. Nennt die Frage Allianz oder
-  Horde, setze faction. Welche Materialien ein Rezept braucht, ohne ihre Herkunft, bleibt sql.
+- graph nur für diese Fragen zu einer genannten Sache, dann mit graph und einem dieser Muster:
+  item_sources: Wo man einen genannten Gegenstand am besten farmt oder woher man ihn bekommt, etwa
+  Stoff, Erz oder Leder, mit Farmzonen, Gegnern und Händlern. Nur mit Gegenstand: Ruf und andere
+  Farmziele bleiben sql. Eine reine Liste der Dropchancen bleibt sql.
+  material_sources: Woher man die Materialien eines Rezepts oder hergestellten Gegenstands bekommt.
+  Welche Materialien ein Rezept braucht, ohne ihre Herkunft, bleibt sql.
+  quest_chain: Die Questreihe oder die Vorquests einer Quest.
+  compare_to_family: Kampfwerte oder Stats eines zähmbaren Tiers als Jäger-Pet und der Vergleich
+  mit seiner Familie.
+  zone_quests: Quests einer Zone in einem Stufenbereich zusammen mit ihren Gegenstandsbelohnungen,
+  die Zone auch in places. Andere Fragen zu Quests einer Zone bleiben sql.
+  entity_details: Alle Beziehungen einer genannten Sache auf einmal, etwa was ein NPC droppt,
+  verkauft und wo er steht, nur wenn ausdrücklich danach gefragt ist und kein anderes Muster passt.
+  Trage in entity den Namen genau wie geschrieben ein.
+  Nennt die Frage Allianz oder Horde, setze bei item_sources und material_sources faction.
 Erzeuge Suchanfragen auf Englisch und Deutsch mit den genannten Namen von Quests, NPCs,
 Gegenständen oder Objekten. Trage in places jeden Ort ein, auf den sich die Frage bezieht, genau
 wie geschrieben und nicht übersetzt. Personen, Quests, Gegenstände und Fraktionen wie

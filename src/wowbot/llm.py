@@ -21,7 +21,8 @@ class GraphQuery(BaseModel):
     reward: Literal["any", "item"] = Field(default="any", description="Nur zone_quests: item für Gegenstandsbelohnung")
     max_depth: int = Field(default=15, description="Nur quest_chain: höchstens 15 Schritte")
     faction: Literal["any", "alliance", "horde"] = Field(
-        default="any", description="Nur material_sources: Fraktion, wenn die Frage Allianz oder Horde nennt")
+        default="any",
+        description="Nur material_sources und item_sources: Fraktion, wenn die Frage Allianz oder Horde nennt")
 
 
 class QuestionAnalysis(BaseModel):
