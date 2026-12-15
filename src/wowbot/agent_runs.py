@@ -137,6 +137,8 @@ class RunRecord:
     output_tokens: int = 0
     cost_usd: float = 0.0
     errors: list[str] = field(default_factory=list)
+    # Route, Graph-Muster und SQL einer Frage, siehe graph.run_trace
+    trace: dict[str, Any] | None = None
 
     def charge(self, meter: Meter) -> "RunRecord":
         self.input_tokens, self.output_tokens = meter.input_tokens, meter.output_tokens
@@ -200,7 +202,8 @@ async def run_question(
         current_meter.reset(token)
     # Bei einer Nachricht im Thread, die keine Frage ist, bleibt state leer.
     result = state["answer"] if state else "Keine Frage an den Bot"
-    run_id = await store.record(RunRecord("question", "executed", user_id, action, result).charge(meter))
+    trace = state.get("trace") if state else None
+    run_id = await store.record(RunRecord("question", "executed", user_id, action, result, trace=trace).charge(meter))
     return QuestionOutcome(run_id, state=state)
 
 
@@ -222,10 +225,10 @@ async def run_system(store: RunStore, name: str, work: Callable[[], Awaitable[st
 
 RECORD_RUN = """
     INSERT INTO agent_runs (kind, requested_by, status, action, result, input_tokens, output_tokens, cost_usd,
-                            errors, decided_at, executed_at)
+                            errors, decided_at, executed_at, trace)
     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s,
             CASE WHEN %s IN ('rejected', 'executed', 'failed') THEN now() END,
-            CASE WHEN %s = 'executed' THEN now() END)
+            CASE WHEN %s = 'executed' THEN now() END, %s)
     RETURNING id
 """
 RECENT_RUNS = """
@@ -273,6 +276,7 @@ class PostgresRunStore:
             row = await (await conn.execute(RECORD_RUN, (
                 run.kind, run.requested_by, run.status, Jsonb(run.action), run.result, run.input_tokens,
                 run.output_tokens, run.cost_usd, Jsonb(run.errors), run.status, run.status,
+                None if run.trace is None else Jsonb(run.trace),
             ))).fetchone()
         return row[0]
 

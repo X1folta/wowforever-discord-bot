@@ -567,6 +567,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 CREATE INDEX IF NOT EXISTS agent_runs_budget ON agent_runs (requested_by, created_at);
 CREATE INDEX IF NOT EXISTS agent_runs_open ON agent_runs (created_at) WHERE status = 'proposed';
 ALTER TABLE answers ADD COLUMN IF NOT EXISTS run_id bigint REFERENCES agent_runs (id);
+-- Route, Graph-Muster und SQL mit Zeilenzahl pro Frage (graph.run_trace), ohne Discord-IDs.
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS trace jsonb;
 
 -- Wissensgraph (kg.py, ingest/graph.py). IDs aus den Spiel-IDs, etwa npc:10200, Herkunft pro Zeile.
 CREATE TABLE IF NOT EXISTS kg_nodes (

@@ -3,7 +3,7 @@ import asyncio
 from psycopg.errors import QueryCanceled
 
 from wowbot.cards import QuestCard
-from wowbot.graph import MIXED_NOTICE, REFUSALS, SQL_SOURCE, build_graph, format_context, small_text
+from wowbot.graph import MIXED_NOTICE, REFUSALS, SQL_SOURCE, build_graph, format_context, run_trace, small_text
 from wowbot.links import LinkTarget
 from wowbot.llm import Completion, GeneratedAnswer, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch, ZoneInfo, choose_fuzzy
@@ -271,6 +271,31 @@ def test_timeout_on_the_last_attempt_ends_normally():
     llm = FakeLLM("de", answer(), route="sql", plans=["x", "y", "z"])
     result = run(llm, [hit()], sql=sql)
     assert sql.received == ["x", "y", "z"] and result["sql_rows"] is None
+
+
+def test_trace_keeps_every_sql_attempt_with_rows_or_error():
+    sql = FakeSql([UnsafeSql("Tabelle nicht freigegeben"), QueryCanceled(TIMEOUT), [{"count": 1}, {"count": 2}]])
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=["SELECT a", "SELECT b", "SELECT c"])
+    trace = run_trace(run(llm, [], sql=sql))
+    assert trace["route"] == "sql" and trace["question"] == "Frage?" and trace["answered"] is True
+    assert trace["graph"] is None
+    assert trace["sql"] == [
+        {"sql": "SELECT a", "error": "abgelehnt", "detail": "Tabelle nicht freigegeben"},
+        {"sql": "SELECT b", "error": "zu langsam", "detail": TIMEOUT},
+        {"sql": "SELECT c", "rows": 2},
+    ]
+
+
+def test_trace_without_sql_is_empty_list():
+    trace = run_trace(run(FakeLLM("de", answer()), [hit()]))
+    assert trace["route"] == "search" and trace["sql"] == [] and trace["graph"] is None
+
+
+def test_trace_detail_is_shortened():
+    sql = FakeSql([RuntimeError("x" * 1000), [{"count": 1}]])
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=["SELECT a", "SELECT b"])
+    attempt = run_trace(run(llm, [], sql=sql))["sql"][0]
+    assert attempt["error"] == "fehlgeschlagen" and len(attempt["detail"]) <= 300
 
 
 def test_both_route_combines_rows_and_search():

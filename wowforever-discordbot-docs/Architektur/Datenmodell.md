@@ -17,7 +17,7 @@ Definiert in [[schema.sql]].
 | `zones` | Zonen-ID und lesbarer Name |
 | `areas` | Gebiete aus dem Spielclient mit deutschem Namen und Hauptzone, nur für die [[Ortsprüfung]] |
 | `answers` | Frage, Antwort, Sprache, Quellen, Tokens, Latenz, `run_id` auf den Run |
-| `agent_runs` | Ein Eintrag pro Anfrage: Art, Status, Auftraggeber, Freigeber, Aktion mit Umkehrung, Tokens, Kosten, Fehlversuche, siehe [[Agent-Läufe und Budget]] |
+| `agent_runs` | Ein Eintrag pro Anfrage: Art, Status, Auftraggeber, Freigeber, Aktion mit Umkehrung, Tokens, Kosten, Fehlversuche, Spur mit Route und SQL (`trace`), siehe [[Agent-Läufe und Budget]] |
 | `checkpoint*` | Zustand des Verwalter-Graphen, angelegt von `langgraph-checkpoint-postgres`, siehe [[Freigabe mit Interrupt]] |
 | `feedback` | 👍 und 👎 pro Antwort und Nutzer |
 | `reports`, `report_votes` | Meldungen und wer sie gemeldet hat, siehe [[Bestätigte Fakten]] |

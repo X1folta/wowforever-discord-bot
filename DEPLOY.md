@@ -190,6 +190,12 @@ Die Sicherung liegt auf demselben Server. Für den Schutz vor einem Serverausfal
 docker compose logs --tail 50 bot
 ```
 
+**Letzte Fragen mit Route, Graph-Muster und SQL**, nur lesend, ohne Zahl die letzten 10:
+
+```bash
+cd /opt/wowbot && bash scripts/recent_runs.sh 20
+```
+
 ## Discord-Rechte im Developer Portal
 
 Der Bot liest Chat-Nachrichten und die Mitgliederliste. Im [Developer Portal](https://discord.com/developers/applications) unter Bot müssen deshalb **Message Content Intent** und **Server Members Intent** aktiviert sein. Fehlen sie, startet der Bot nicht.

@@ -38,7 +38,7 @@ from wowbot.corrections import CorrectionStore
 from wowbot.db import apply_schema, configure_async
 from wowbot.embeddings import embed
 from wowbot.followup import rewrite_followup
-from wowbot.graph import build_graph
+from wowbot.graph import build_graph, run_trace
 from wowbot.haiku import HaikuStore, format_haiku, is_due
 from wowbot.ingest.client_items import load_items
 from wowbot.items import ItemLookup, find_mentions, without_mentions
@@ -409,9 +409,15 @@ class WowBot(discord.Client):
     async def ask(
         self, question: str, user_id: int, is_admin: bool, work, meter: Meter | None = None, quiet: bool = False
     ) -> QuestionOutcome:
+        async def traced() -> dict | None:
+            state = await work()
+            if state:
+                state["trace"] = run_trace(state)
+            return state
+
         return await run_question(
             store=self.runs, budget_usd=self.settings.daily_budget_usd, model=self.settings.llm_model,
-            user_id=user_id, is_admin=is_admin, question=question, work=work, meter=meter,
+            user_id=user_id, is_admin=is_admin, question=question, work=traced, meter=meter,
             quiet_after_refusal=quiet,
         )
 

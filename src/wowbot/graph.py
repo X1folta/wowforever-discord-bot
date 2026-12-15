@@ -320,8 +320,10 @@ class QueryState(TypedDict, total=False):
     unknown_places: list[PlaceMatch]
     sql: str | None
     sql_rows: list[dict[str, Any]] | None
+    sql_attempts: list[dict[str, Any]]
     graph_query: GraphQuery | None
     graph_result: GraphResult | None
+    graph_status: dict[str, str | None]
     hits: list[Hit]
     facts: list[Hit]
     answer: str
@@ -471,6 +473,27 @@ def unknown_place_text(matches: list[PlaceMatch], lang: str) -> str:
     return " ".join(parts)
 
 
+TRACE_DETAIL = 300
+
+
+def _failed_attempt(sql: str, kind: str, error: Exception) -> dict[str, str]:
+    return {"sql": sql, "error": kind, "detail": str(error)[:TRACE_DETAIL]}
+
+
+def _graph_status(status: str, error: Exception | None = None) -> dict[str, str | None]:
+    return {"status": status, "detail": str(error)[:TRACE_DETAIL] if error else None}
+
+
+def run_trace(state: dict) -> dict[str, Any]:
+    """Was zu einer Antwort lief: Route, Graph-Muster mit Parametern, jedes SQL mit Zeilenzahl oder Fehler."""
+    query = state.get("graph_query")
+    graph = None
+    if query is not None:
+        graph = {"query": query.model_dump(), **(state.get("graph_status") or {"status": None, "detail": None})}
+    return {"question": state.get("question"), "route": state.get("route"), "graph": graph,
+            "sql": state.get("sql_attempts") or [], "answered": state.get("answered")}
+
+
 def build_graph(
     llm: LLM,
     searcher: Searcher,
@@ -533,7 +556,7 @@ def build_graph(
         parts = state["part_names"]
         if parts:
             base += f"\nTeilgebiete der erlaubten Zonen, kommen in den Views nicht vor: {', '.join(parts)}"
-        prompt, errors = base, []
+        prompt, errors, tried = base, [], []
         attempt, attempts = 0, SQL_ATTEMPTS
         while attempt < attempts:
             attempt += 1
@@ -551,37 +574,43 @@ def build_graph(
                 # Einzelne Quest, etwa bei Zufall: Details für Antwort und Karte nachladen.
                 if len(rows) == 1 and rows[0].get("quest_id"):
                     hits = await searcher.fetch("quest", rows[0]["quest_id"], state["language"])
+                tried.append({"sql": sql, "rows": len(rows)})
                 return {
-                    "sql": sql, "sql_rows": rows, "hits": hits,
+                    "sql": sql, "sql_rows": rows, "hits": hits, "sql_attempts": tried,
                     "input_tokens": input_tokens, "output_tokens": output_tokens,
                 }
             except UnsafeSql as error:
                 log.warning("SQL abgelehnt: %s", error)
+                tried.append(_failed_attempt(plan.parsed.sql, "abgelehnt", error))
                 errors.append(f"Abgelehnt: {plan.parsed.sql}\nGrund: {error}")
             except QueryCanceled as error:
                 log.warning("SQL zu langsam: %s", error)
+                tried.append(_failed_attempt(plan.parsed.sql, "zu langsam", error))
                 attempts = min(attempts, attempt + ATTEMPTS_AFTER_TIMEOUT)
                 errors.append(f"Zu langsam: {plan.parsed.sql}\nFehler: {error}\nFiltere enger und lass unnötige Joins weg.")
             except Exception as error:
                 log.warning("SQL fehlgeschlagen: %s", error)
+                tried.append(_failed_attempt(plan.parsed.sql, "fehlgeschlagen", error))
                 hint = columns_hint(plan.parsed.sql)
                 errors.append(f"Fehlgeschlagen: {plan.parsed.sql}\nFehler: {error}"
                               + (f"\nSpalten der genutzten Views:\n{hint}" if hint else ""))
             # Alle bisherigen Fehler mitgeben, sonst wiederholt der nächste Versuch einen älteren.
             prompt = base + "\n\nBisherige Versuche:\n" + "\n\n".join(errors)
-        return {"input_tokens": input_tokens, "output_tokens": output_tokens}
+        return {"input_tokens": input_tokens, "output_tokens": output_tokens, "sql_attempts": tried}
 
     async def run_graph(state: QueryState) -> QueryState:
         try:
             result = await kg.run(state["graph_query"], state.get("zones") or [])
         except InvalidGraphQuery as error:
             log.info("Graph-Abfrage abgelehnt: %s", error)
-            return {}
-        except Exception:
+            return {"graph_status": _graph_status("abgelehnt", error)}
+        except Exception as error:
             # Etwa Zeitlimit: Die Suche ist dann der zweite Weg, wie bei SQL.
             log.exception("Graph-Abfrage fehlgeschlagen")
-            return {}
-        return {} if result.empty else {"graph_result": result}
+            return {"graph_status": _graph_status("fehler", error)}
+        if result.empty:
+            return {"graph_status": _graph_status("leer")}
+        return {"graph_result": result, "graph_status": _graph_status("ok")}
 
     async def retrieve(state: QueryState) -> QueryState:
         found = await searcher.search(state["queries"], state["language"], top_k)

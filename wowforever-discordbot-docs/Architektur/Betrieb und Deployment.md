@@ -18,6 +18,7 @@ Ablauf in [[deploy.sh]]: Pflichtwerte in `.env` prüfen, Datenbank starten, Imag
 - **Schnelle Deploys:** [[Dockerfile]] hält Abhängigkeiten in einer eigenen Schicht. Eine reine Code-Änderung dauerte im Test 23 Sekunden.
 - **Neue Abhängigkeit:** Baut die Schicht neu, das dauert einige Minuten.
 - **Logs:** `docker compose logs --tail 50 bot`, auf 3 Dateien mit je 20 MB begrenzt
+- **Letzte Fragen mit Route und SQL:** [[recent_runs.sh]], nur lesend
 
 ## Umzug und Updates
 Die Schritte stehen in `DEPLOY.md`. Die Daten wandern über vier Wege:
