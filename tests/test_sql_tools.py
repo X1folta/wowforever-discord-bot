@@ -115,3 +115,9 @@ def test_vendor_view_and_npc_roles_are_allowed():
         "WHERE n.is_flight_master AND n.rank IN ('rare', 'rare_elite')"
     )
     assert "item_vendors" in sql
+
+
+@pytest.mark.parametrize("view", ["kg_nodes", "kg_edges"])
+def test_graph_views_are_not_open_to_text_to_sql(view):
+    with pytest.raises(UnsafeSql):
+        validate_sql(f"SELECT * FROM {view}")

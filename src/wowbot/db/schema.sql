@@ -550,3 +550,73 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 CREATE INDEX IF NOT EXISTS agent_runs_budget ON agent_runs (requested_by, created_at);
 CREATE INDEX IF NOT EXISTS agent_runs_open ON agent_runs (created_at) WHERE status = 'proposed';
 ALTER TABLE answers ADD COLUMN IF NOT EXISTS run_id bigint REFERENCES agent_runs (id);
+
+-- Wissensgraph (kg.py, ingest/graph.py). IDs aus den Spiel-IDs, etwa npc:10200, Herkunft pro Zeile.
+CREATE TABLE IF NOT EXISTS kg_nodes (
+    id         text PRIMARY KEY,
+    type       text NOT NULL,
+    name_en    text NOT NULL,
+    name_de    text,
+    props      jsonb NOT NULL DEFAULT '{}',
+    source     text NOT NULL,
+    source_ref text,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    trust      text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS kg_nodes_type ON kg_nodes (type);
+CREATE INDEX IF NOT EXISTS kg_nodes_name_en_key_trgm ON kg_nodes USING gin (bot_read.name_key(name_en) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS kg_nodes_name_de_key_trgm ON kg_nodes USING gin (bot_read.name_key(name_de) gin_trgm_ops);
+
+-- Dieselbe Kante aus zwei Quellen bleibt zweimal erhalten, die nachrangige wird nicht überschrieben.
+-- Der Primärschlüssel dient zugleich als Index für (src, rel).
+CREATE TABLE IF NOT EXISTS kg_edges (
+    src        text NOT NULL,
+    rel        text NOT NULL,
+    dst        text NOT NULL,
+    props      jsonb NOT NULL DEFAULT '{}',
+    source     text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    trust      text NOT NULL,
+    PRIMARY KEY (src, rel, dst, source)
+);
+CREATE INDEX IF NOT EXISTS kg_edges_dst ON kg_edges (dst, rel);
+
+-- Kanten, die der Ingest nicht schreiben konnte, etwa weil ein Endpunkt fehlt. Grundlage für den Abgleich.
+CREATE TABLE IF NOT EXISTS kg_skipped (
+    src        text NOT NULL,
+    rel        text NOT NULL,
+    dst        text NOT NULL,
+    source     text NOT NULL,
+    reason     text NOT NULL CHECK (reason IN ('missing_node')),
+    missing    text[] NOT NULL,
+    ingest_run timestamptz NOT NULL,
+    PRIMARY KEY (src, rel, dst, source)
+);
+
+-- Prüfwerte getrennt, damit bestehende Tabellen neue Werte bekommen. Ein Test hält sie gleich mit kg.py.
+ALTER TABLE kg_nodes DROP CONSTRAINT IF EXISTS kg_nodes_type_check;
+ALTER TABLE kg_nodes ADD CONSTRAINT kg_nodes_type_check CHECK (type IN ('npc', 'quest', 'item', 'object', 'zone', 'family', 'spell', 'fact'));
+ALTER TABLE kg_nodes DROP CONSTRAINT IF EXISTS kg_nodes_source_check;
+ALTER TABLE kg_nodes ADD CONSTRAINT kg_nodes_source_check CHECK (source IN ('confirmed', 'client', 'questie', 'cmangos', 'wiki', 'derived'));
+ALTER TABLE kg_nodes DROP CONSTRAINT IF EXISTS kg_nodes_trust_check;
+ALTER TABLE kg_nodes ADD CONSTRAINT kg_nodes_trust_check CHECK (trust IN ('confirmed', 'game_data', 'wiki', 'derived'));
+ALTER TABLE kg_edges DROP CONSTRAINT IF EXISTS kg_edges_rel_check;
+ALTER TABLE kg_edges ADD CONSTRAINT kg_edges_rel_check CHECK (rel IN ('starts_quest', 'ends_quest', 'requires_quest', 'next_quest',
+    'objective_of', 'rewards_item', 'drops', 'sold_by', 'reagent_of', 'creates', 'teaches', 'spawns_in',
+    'part_of_zone', 'pet_family', 'describes'));
+ALTER TABLE kg_edges DROP CONSTRAINT IF EXISTS kg_edges_source_check;
+ALTER TABLE kg_edges ADD CONSTRAINT kg_edges_source_check CHECK (source IN ('confirmed', 'client', 'questie', 'cmangos', 'wiki', 'derived'));
+ALTER TABLE kg_edges DROP CONSTRAINT IF EXISTS kg_edges_trust_check;
+ALTER TABLE kg_edges ADD CONSTRAINT kg_edges_trust_check CHECK (trust IN ('confirmed', 'game_data', 'wiki', 'derived'));
+ALTER TABLE kg_skipped DROP CONSTRAINT IF EXISTS kg_skipped_source_check;
+ALTER TABLE kg_skipped ADD CONSTRAINT kg_skipped_source_check CHECK (source IN ('confirmed', 'client', 'questie', 'cmangos', 'wiki', 'derived'));
+
+-- Optionaler Bezug auf einen Knoten, etwa npc:10200. Nur Fakten mit Bezug werden Kanten im Graphen.
+ALTER TABLE confirmed_facts ADD COLUMN IF NOT EXISTS entity_id text;
+
+-- Lesezugriff auf den Graphen für Bot und MCP-Server über die Leserolle. Text-to-SQL sieht sie nicht.
+CREATE OR REPLACE VIEW bot_read.kg_nodes AS
+SELECT id, type, name_en, name_de, props, source, source_ref, updated_at, trust FROM kg_nodes;
+CREATE OR REPLACE VIEW bot_read.kg_edges AS
+SELECT src, rel, dst, props, source, updated_at, trust FROM kg_edges;
+GRANT SELECT ON bot_read.kg_nodes, bot_read.kg_edges TO wowbot_reader;
