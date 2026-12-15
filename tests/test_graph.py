@@ -3,7 +3,7 @@ import asyncio
 from psycopg.errors import QueryCanceled
 
 from wowbot.cards import QuestCard
-from wowbot.graph import MIXED_NOTICE, REFUSALS, SQL_SOURCE, build_graph, format_context, small_text
+from wowbot.graph import MIXED_NOTICE, REFUSALS, SQL_SOURCE, build_graph, format_context, run_trace, small_text
 from wowbot.links import LinkTarget
 from wowbot.llm import Completion, GeneratedAnswer, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch, ZoneInfo, choose_fuzzy
@@ -271,6 +271,74 @@ def test_timeout_on_the_last_attempt_ends_normally():
     llm = FakeLLM("de", answer(), route="sql", plans=["x", "y", "z"])
     result = run(llm, [hit()], sql=sql)
     assert sql.received == ["x", "y", "z"] and result["sql_rows"] is None
+
+
+def test_category_word_filter_is_rejected_before_running():
+    gem = ("SELECT item_name_en FROM drop_chances WHERE source_name_en ILIKE '%Iron Deposit%' "
+           "AND item_name_en ILIKE '%gem%'")
+    plain = "SELECT item_name_en FROM drop_chances WHERE source_name_en ILIKE '%Iron Deposit%'"
+    sql = FakeSql([[{"item_name_en": "Aquamarine"}]])
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[gem, plain])
+    result = run(llm, [], sql=sql)
+    assert sql.received == [plain] and result["sql_rows"] == [{"item_name_en": "Aquamarine"}]
+    assert "Gattungswort" in llm.prompts[2]
+
+
+def test_trace_keeps_every_sql_attempt_with_rows_or_error():
+    sql = FakeSql([UnsafeSql("Tabelle nicht freigegeben"), QueryCanceled(TIMEOUT), [{"count": 1}, {"count": 2}]])
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=["SELECT a", "SELECT b", "SELECT c"])
+    trace = run_trace(run(llm, [], sql=sql))
+    assert trace["route"] == "sql" and trace["question"] == "Frage?" and trace["answered"] is True
+    assert trace["graph"] is None
+    assert trace["sql"] == [
+        {"sql": "SELECT a", "error": "abgelehnt", "detail": "Tabelle nicht freigegeben"},
+        {"sql": "SELECT b", "error": "zu langsam", "detail": TIMEOUT},
+        {"sql": "SELECT c", "rows": 2},
+    ]
+
+
+def test_trace_without_sql_is_empty_list():
+    trace = run_trace(run(FakeLLM("de", answer()), [hit()]))
+    assert trace["route"] == "search" and trace["sql"] == [] and trace["graph"] is None
+
+
+def test_trace_detail_is_shortened():
+    sql = FakeSql([RuntimeError("x" * 1000), [{"count": 1}]])
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=["SELECT a", "SELECT b"])
+    attempt = run_trace(run(llm, [], sql=sql))["sql"][0]
+    assert attempt["error"] == "fehlgeschlagen" and len(attempt["detail"]) <= 300
+
+
+def test_prompts_count_nodes_as_spawn_points():
+    from wowbot.graph import ANSWER_SYSTEM, SQL_SYSTEM
+    sql_rules = " ".join(SQL_SYSTEM.split())
+    assert "object_spawns" in sql_rules and "SUM(spawn_points)" in sql_rules
+    assert "objects nennt nur die Hauptzone" in sql_rules
+    answer_rules = " ".join(ANSWER_SYSTEM.split())
+    assert "Spawnpunkte" in answer_rules and "nicht gleichzeitig" in answer_rules
+
+
+def test_sql_prompt_filters_items_by_required_level():
+    from wowbot.graph import SQL_SYSTEM
+    rules = " ".join(SQL_SYSTEM.split())
+    assert "coalesce(nullif(required_level, 0), quest_required_level, 0) <= Stufe" in rules
+    assert "ORDER BY coalesce(nullif(required_level, 0), quest_required_level, 0) DESC, item_level DESC" in rules
+    assert "Nur wenn die Frage eine Spielerstufe oder Klasse nennt" in rules
+    assert "niedrigste Mindeststufe der Belohnungsquests" in rules and "required_skill_rank" in rules
+    assert "item_level das Itemlevel" in rules and "item_stats hat weder Stufen noch slot" in rules
+    # Allgemeine Formulierungen verleiteten bei Dropfragen zu Filtern auf Itemgruppen.
+    assert "Bei Gegenständen in items" not in rules and "Nimm immer item_level" not in rules
+    assert "Schmuckstücken" not in rules
+    assert "Schaden und DPS gibt es nicht" not in rules
+
+
+def test_answer_prompt_names_required_level_and_item_level():
+    from wowbot.graph import ANSWER_SYSTEM
+    rules = " ".join(ANSWER_SYSTEM.split())
+    assert "„benötigt Stufe X“" in rules and "„Itemlevel Y“" in rules and "nie nur „Stufe“" in rules
+    assert "wörtlich „benötigt keine Stufe“" in rules and "„Quest ab Stufe X“" in rules
+    assert "nur, wenn sie im Ergebnis steht" in rules and "required_level 0 heisst ohne" not in rules
+    assert "Effekte" in rules and "nicht bewertet" in rules
 
 
 def test_both_route_combines_rows_and_search():

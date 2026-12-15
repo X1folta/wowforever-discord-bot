@@ -12,7 +12,7 @@ STATEMENT_TIMEOUT = "3s"
 READER_ROLE = "wowbot_reader"
 READ_SCHEMA = "bot_read"
 ALLOWED_TABLES = {
-    "quests", "npcs", "items", "objects", "quest_givers", "quest_rewards", "item_drops",
+    "quests", "npcs", "items", "objects", "object_spawns", "quest_givers", "quest_rewards", "item_drops",
     "quest_classes", "quest_professions", "quest_reward_details", "drop_chances", "item_vendors",
     "npc_kill_reputation", "trainer_spells", "item_stats", "recipes", "recipe_reagents", "mounts", "instances",
 }
@@ -23,8 +23,9 @@ ALLOWED_CUSTOM_FUNCTIONS = {"similarity", "name_key"}
 SCHEMA_DESCRIPTION = """
 quests(id, name_en, name_de, level, required_level, zone, not_in_era_base, experience, money_copper, reward_item_count, faction, required_quests, next_quest_id)
 npcs(id, name_en, name_de, title_en, title_de, min_level, max_level, friendly_to, zone, rank, is_vendor, is_trainer, is_flight_master, is_innkeeper, is_banker, is_repair, is_stable_master, is_auctioneer, map_x, map_y, family_en, family_de, tameable)
-items(id, name_en, name_de, item_level, required_level, starts_quest_id, weapon_type, armor_type, slot, quality, bonding, sell_price_copper)
+items(id, name_en, name_de, item_level, required_level, starts_quest_id, weapon_type, armor_type, slot, quality, bonding, sell_price_copper, quest_required_level)
 objects(id, name_en, name_de, zone)
+object_spawns(object_id, name_en, name_de, zone, spawn_points)
 quest_givers(quest_id, npc_id)
 quest_rewards(quest_id, item_id)
 item_drops(item_id, npc_id)
@@ -162,6 +163,23 @@ def check_zone_filters(sql: str, allowed: list[str]) -> None:
             value = literal.this.strip("% ").lower()
             if literal.is_string and value not in known:
                 raise UnsafeSql(f"Zone nicht erlaubt: {literal.this}. Erlaubt: {allowed or 'keine'}")
+
+
+# Gattungswörter stehen selten im Itemnamen, ein Filter darauf verliert Treffer wie Aquamarin.
+CATEGORY_WORDS = frozenset({"gem", "edelstein", "ore", "erz", "kraut", "herb", "stoff", "cloth"})
+
+
+def check_category_filters(sql: str) -> None:
+    """Lehnt LIKE-Muster ab, die ohne % genau ein Gattungswort sind. Teilstrings bleiben erlaubt."""
+    try:
+        statement = sqlglot.parse_one(sql, read="postgres")
+    except SqlglotError as error:
+        raise UnsafeSql(f"SQL nicht lesbar: {error}") from error
+    for like in statement.find_all(exp.Like, exp.ILike):
+        for literal in like.expression.find_all(exp.Literal):
+            if literal.is_string and literal.this.replace("%", "").strip().lower() in CATEGORY_WORDS:
+                raise UnsafeSql(f"Filter auf das Gattungswort {literal.this} ist nicht erlaubt, Itemnamen "
+                                "enthalten es meist nicht. Filtere nur nach der Quelle.")
 
 
 class SqlRunner:

@@ -27,6 +27,8 @@ stateDiagram-v2
 
 **Budget:** Pro Person und Tag (Schweizer Zeit) zählt die Summe aller Runs. Ist sie erreicht, sagt der Bot ohne LLM-Aufruf ab. Admins und Hintergrundaufgaben zählen nicht.
 
+**Spur:** Ein Fragen-Run speichert in `trace` Route, Graph-Muster mit Parametern und jedes SQL mit Zeilenzahl oder Fehler, siehe [[ADR-027 Spur pro Frage in agent_runs]]. [[recent_runs.sh]] zeigt sie auf dem Server.
+
 **Nutzen:** Kosten pro Person und Anfrageart, Fehlerquote des Anbieters und Freigaben sind mit SQL oder `/protokoll` sichtbar.
 
 Code: [[agent_runs.py]], Entscheidung: [[ADR-015 Agent-Läufe mit Protokoll und Tagesbudget]]

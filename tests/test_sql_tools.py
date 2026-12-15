@@ -1,6 +1,9 @@
 import pytest
 
-from wowbot.sql_tools import MAX_ROWS, UnsafeSql, check_zone_filters, uses_column, validate_sql
+from wowbot.sql_tools import (
+    ALLOWED_TABLES, MAX_ROWS, SCHEMA_DESCRIPTION, UnsafeSql, check_category_filters, check_zone_filters,
+    uses_column, validate_sql,
+)
 
 
 @pytest.mark.parametrize(
@@ -87,6 +90,19 @@ def test_zone_filter_rejects_other_zones(sql):
         check_zone_filters(sql, ["Westfall"])
 
 
+@pytest.mark.parametrize("pattern", ["'%gem%'", "'%Edelstein%'", "'ORE'"])
+def test_category_word_alone_is_rejected(pattern):
+    with pytest.raises(UnsafeSql, match="Gattungswort"):
+        check_category_filters(
+            f"SELECT item_name_en FROM drop_chances WHERE source_name_en ILIKE '%Iron Deposit%' "
+            f"AND item_name_en ILIKE {pattern}")
+
+
+@pytest.mark.parametrize("pattern", ["'%Linen Cloth%'", "'%Core%'", "'%Iron Deposit%'"])
+def test_names_containing_a_category_word_are_allowed(pattern):
+    check_category_filters(f"SELECT item_name_en FROM drop_chances WHERE item_name_en ILIKE {pattern}")
+
+
 def test_zone_filter_without_resolved_place_is_rejected():
     with pytest.raises(UnsafeSql):
         check_zone_filters("SELECT 1 FROM quests WHERE zone = 'Westfall'", [])
@@ -121,3 +137,14 @@ def test_vendor_view_and_npc_roles_are_allowed():
 def test_graph_views_are_not_open_to_text_to_sql(view):
     with pytest.raises(UnsafeSql):
         validate_sql(f"SELECT * FROM {view}")
+
+
+def test_items_view_describes_the_quest_level():
+    assert "items(id, name_en, name_de, item_level, required_level, starts_quest_id, weapon_type, armor_type, slot, " \
+           "quality, bonding, sell_price_copper, quest_required_level)" in SCHEMA_DESCRIPTION
+
+
+def test_object_spawns_view_is_allowed_and_described():
+    assert "object_spawns" in ALLOWED_TABLES
+    assert "object_spawns(object_id, name_en, name_de, zone, spawn_points)" in SCHEMA_DESCRIPTION
+    assert validate_sql("SELECT zone, SUM(spawn_points) AS n FROM object_spawns GROUP BY zone")

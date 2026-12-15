@@ -28,6 +28,7 @@ from wowbot.sql_tools import (
     MAX_ROWS,
     SCHEMA_DESCRIPTION,
     UnsafeSql,
+    check_category_filters,
     check_zone_filters,
     columns_hint,
     uses_column,
@@ -81,6 +82,12 @@ Regeln:
   filtere nicht nach zone. Teilgebiete kommen in den Views nicht vor, suche sie auch nicht in Namen.
 - level ist die Stufe der Quest, required_level die Mindeststufe zum Annehmen. Das Maximallevel
   ist 60: Eine Quest, die das Maximallevel braucht, hat required_level = 60.
+- Nur wenn die Frage eine Spielerstufe oder Klasse nennt: required_level ist die benötigte Stufe,
+  item_level das Itemlevel, quest_required_level die niedrigste Mindeststufe der Belohnungsquests.
+  Bedingung coalesce(nullif(required_level, 0), quest_required_level, 0) <= Stufe, Sortierung
+  ORDER BY coalesce(nullif(required_level, 0), quest_required_level, 0) DESC, item_level DESC.
+  Ausgabe item_level, required_level, quest_required_level und aus item_stats required_skill_en,
+  required_skill_de und required_skill_rank. item_stats hat weder Stufen noch slot.
 - Für Zufall: ORDER BY random() LIMIT 1.
 - "Nur für eine Klasse" heisst quest_classes.is_exclusive, sonst zählen Quests für mehrere Klassen mit.
 - Waffenarten stehen in weapon_type (sword_1h, sword_2h, axe_1h, axe_2h, mace_1h, mace_2h, dagger,
@@ -91,8 +98,11 @@ Regeln:
   alchemy, herbalism, cooking, mining, tailoring, engineering, enchanting, fishing, skinning.
 - faction in quests ist alliance, horde oder both.
 - NULL in experience und money_copper heisst unbekannt, nicht 0. Für "keine Erfahrung" zählst du
-  nur experience = 0. Schaden und DPS gibt es nicht in den Views.
+  nur experience = 0.
 - Gibt die Abfrage einzelne Quests zurück, nimm id AS quest_id und beide Namen auf.
+- Vorkommen wie Erzadern oder Kräuter pro Zone zählst du über object_spawns mit SUM(spawn_points),
+  gruppiert nach zone, und suchst nach dem Namen des Vorkommens, etwa Mithril Deposit. objects nennt nur
+  die Hauptzone eines Objekts und taugt nicht zum Zählen.
 - Dropchancen, Dropraten und Beutequellen fragst du über drop_chances ab, sortiert nach
   chance_percent DESC, mit item_name_en, item_name_de, source_kind, source_name_en, source_name_de,
   chance_percent und quest_only. chance_percent ist die Chance pro Plünderung in Prozent. source_kind
@@ -160,14 +170,20 @@ Quellen mit der ID fact: wurden von einem Admin bestätigt und gehen jeder ander
 und nenne sie nur, wenn die Frage genau danach fragt oder deine Antwort sonst falsch wäre, und nenne
 dann keine widersprechenden Angaben. Sonst erwähne sie nicht und zitiere sie nicht.
 Mit der Stufe einer Quest ist level gemeint, mit der benötigten Stufe nur required_level oder die
-Mindeststufe. Steht vor der Frage ein Hinweis zum Ort, nenne das Ergebnis für die dort genannte
+Mindeststufe. Bei Gegenständen schreibst du immer „benötigt Stufe X“ für required_level und
+„Itemlevel Y“ für item_level, in der Antwortsprache, nie nur „Stufe“. Bei required_level 0 schreibst du
+wörtlich „benötigt keine Stufe“, nicht „setzt keine Stufe voraus“, und nennst eine andere Begrenzung nur, wenn sie im Ergebnis steht:
+quest_required_level als „Quest ab Stufe X“, required_skill mit required_skill_rank als Beruf mit
+Fertigkeit. Einen PvP-Rang oder andere Bedingungen enthalten die Daten nicht. Empfiehlst du Gegenstände, sage, dass Effekte wie Benutzen oder Anlegen nicht in
+den Daten stehen und nicht bewertet sind. Steht vor der Frage ein Hinweis zum Ort, nenne das Ergebnis für die dort genannte
 Zone und nicht für das Teilgebiet.
 Die Quelle sql:result ist ein Abfrageergebnis, nenne deren Werte genau so. Ein Ergebnis von 0 oder
 eine leere Liste heisst nur, dass die Daten keinen Treffer haben, nicht dass es nichts gibt: Setze
 dann answerable auf false und sage in missing, dass der gesuchte Ort oder Name nicht in den Daten
 vorkommt. Ein Ergebnis mit einer Zahl formulierst du in einem Satz, etwa: In Westfall gibt es 35
 Quests. Dropchancen nennst du als Prozent pro Plünderung mit der Quelle, bei vielen Quellen die
-ergiebigsten. Dass es weitere Treffer gibt, sagst du nur, wenn die Obergrenze erreicht ist. Ist
+ergiebigsten. spawn_points sind Spawnpunkte, also mögliche Orte eines Vorkommens, nicht gleichzeitig
+vorhandene Vorkommen: Nenne sie Spawnpunkte. Dass es weitere Treffer gibt, sagst du nur, wenn die Obergrenze erreicht ist. Ist
 sie erreicht, fehlen Zeilen: Schliesse dann aus einem fehlenden Treffer nie, dass es etwas nicht
 gibt, sondern sage, dass es in den gezeigten Treffern nicht vorkommt. Hinweise zu Zonen und Quellen ergänzt das System, wiederhole sie nicht. Nenne keine internen
 IDs. Eine Quelle mit place: beschreibt einen Ort, sage daraus nur, was dort steht.
@@ -201,7 +217,7 @@ WILD_FAMILY_NOTE = {
     "en": "Compared with the values of wild animals of the same family, not with tamed pets.",
 }
 # Beschreibt die Daten im Kontext, damit das Modell die Felder richtig liest.
-SOURCES_HEADER = "obtain nennt Händler (vendor) und Herstellung (craft). farm_zones sind die Zonen mit dem höchsten erwarteten Ertrag pro Runde über alle Spawns (expected_per_round), mit ihren besten Mobs, chance_percent pro Plünderung und per_kill als erwartete Stückzahl pro Kill. single_npcs sind einzelne NPCs mit hoher Chance, aber nur einem Spawn. attackable_by nennt, wer den NPC angreifen kann: alliance, horde oder both, null heisst unbekannt. Ohne Fraktion in der Frage sind NPCs beider Fraktionen enthalten, mit Fraktion nur die für sie angreifbaren."
+SOURCES_HEADER = "obtain nennt Händler (vendor) und Herstellung (craft). farm_zones sind die Zonen mit den meisten Stück pro 100 Kills (per_100_kills), gezählt an den ergiebigsten Mobs der Zone, die zusammen mindestens 20-mal stehen (spawns). Liegen zwei Zonen weniger als 5 % auseinander, steht die mit mehr Spawns vorn. Erkläre die Zahl einmal mit diesem Satz in der Antwortsprache: Die Zahl sagt, wie viele Stück du im Schnitt pro 100 Kills an diesen Mobs bekommst. Zonen, in denen sie zusammen seltener als 20-mal stehen, zählen nicht. Nenne pro Zone den Stufenbereich der Mobs aus mob_levels, etwa Stufe 54 bis 61. mobs sind die besten Mobs der Zone mit chance_percent pro Plünderung und per_kill als erwartete Stückzahl pro Kill. single_npcs sind einzelne NPCs mit hoher Chance, aber nur einem Spawn. gather_zones sind Zonen mit Vorkommen wie Erzadern oder Kräutern, spawn_points summiert über alle Objekte, die den Gegenstand liefern. Das sind Spawnpunkte, also mögliche Orte, nicht gleichzeitig vorhandene Vorkommen: Nenne sie Spawnpunkte. attackable_by nennt, wer den NPC angreifen kann: alliance, horde oder both, null heisst unbekannt. Ohne Fraktion in der Frage sind NPCs beider Fraktionen enthalten, mit Fraktion nur die für sie angreifbaren."
 GRAPH_HEADER = {
     "entity_details": "Muster entity_details: Knoten mit Eigenschaften und Nachbarn, pro Beziehung die wichtigsten und total als Gesamtzahl.",
     "quest_chain": "Muster quest_chain: before sind die Vorquests, die früheste zuerst. truncated heisst, die Kette geht über max_depth hinaus weiter.",
@@ -320,8 +336,10 @@ class QueryState(TypedDict, total=False):
     unknown_places: list[PlaceMatch]
     sql: str | None
     sql_rows: list[dict[str, Any]] | None
+    sql_attempts: list[dict[str, Any]]
     graph_query: GraphQuery | None
     graph_result: GraphResult | None
+    graph_status: dict[str, str | None]
     hits: list[Hit]
     facts: list[Hit]
     answer: str
@@ -471,6 +489,27 @@ def unknown_place_text(matches: list[PlaceMatch], lang: str) -> str:
     return " ".join(parts)
 
 
+TRACE_DETAIL = 300
+
+
+def _failed_attempt(sql: str, kind: str, error: Exception) -> dict[str, str]:
+    return {"sql": sql, "error": kind, "detail": str(error)[:TRACE_DETAIL]}
+
+
+def _graph_status(status: str, error: Exception | None = None) -> dict[str, str | None]:
+    return {"status": status, "detail": str(error)[:TRACE_DETAIL] if error else None}
+
+
+def run_trace(state: dict) -> dict[str, Any]:
+    """Was zu einer Antwort lief: Route, Graph-Muster mit Parametern, jedes SQL mit Zeilenzahl oder Fehler."""
+    query = state.get("graph_query")
+    graph = None
+    if query is not None:
+        graph = {"query": query.model_dump(), **(state.get("graph_status") or {"status": None, "detail": None})}
+    return {"question": state.get("question"), "route": state.get("route"), "graph": graph,
+            "sql": state.get("sql_attempts") or [], "answered": state.get("answered")}
+
+
 def build_graph(
     llm: LLM,
     searcher: Searcher,
@@ -533,7 +572,7 @@ def build_graph(
         parts = state["part_names"]
         if parts:
             base += f"\nTeilgebiete der erlaubten Zonen, kommen in den Views nicht vor: {', '.join(parts)}"
-        prompt, errors = base, []
+        prompt, errors, tried = base, [], []
         attempt, attempts = 0, SQL_ATTEMPTS
         while attempt < attempts:
             attempt += 1
@@ -542,6 +581,7 @@ def build_graph(
             output_tokens += plan.output_tokens
             try:
                 check_zone_filters(plan.parsed.sql, zones)
+                check_category_filters(plan.parsed.sql)
                 # Teilgebiete stehen nicht in Namen, ein Filter darauf ergäbe fälschlich 0 Treffer.
                 for part in parts:
                     if part.lower() in plan.parsed.sql.lower():
@@ -551,37 +591,43 @@ def build_graph(
                 # Einzelne Quest, etwa bei Zufall: Details für Antwort und Karte nachladen.
                 if len(rows) == 1 and rows[0].get("quest_id"):
                     hits = await searcher.fetch("quest", rows[0]["quest_id"], state["language"])
+                tried.append({"sql": sql, "rows": len(rows)})
                 return {
-                    "sql": sql, "sql_rows": rows, "hits": hits,
+                    "sql": sql, "sql_rows": rows, "hits": hits, "sql_attempts": tried,
                     "input_tokens": input_tokens, "output_tokens": output_tokens,
                 }
             except UnsafeSql as error:
                 log.warning("SQL abgelehnt: %s", error)
+                tried.append(_failed_attempt(plan.parsed.sql, "abgelehnt", error))
                 errors.append(f"Abgelehnt: {plan.parsed.sql}\nGrund: {error}")
             except QueryCanceled as error:
                 log.warning("SQL zu langsam: %s", error)
+                tried.append(_failed_attempt(plan.parsed.sql, "zu langsam", error))
                 attempts = min(attempts, attempt + ATTEMPTS_AFTER_TIMEOUT)
                 errors.append(f"Zu langsam: {plan.parsed.sql}\nFehler: {error}\nFiltere enger und lass unnötige Joins weg.")
             except Exception as error:
                 log.warning("SQL fehlgeschlagen: %s", error)
+                tried.append(_failed_attempt(plan.parsed.sql, "fehlgeschlagen", error))
                 hint = columns_hint(plan.parsed.sql)
                 errors.append(f"Fehlgeschlagen: {plan.parsed.sql}\nFehler: {error}"
                               + (f"\nSpalten der genutzten Views:\n{hint}" if hint else ""))
             # Alle bisherigen Fehler mitgeben, sonst wiederholt der nächste Versuch einen älteren.
             prompt = base + "\n\nBisherige Versuche:\n" + "\n\n".join(errors)
-        return {"input_tokens": input_tokens, "output_tokens": output_tokens}
+        return {"input_tokens": input_tokens, "output_tokens": output_tokens, "sql_attempts": tried}
 
     async def run_graph(state: QueryState) -> QueryState:
         try:
             result = await kg.run(state["graph_query"], state.get("zones") or [])
         except InvalidGraphQuery as error:
             log.info("Graph-Abfrage abgelehnt: %s", error)
-            return {}
-        except Exception:
+            return {"graph_status": _graph_status("abgelehnt", error)}
+        except Exception as error:
             # Etwa Zeitlimit: Die Suche ist dann der zweite Weg, wie bei SQL.
             log.exception("Graph-Abfrage fehlgeschlagen")
-            return {}
-        return {} if result.empty else {"graph_result": result}
+            return {"graph_status": _graph_status("fehler", error)}
+        if result.empty:
+            return {"graph_status": _graph_status("leer")}
+        return {"graph_result": result, "graph_status": _graph_status("ok")}
 
     async def retrieve(state: QueryState) -> QueryState:
         found = await searcher.search(state["queries"], state["language"], top_k)

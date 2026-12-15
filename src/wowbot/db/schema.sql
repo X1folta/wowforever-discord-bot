@@ -250,10 +250,12 @@ LEFT JOIN cm_npcs cn ON cn.npc_id = e.id
 LEFT JOIN client_names f ON f.kind = 'family' AND f.id = cn.family_id
 WHERE e.kind = 'npc';
 
+-- required_level: der grössere Wert aus Questie und Client, CMaNGOS hat bei allen Stichproben denselben
+-- wie Questie. quest_required_level: niedrigste Mindeststufe der Quests mit dem Item als Belohnung.
 CREATE OR REPLACE VIEW bot_read.items AS
 SELECT e.id, e.name_en, e.name_de,
        (e.data->>'itemLevel')::int AS item_level,
-       (e.data->>'requiredLevel')::int AS required_level,
+       greatest((e.data->>'requiredLevel')::int, ci.required_level) AS required_level,
        (e.data->>'startQuest')::bigint AS starts_quest_id,
        CASE WHEN (e.data->>'class')::int = 2 THEN CASE (e.data->>'subClass')::int
            WHEN 0 THEN 'axe_1h' WHEN 1 THEN 'axe_2h' WHEN 2 THEN 'bow' WHEN 3 THEN 'gun'
@@ -281,11 +283,18 @@ SELECT e.id, e.name_en, e.name_de,
        CASE coalesce(ci.bonding, cm.bonding) WHEN 0 THEN 'none' WHEN 1 THEN 'on_pickup' WHEN 2 THEN 'on_equip'
            WHEN 3 THEN 'on_use' WHEN 4 THEN 'quest'
        END AS bonding,
-       coalesce(ci.sell_price, cm.sell_price) AS sell_price_copper
+       coalesce(ci.sell_price, cm.sell_price) AS sell_price_copper,
+       qr.required_level AS quest_required_level
 FROM entities e
 LEFT JOIN client_items ci ON ci.id = e.id
 -- Der Client kennt nicht alle Classic-Items, CMaNGOS füllt die Lücken.
 LEFT JOIN cm_items cm ON cm.item_id = e.id
+LEFT JOIN (
+    SELECT reward::bigint AS item_id, min((q.data->>'requiredLevel')::int) AS required_level
+    FROM entities q, jsonb_array_elements_text(coalesce(q.facts->'reward_items', '[]')) AS reward
+    WHERE q.kind = 'quest'
+    GROUP BY 1
+) qr ON qr.item_id = e.id
 WHERE e.kind = 'item';
 
 CREATE OR REPLACE VIEW bot_read.objects AS
@@ -293,6 +302,15 @@ SELECT e.id, e.name_en, e.name_de, z.name AS zone
 FROM entities e
 LEFT JOIN zones z ON z.id = (e.data->>'zoneID')::bigint
 WHERE e.kind = 'object';
+
+-- Spawnpunkte pro Objekt und Zone aus Questie. Mögliche Orte, nicht gleichzeitig aktive Vorkommen.
+CREATE OR REPLACE VIEW bot_read.object_spawns AS
+SELECT e.id AS object_id, e.name_en, e.name_de, z.name AS zone, jsonb_array_length(s.value) AS spawn_points
+FROM entities e
+CROSS JOIN LATERAL jsonb_each(
+    CASE WHEN jsonb_typeof(e.data->'spawns') = 'object' THEN e.data->'spawns' ELSE '{}' END) AS s
+JOIN zones z ON z.id = s.key::bigint
+WHERE e.kind = 'object' AND jsonb_typeof(s.value) = 'array';
 
 CREATE OR REPLACE VIEW bot_read.quest_givers AS
 SELECT e.id AS quest_id, giver::bigint AS npc_id
@@ -567,6 +585,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 CREATE INDEX IF NOT EXISTS agent_runs_budget ON agent_runs (requested_by, created_at);
 CREATE INDEX IF NOT EXISTS agent_runs_open ON agent_runs (created_at) WHERE status = 'proposed';
 ALTER TABLE answers ADD COLUMN IF NOT EXISTS run_id bigint REFERENCES agent_runs (id);
+-- Route, Graph-Muster und SQL mit Zeilenzahl pro Frage (graph.run_trace), ohne Discord-IDs.
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS trace jsonb;
 
 -- Wissensgraph (kg.py, ingest/graph.py). IDs aus den Spiel-IDs, etwa npc:10200, Herkunft pro Zeile.
 CREATE TABLE IF NOT EXISTS kg_nodes (

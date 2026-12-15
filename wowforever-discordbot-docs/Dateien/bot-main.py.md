@@ -13,7 +13,7 @@ Discord-Anbindung.
 
 - Klasse: [[WowBot]]
 - `ask_command`: Slash-Command `/frag` mit Defer, Schrittanzeige, Thread, Antwort, Speicherung und Reaktionen
-- `ask`: Budget, Run und Fehlermeldung für `/frag`, Erwähnungen und Nachfragen, siehe [[agent_runs.py]]
+- `ask`: Budget, Run und Fehlermeldung für `/frag`, Erwähnungen und Nachfragen, siehe [[agent_runs.py]]. Hängt die Spur aus `run_trace` an den Zustand.
 - `finish_timed_actions`: beendet Strafen und lässt Verwalter-Vorschläge ablaufen
 - `open_answer_thread`: Thread über den Kanal, mit Rückfall in den Kanal
 - `main`: Logging und Start

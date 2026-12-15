@@ -19,7 +19,7 @@ tags:
 - Leeres Ergebnis, ungültige Werte oder ein Fehler führen zurück auf die bisherigen Routen, die Antwort fällt nie ganz aus.
 - Jede Antwort aus dem Graphen nennt die Quellen der benutzten Kanten.
 - `compare_to_family` vergleicht nur mit wilden Tieren derselben Familie und sagt das in der Antwort.
-- `material_sources` gewichtet Farmorte nach Ertrag: erwartete Stückzahl pro Kill (Chance mal mittlere Menge) mal Spawns in der Zone. NPCs mit nur einem Spawn stehen getrennt als einzelne NPCs mit hoher Chance. Wer welchen NPC angreifen kann, regelt [[ADR-024 Angreifbarkeit aus Fraktionsdaten]].
+- `material_sources` gewichtet Farmorte nach Ertrag: erwartete Stückzahl pro Kill (Chance mal mittlere Menge) mal Spawns in der Zone. Abgelöst durch Stück pro 100 Kills, siehe [[ADR-028 Farmzonen nach Stück pro 100 Kills]]. NPCs mit nur einem Spawn stehen getrennt als einzelne NPCs mit hoher Chance. Wer welchen NPC angreifen kann, regelt [[ADR-024 Angreifbarkeit aus Fraktionsdaten]].
 
 **Folgen:** Das Risiko bleibt so klein wie bei [[Text-to-SQL-Absicherung]], die Abfragen sind getestet und gegen echtes Postgres geprüft (Tests mit `@pytest.mark.db`). Neue Fragetypen brauchen ein neues Muster im Code.
 

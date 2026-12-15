@@ -87,22 +87,29 @@ def test_db_zone_quests_filters_level_and_reward():
     assert [q["id"] for q in result.data["quests"]] == ["quest:2", "quest:3"]
 
 
-def test_db_material_sources_rank_zones_by_yield():
+def test_db_material_sources_rank_zones_per_100_kills():
     nodes = [("spell:5", "Bandage", {}), ("item:1", "Bandage Item", {}), ("item:2589", "Linen Cloth", {}),
              ("zone:1", "Many Weak", {}), ("zone:2", "Few Strong", {}), ("zone:3", "Boss Room", {}),
-             ("npc:10", "Common Mob", {}), ("npc:11", "Strong Mob", {}), ("npc:12", "Named Boss", {}),
-             ("npc:13", "Rare Dropper", {}), ("npc:14", "Vendor", {})]
+             ("zone:4", "Too Small", {}),
+             ("npc:10", "Common Mob", {}), ("npc:11", "Strong Mob", {"min_level": 30, "max_level": 32}),
+             ("npc:12", "Named Boss", {}), ("npc:13", "Rare Dropper", {}), ("npc:14", "Vendor", {}),
+             ("npc:15", "Lonely Dropper", {}), ("npc:16", "Weak Neighbour", {})]
 
     def chance(percent, high=1):
         return {"chances": [{"via": "npc", "chance_percent": percent, "min_count": 1, "max_count": high}]}
 
     edges = [("spell:5", "creates", "item:1", {"count": 1}, "client"),
              ("item:2589", "reagent_of", "spell:5", {"count": 2}, "client"),
-             # zone:1: 10 x 5 % = 0,5. zone:2: 3 x 20 % x 1,5 Stück = 0,9. Der Boss hat nur einen Spawn.
+             # zone:1: 40 Spawns mit 5 % = 5 pro 100 Kills. zone:2: 25 Spawns mit 20 % x 1,5 Stück = 30,
+             # der schwache Nachbar zählt nicht mehr, 20 Spawns sind schon erreicht. zone:4 hat zu wenig Spawns.
              ("npc:10", "drops", "item:2589", chance(5.0), "cmangos"),
-             ("npc:10", "spawns_in", "zone:1", {"count": 10}, "questie"),
+             ("npc:10", "spawns_in", "zone:1", {"count": 40}, "questie"),
              ("npc:11", "drops", "item:2589", chance(20.0, high=2), "cmangos"),
-             ("npc:11", "spawns_in", "zone:2", {"count": 3}, "questie"),
+             ("npc:11", "spawns_in", "zone:2", {"count": 25}, "questie"),
+             ("npc:16", "drops", "item:2589", chance(2.0), "cmangos"),
+             ("npc:16", "spawns_in", "zone:2", {"count": 30}, "questie"),
+             ("npc:15", "drops", "item:2589", chance(90.0), "cmangos"),
+             ("npc:15", "spawns_in", "zone:4", {"count": 10}, "questie"),
              ("npc:12", "drops", "item:2589", chance(100.0), "cmangos"),
              ("npc:12", "spawns_in", "zone:3", {"count": 1}, "questie"),
              ("npc:13", "drops", "item:2589", chance(10.0), "cmangos"),
@@ -110,8 +117,10 @@ def test_db_material_sources_rank_zones_by_yield():
              ("item:2589", "sold_by", "npc:14", {}, "questie")]
     result = _run(_with_graph(nodes, edges, GraphQuery(pattern="material_sources", entity="Bandage Item")))
     reagent = result.data["recipes"][0]["reagents"][0]
-    assert [(z["zone_id"], z["expected_per_round"]) for z in reagent["farm_zones"]] == [("zone:2", 0.9), ("zone:1", 0.5)]
-    assert reagent["farm_zones"][0]["mobs"][0]["per_kill"] == 0.3
+    zones = reagent["farm_zones"]
+    assert [(z["zone_id"], z["per_100_kills"], z["spawns"]) for z in zones] == [("zone:2", 30.0, 25), ("zone:1", 5.0, 40)]
+    assert [m["id"] for m in zones[0]["mobs"]] == ["npc:11"] and zones[0]["mobs"][0]["per_kill"] == 0.3
+    assert zones[0]["mob_levels"] == {"min": 30, "max": 32} and zones[1]["mob_levels"] == {"min": None, "max": None}
     # Unter 25 % zählt ein Einzel-NPC nicht als Farmtipp.
     assert [n["id"] for n in reagent["single_npcs"]] == ["npc:12"]
     assert [o["id"] for o in reagent["obtain"]] == ["npc:14"]
@@ -153,15 +162,16 @@ def test_db_farm_spots_filter_by_faction():
     singles, mobs, zones = _farm("alliance")
     assert singles == [("npc:22", "both"), ("npc:23", None)]
     assert mobs == [("npc:32", "alliance"), ("npc:31", "both")]
-    # Zone ohne Marines: 10 x 50 % Bluffwatcher plus 10 x 10 % Kolkar.
-    assert zones[0]["expected_per_round"] == 6.0
+    # Zone ohne Marines: 10 x 50 % Bluffwatcher plus 10 x 10 % Kolkar, 20 Spawns.
+    assert zones[0]["per_100_kills"] == 30.0
 
 
 def test_db_farm_spots_without_faction_mark_both_sides():
     singles, mobs, _ = _farm("any")
     # Nie angreifbare NPCs fehlen immer, alle anderen kommen mit Kennzeichnung.
     assert singles == [("npc:1245", "horde"), ("npc:22", "both"), ("npc:23", None)]
-    assert sorted(mobs) == [("npc:30", "horde"), ("npc:31", "both"), ("npc:32", "alliance")]
+    # Marines und Bluffwatcher erreichen zusammen 20 Spawns, die schwächeren Kolkar zählen nicht mehr.
+    assert sorted(mobs) == [("npc:30", "horde"), ("npc:32", "alliance")]
 
 
 def test_db_item_sources_farm_the_item_itself():
@@ -189,3 +199,46 @@ def test_db_resolve_ignores_apostrophes():
     edges = [("npc:10200", "pet_family", "family:2", {"tameable": True}, "cmangos")]
     result = _run(_with_graph(nodes, edges, GraphQuery(pattern="compare_to_family", entity="Rakshiri")))
     assert result.data["pet"]["id"] == "npc:10200" and result.data["family"]["name_en"] == "Cat"
+
+
+def test_db_item_sources_sum_spawn_points_of_nodes():
+    def drop(chance):
+        return {"chances": [{"via": "object", "chance_percent": chance, "min_count": 1, "max_count": 1}]}
+
+    nodes = [("item:3858", "Mithril Ore", {}), ("zone:1", "Arathi", {}), ("zone:2", "Feralas", {}),
+             ("zone:3", "Chest Land", {}), ("object:1", "Mithril Deposit", {}),
+             ("object:2", "Ooze Covered Mithril Deposit", {}), ("object:3", "Solid Chest", {})]
+    edges = [("object:1", "drops", "item:3858", drop(100.0), "cmangos"),
+             ("object:1", "drops", "item:3858", {}, "questie"),
+             ("object:1", "spawns_in", "zone:1", {"count": 30}, "questie"),
+             ("object:1", "spawns_in", "zone:2", {"count": 5}, "questie"),
+             ("object:2", "drops", "item:3858", drop(100.0), "cmangos"),
+             ("object:2", "spawns_in", "zone:2", {"count": 40}, "questie"),
+             # Truhen mit kleiner Chance sind keine Vorkommen.
+             ("object:3", "drops", "item:3858", drop(4.0), "cmangos"),
+             ("object:3", "spawns_in", "zone:3", {"count": 50}, "questie")]
+    data = _run(_with_graph(nodes, edges, GraphQuery(pattern="item_sources", entity="Mithril Ore"))).data
+    assert data["found"] and data["farm_zones"] == []
+    assert [(z["zone_id"], z["spawn_points"]) for z in data["gather_zones"]] == [("zone:2", 45), ("zone:1", 30)]
+    assert [(o["id"], o["spawn_points"]) for o in data["gather_zones"][0]["objects"]] == [
+        ("object:2", 40), ("object:1", 5)]
+
+
+def test_db_gather_zones_need_twenty_spawn_points():
+    # Wie bei Farmzonen zählt eine Zone erst ab 20 Spawnpunkten zusammen, einzelne Behälter fallen weg.
+    def drop(chance):
+        return {"chances": [{"via": "object", "chance_percent": chance, "min_count": 1, "max_count": 1}]}
+
+    nodes = [("item:4339", "Bolt of Mageweave", {}), ("zone:1", "Chest Land", {}), ("zone:2", "Cache Land", {}),
+             ("zone:3", "Box Land", {}), ("object:1", "Battered Chest", {}), ("object:2", "Knot's Cache", {}),
+             ("object:3", "Small Box", {})]
+    edges = [("object:1", "drops", "item:4339", drop(12.0), "cmangos"),
+             ("object:1", "spawns_in", "zone:1", {"count": 12}, "questie"),
+             ("object:2", "drops", "item:4339", drop(14.8), "cmangos"),
+             ("object:2", "spawns_in", "zone:2", {"count": 1}, "questie"),
+             ("object:3", "drops", "item:4339", drop(50.0), "cmangos"),
+             ("object:3", "spawns_in", "zone:1", {"count": 8}, "questie"),
+             ("object:3", "spawns_in", "zone:3", {"count": 5}, "questie")]
+    data = _run(_with_graph(nodes, edges, GraphQuery(pattern="item_sources", entity="Bolt of Mageweave"))).data
+    # Chest Land 12 + 8 erreicht 20, Cache Land mit 1 und Box Land mit 5 Spawnpunkten nicht.
+    assert [(z["zone_id"], z["spawn_points"]) for z in data["gather_zones"]] == [("zone:1", 20)]

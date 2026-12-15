@@ -7,7 +7,8 @@ import pytest
 
 from test_graph import FakeLLM, answer, hit, run_graph
 from wowbot.agent_runs import (
-    BUDGET_TEXT, LLM_DOWN_TEXT, RETRY_DELAYS, MeteredLLM, UnknownModel, cost_usd, day_start, run_question,
+    BUDGET_TEXT, LLM_DOWN_TEXT, RETRY_DELAYS, MeteredLLM, PostgresRunStore, RunRecord, UnknownModel, cost_usd,
+    day_start, run_question,
 )
 from wowbot.config import PRICES
 
@@ -80,6 +81,57 @@ def test_run_logged_per_question():
     assert (run.input_tokens, run.output_tokens) == (110, 21)
     assert run.cost_usd == pytest.approx(cost_usd(MODEL, 10, 1) + cost_usd(MODEL, 100, 20))
     assert run.action == {"question": "Frage?"}
+
+
+def test_run_keeps_the_trace_from_the_state():
+    store = FakeRunStore()
+    trace = {"route": "sql", "sql": [{"sql": "SELECT 1", "rows": 1}]}
+
+    async def work():
+        return {"answer": "Antwort", "trace": trace}
+
+    asyncio.run(run_question(store=store, budget_usd=0.5, model=MODEL, user_id=7, is_admin=False,
+                             question="Frage?", work=work, now=NOW))
+    assert store.runs[0].trace == trace
+
+
+def test_run_without_state_has_no_trace():
+    store = FakeRunStore()
+
+    async def work():
+        return None
+
+    asyncio.run(run_question(store=store, budget_usd=0.5, model=MODEL, user_id=7, is_admin=False,
+                             question="Frage?", work=work, now=NOW))
+    assert store.runs[0].trace is None
+
+
+def test_postgres_store_writes_the_trace():
+    executed = []
+
+    class Conn:
+        async def execute(self, sql, params):
+            executed.append((sql, params))
+
+            class Cursor:
+                async def fetchone(self):
+                    return (1,)
+            return Cursor()
+
+    class Pool:
+        def connection(self):
+            class Ctx:
+                async def __aenter__(self):
+                    return Conn()
+
+                async def __aexit__(self, *args):
+                    return False
+            return Ctx()
+
+    trace = {"route": "graph"}
+    asyncio.run(PostgresRunStore(Pool()).record(RunRecord("question", "executed", 7, {"question": "?"}, trace=trace)))
+    sql, params = executed[0]
+    assert "trace" in sql and params[-1].obj == trace
 
 
 def test_budget_blocks_before_llm():

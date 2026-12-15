@@ -5,7 +5,7 @@ from typing import get_args
 
 from test_graph import FakeCarder, FakeCorrections, FakeLinker, FakePlaces, FakeSearcher, FakeSql, hit
 
-from wowbot.graph import ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph
+from wowbot.graph import ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph, run_trace
 from wowbot.kg_queries import PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.llm import Completion, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch
@@ -91,6 +91,25 @@ def test_graph_answer_in_english_cites_sources_in_english():
     result, _ = run(GraphLLM(language="en"), FakeKg())
     assert "edges from CMaNGOS (5), QuestieDB (2)" in result["answer"]
     assert "wild animals of the same family" in result["answer"]
+
+
+def test_trace_keeps_graph_query_and_status():
+    result, _ = run(GraphLLM(), FakeKg())
+    trace = run_trace(result)
+    assert trace["route"] == "graph" and trace["sql"] == []
+    assert trace["graph"]["query"]["pattern"] == "compare_to_family"
+    assert trace["graph"]["query"]["entity"] == "Rak'shiri"
+    assert trace["graph"]["status"] == "ok" and trace["graph"]["detail"] is None
+
+
+def test_trace_marks_empty_and_rejected_graph_results():
+    empty, _ = run(GraphLLM(ids=("quest:2",)), FakeKg(result=GraphResult("item_sources", {"found": False})),
+                   hits=[hit()])
+    assert run_trace(empty)["graph"]["status"] == "leer"
+    rejected, _ = run(GraphLLM(ids=("quest:2",)), FakeKg(error=InvalidGraphQuery("Kein Name angegeben")),
+                      hits=[hit()])
+    assert run_trace(rejected)["graph"] == {"query": RAKSHIRI.model_dump(), "status": "abgelehnt",
+                                            "detail": "Kein Name angegeben"}
 
 
 def test_invalid_graph_params_fall_back_to_search():
@@ -201,6 +220,20 @@ def test_item_sources_result_reaches_the_model():
     result, _ = run(llm, kg)
     assert "Muster item_sources" in llm.prompts[1] and "The Barrens" in llm.prompts[1]
     assert result["sources"][0]["pattern"] == "item_sources"
+
+
+def test_sources_header_explains_the_farm_figure_and_levels():
+    header = " ".join(GRAPH_HEADER["item_sources"].split())
+    assert "per_100_kills" in header and "expected_per_round" not in header
+    assert ("Die Zahl sagt, wie viele Stück du im Schnitt pro 100 Kills an diesen Mobs bekommst. Zonen, in denen "
+            "sie zusammen seltener als 20-mal stehen, zählen nicht.") in header
+    assert "mob_levels" in header and "weniger als 5 %" in header
+
+
+def test_sources_header_names_spawn_points():
+    header = " ".join(GRAPH_HEADER["item_sources"].split())
+    assert "gather_zones" in header and "spawn_points" in header
+    assert "Spawnpunkte" in header and "nicht gleichzeitig" in header
 
 
 def test_existing_routes_unchanged():

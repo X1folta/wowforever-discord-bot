@@ -17,7 +17,7 @@ Definiert in [[schema.sql]].
 | `zones` | Zonen-ID und lesbarer Name |
 | `areas` | Gebiete aus dem Spielclient mit deutschem Namen und Hauptzone, nur für die [[Ortsprüfung]] |
 | `answers` | Frage, Antwort, Sprache, Quellen, Tokens, Latenz, `run_id` auf den Run |
-| `agent_runs` | Ein Eintrag pro Anfrage: Art, Status, Auftraggeber, Freigeber, Aktion mit Umkehrung, Tokens, Kosten, Fehlversuche, siehe [[Agent-Läufe und Budget]] |
+| `agent_runs` | Ein Eintrag pro Anfrage: Art, Status, Auftraggeber, Freigeber, Aktion mit Umkehrung, Tokens, Kosten, Fehlversuche, Spur mit Route und SQL (`trace`), siehe [[Agent-Läufe und Budget]] |
 | `checkpoint*` | Zustand des Verwalter-Graphen, angelegt von `langgraph-checkpoint-postgres`, siehe [[Freigabe mit Interrupt]] |
 | `feedback` | 👍 und 👎 pro Antwort und Nutzer |
 | `reports`, `report_votes` | Meldungen und wer sie gemeldet hat, siehe [[Bestätigte Fakten]] |
@@ -27,7 +27,7 @@ Definiert in [[schema.sql]].
 | `client_faction_templates`, `client_factions` | Fraktionen des Forever-Clients für die [[Angreifbarkeit nach Fraktion]] |
 
 ## Views in `bot_read`
-`quests`, `npcs`, `items`, `objects`, `quest_givers`, `quest_rewards`, `item_drops`, `quest_classes`, `quest_professions`, `quest_reward_details`. Nur diese sieht Text-to-SQL, Grund: [[Text-to-SQL-Absicherung]].
+`quests`, `npcs`, `items`, `objects`, `object_spawns` (Spawnpunkte pro Objekt und Zone, siehe [[ADR-029 Vorkommen als Spawnpunkte pro Zone]]), `quest_givers`, `quest_rewards`, `item_drops`, `quest_classes`, `quest_professions`, `quest_reward_details`. Nur diese sieht Text-to-SQL, Grund: [[Text-to-SQL-Absicherung]].
 
 `kg_nodes` und `kg_edges` liegen ebenfalls in `bot_read`, aber nur für den [[GraphRunner]] und den [[Knowledge-MCP-Server]]. Text-to-SQL ist für sie gesperrt. Die Funktion `bot_read.name_key` gleicht Apostrophe aus, siehe [[names.py]].
 

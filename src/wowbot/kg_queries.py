@@ -25,6 +25,14 @@ SOURCES_PER_REAGENT = 5
 FARM_ZONES = 3
 MOBS_PER_ZONE = 3
 SINGLE_NPCS = 3
+# Farmzone: die ergiebigsten Mobs, bis sie zusammen so oft stehen. Darunter lohnt die Zone nicht.
+MIN_FARM_SPAWNS = 20
+# Liegen zwei Zonen näher beieinander, entscheiden die Spawns.
+FARM_TIE_SHARE = 0.05
+# Vorkommen wie Erzadern und Kräuter. Truhen liefern seltener und zählen nicht,
+# eine Zone braucht wie bei Farmzonen MIN_FARM_SPAWNS Spawnpunkte.
+GATHER_ZONES = 5
+GATHER_MIN_CHANCE = 10.0
 SINGLE_MIN_CHANCE = 25.0
 NEIGHBORS_PER_RELATION = 10
 # Vergleich der Kampfwerte nur mit Tieren ähnlicher Stufe, sonst sagt der Durchschnitt nichts.
@@ -132,12 +140,14 @@ SQL = {
         ORDER BY r.reagent, r.way, r.pos
     """,
     # Erwartete Stück pro Kill: Chance mal mittlere Menge über den ergiebigsten Weg, etwa Beute oder Kürschnern.
-    # Pro Zone zählt die Summe über alle Spawns. NPCs mit nur einem Spawn laufen separat.
+    # Pro Zone zählen die ergiebigsten Mobs, bis sie zusammen min_spawns erreichen. Die Reihenfolge der Zonen
+    # macht rank_zones. NPCs mit nur einem Spawn laufen separat.
     # Nie angreifbare NPCs fehlen, mit Fraktion nur die für sie angreifbaren. Unbekannt bleibt drin.
     "farm_spots": """
         WITH drops AS (
             SELECT e.dst AS reagent, e.src AS npc, e.source, e.trust, best.chance, best.per_kill, best.via,
-                   n.props->'attackable_by'->>'value' AS attackable_by
+                   n.props->'attackable_by'->>'value' AS attackable_by,
+                   (n.props->>'min_level')::int AS min_level, (n.props->>'max_level')::int AS max_level
             FROM kg_edges e
             JOIN kg_nodes n ON n.id = e.src
             CROSS JOIN LATERAL (
@@ -156,33 +166,65 @@ SQL = {
             SELECT d.*, s.dst AS zone, (s.props->>'count')::int AS spawns, s.source AS spawn_source,
                    sum((s.props->>'count')::int) OVER (PARTITION BY d.reagent, d.npc) AS npc_spawns
             FROM drops d JOIN kg_edges s ON s.src = d.npc AND s.rel = 'spawns_in'
+        ), ranked AS (
+            SELECT p.*, sum(p.spawns) OVER (PARTITION BY p.reagent, p.zone ORDER BY p.per_kill DESC, p.npc
+                                            ROWS UNBOUNDED PRECEDING) - p.spawns AS spawns_before
+            FROM placed p WHERE p.npc_spawns > 1
+        ), best AS (
+            SELECT * FROM ranked WHERE spawns_before < %(min_spawns)s
         ), zones AS (
-            SELECT reagent, zone, round(sum(per_kill * spawns)::numeric, 2)::float8 AS expected,
-                   row_number() OVER (PARTITION BY reagent ORDER BY sum(per_kill * spawns) DESC, zone) AS zone_pos
-            FROM placed WHERE npc_spawns > 1 GROUP BY reagent, zone
+            SELECT reagent, zone, round((100 * sum(per_kill * spawns) / sum(spawns))::numeric, 1)::float8 AS per_100,
+                   sum(spawns)::int AS set_spawns, min(min_level) AS level_min, max(max_level) AS level_max
+            FROM best GROUP BY reagent, zone HAVING sum(spawns) >= %(min_spawns)s
         ), mobs AS (
-            SELECT p.*, z.expected AS zone_expected, z.zone_pos,
-                   row_number() OVER (PARTITION BY p.reagent, p.zone ORDER BY p.per_kill * p.spawns DESC, p.npc) AS mob_pos
-            FROM placed p JOIN zones z ON z.reagent = p.reagent AND z.zone = p.zone
-            WHERE z.zone_pos <= %(zones)s AND p.npc_spawns > 1
+            SELECT b.*, z.per_100, z.set_spawns, z.level_min, z.level_max
+            FROM best b JOIN zones z ON z.reagent = b.reagent AND z.zone = b.zone
         ), singles AS (
             SELECT p.*, row_number() OVER (PARTITION BY p.reagent ORDER BY p.chance DESC, p.npc) AS single_pos
             FROM placed p
             WHERE p.npc_spawns <= 1 AND p.chance >= %(single_min_chance)s
         )
-        SELECT 'zone' AS kind, m.reagent, m.zone, z.name_en AS zone_en, z.name_de AS zone_de, m.zone_expected,
-               m.zone_pos, m.mob_pos, m.npc, n.name_en, n.name_de, m.chance,
+        SELECT 'zone' AS kind, m.reagent, m.zone, z.name_en AS zone_en, z.name_de AS zone_de, m.per_100,
+               m.set_spawns, m.level_min, m.level_max, m.spawns_before AS pos, m.npc, n.name_en, n.name_de, m.chance,
                round(m.per_kill::numeric, 3)::float8 AS per_kill, m.via, m.spawns, m.source, m.trust, m.spawn_source,
                m.attackable_by
         FROM mobs m JOIN kg_nodes n ON n.id = m.npc JOIN kg_nodes z ON z.id = m.zone
-        WHERE m.mob_pos <= %(mobs)s
         UNION ALL
-        SELECT 'single', s.reagent, s.zone, z.name_en, z.name_de, NULL, NULL, s.single_pos, s.npc, n.name_en,
-               n.name_de, s.chance, round(s.per_kill::numeric, 3)::float8, s.via, s.spawns, s.source, s.trust,
-               s.spawn_source, s.attackable_by
+        SELECT 'single', s.reagent, s.zone, z.name_en, z.name_de, NULL, NULL, NULL, NULL, s.single_pos, s.npc,
+               n.name_en, n.name_de, s.chance, round(s.per_kill::numeric, 3)::float8, s.via, s.spawns, s.source,
+               s.trust, s.spawn_source, s.attackable_by
         FROM singles s JOIN kg_nodes n ON n.id = s.npc JOIN kg_nodes z ON z.id = s.zone
         WHERE s.single_pos <= %(singles)s
-        ORDER BY 1 DESC, 2, 7, 8
+        ORDER BY 1 DESC, 2, 3, 10
+    """,
+    # Spawnpunkte von Objekten pro Zone, summiert über alle Objekte, die das Item mit min_chance liefern.
+# Alle Zonen in Rangfolge, die Auswahl trifft with_close_zones.
+    # Questie zählt mögliche Spawnpunkte, nicht gleichzeitig aktive Vorkommen.
+    "gather_spots": """
+        WITH nodes AS (
+            SELECT e.dst AS reagent, e.src AS object, e.source, best.chance
+            FROM kg_edges e
+            CROSS JOIN LATERAL (
+                SELECT max((c->>'chance_percent')::float8) AS chance
+                FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(e.props->'chances') = 'array' THEN e.props->'chances' ELSE '[]' END) c
+            ) best
+            WHERE e.rel = 'drops' AND e.dst = ANY(%(items)s) AND e.src LIKE 'object:%%'
+              AND best.chance >= %(min_chance)s
+        ), placed AS (
+            SELECT n.*, s.dst AS zone, (s.props->>'count')::int AS spawns, s.source AS spawn_source
+            FROM nodes n JOIN kg_edges s ON s.src = n.object AND s.rel = 'spawns_in'
+        ), zones AS (
+            SELECT reagent, zone, sum(spawns)::int AS spawn_points,
+                   row_number() OVER (PARTITION BY reagent ORDER BY sum(spawns) DESC, zone) AS zone_pos
+            FROM placed GROUP BY reagent, zone HAVING sum(spawns) >= %(min_spawns)s
+        )
+        SELECT p.reagent, p.zone, z.name_en AS zone_en, z.name_de AS zone_de, zs.spawn_points, p.object,
+               o.name_en, o.name_de, p.chance, p.spawns, p.source, p.spawn_source
+        FROM placed p
+        JOIN zones zs ON zs.reagent = p.reagent AND zs.zone = p.zone
+        JOIN kg_nodes z ON z.id = p.zone JOIN kg_nodes o ON o.id = p.object
+        ORDER BY p.reagent, zs.zone_pos, p.spawns DESC, p.object
     """,
     "zone_ids": """
         SELECT id FROM kg_nodes
@@ -391,37 +433,83 @@ async def _sources(fetch: Fetch, items: list[str], faction: str, result: GraphRe
     if not items:
         return {}
     obtain = await fetch("material_sources", {"items": items, "per_reagent": SOURCES_PER_REAGENT})
-    farm = await fetch("farm_spots", {"items": items, "zones": FARM_ZONES, "mobs": MOBS_PER_ZONE,
-                                      "singles": SINGLE_NPCS, "single_min_chance": SINGLE_MIN_CHANCE,
-                                      "faction": faction})
-    by_item: dict[str, dict] = {item: {"obtain": [], "farm_zones": [], "single_npcs": []} for item in items}
+    farm = await fetch("farm_spots", {"items": items, "min_spawns": MIN_FARM_SPAWNS, "singles": SINGLE_NPCS,
+                                      "single_min_chance": SINGLE_MIN_CHANCE, "faction": faction})
+    gather = await fetch("gather_spots", {"items": items, "min_chance": GATHER_MIN_CHANCE,
+                                          "min_spawns": MIN_FARM_SPAWNS})
+    by_item: dict[str, dict] = {item: {"obtain": [], "farm_zones": [], "single_npcs": [], "gather_zones": []}
+                                for item in items}
     for row in obtain:
         by_item[row["reagent"]]["obtain"].append({
             "way": row["way"], "id": row["source_id"], "name_en": row["name_en"], "name_de": row["name_de"],
             "zone_en": row["zone_en"], "zone_de": row["zone_de"], "source": row["source"], "trust": row["trust"]})
         result.edge_sources[row["source"]] += 1
+    zones_by_item: dict[str, dict[str, dict]] = {item: {} for item in items}
     for row in farm:
-        entry = by_item[row["reagent"]]
         sources = [row["source"], row["spawn_source"]]
         if row["kind"] == "zone":
-            zones = entry["farm_zones"]
-            if not zones or zones[-1]["zone_id"] != row["zone"]:
-                zones.append({"zone_id": row["zone"], "zone_en": row["zone_en"], "zone_de": row["zone_de"],
-                              "expected_per_round": row["zone_expected"], "mobs": []})
-            zones[-1]["mobs"].append({"id": row["npc"], "name_en": row["name_en"], "name_de": row["name_de"],
-                                      "chance_percent": row["chance"], "per_kill": row["per_kill"],
-                                      "via": row["via"], "spawns": row["spawns"],
-                                      "attackable_by": row["attackable_by"], "sources": sources})
+            zone = zones_by_item[row["reagent"]].setdefault(row["zone"], {
+                "zone_id": row["zone"], "zone_en": row["zone_en"], "zone_de": row["zone_de"],
+                "per_100_kills": row["per_100"], "spawns": row["set_spawns"],
+                "mob_levels": {"min": row["level_min"], "max": row["level_max"]}, "mobs": []})
+            zone["mobs"].append({"id": row["npc"], "name_en": row["name_en"], "name_de": row["name_de"],
+                                 "chance_percent": row["chance"], "per_kill": row["per_kill"], "via": row["via"],
+                                 "spawns": row["spawns"], "attackable_by": row["attackable_by"], "sources": sources})
         else:
-            entry["single_npcs"].append({"id": row["npc"], "name_en": row["name_en"], "name_de": row["name_de"],
-                                         "chance_percent": row["chance"], "via": row["via"], "zone_en": row["zone_en"],
-                                         "zone_de": row["zone_de"], "attackable_by": row["attackable_by"],
-                                         "sources": sources})
-        for source in sources:
-            result.edge_sources[source] += 1
-        if row["source"] == "cmangos":
-            result.notes.add("classic")
+            by_item[row["reagent"]]["single_npcs"].append({
+                "id": row["npc"], "name_en": row["name_en"], "name_de": row["name_de"], "chance_percent": row["chance"],
+                "via": row["via"], "zone_en": row["zone_en"], "zone_de": row["zone_de"],
+                "attackable_by": row["attackable_by"], "sources": sources})
+            _count_sources(result, sources)
+    for item, zones in zones_by_item.items():
+        for zone in with_close_zones(rank_zones(list(zones.values())), FARM_ZONES, "per_100_kills"):
+            zone["mobs"] = zone["mobs"][:MOBS_PER_ZONE]
+            for mob in zone["mobs"]:
+                _count_sources(result, mob["sources"])
+            by_item[item]["farm_zones"].append(zone)
+    gathered: dict[str, list[dict]] = {item: [] for item in items}
+    for row in gather:
+        zones = gathered[row["reagent"]]
+        if not zones or zones[-1]["zone_id"] != row["zone"]:
+            zones.append({"zone_id": row["zone"], "zone_en": row["zone_en"], "zone_de": row["zone_de"],
+                          "spawn_points": row["spawn_points"], "objects": [], "rows": []})
+        zones[-1]["objects"].append({"id": row["object"], "name_en": row["name_en"], "name_de": row["name_de"],
+                                     "chance_percent": row["chance"], "spawn_points": row["spawns"]})
+        zones[-1]["rows"].append(row)
+    for item, zones in gathered.items():
+        for zone in with_close_zones(zones, GATHER_ZONES, "spawn_points"):
+            for row in zone.pop("rows"):
+                _count_sources(result, [row["source"], row["spawn_source"]])
+            by_item[item]["gather_zones"].append(zone)
     return by_item
+
+
+def _count_sources(result: GraphResult, sources: list[str]) -> None:
+    for source in sources:
+        result.edge_sources[source] += 1
+    if sources[0] == "cmangos":
+        result.notes.add("classic")
+
+
+def rank_zones(zones: list[dict]) -> list[dict]:
+    """Nach Stück pro 100 Kills. Liegt eine Zone weniger als FARM_TIE_SHARE unter der ersten ihrer Gruppe,
+    entscheiden die Spawns. Gruppen beginnen immer an einer festen Zone, damit sie nicht endlos wachsen."""
+    ordered = sorted(zones, key=lambda z: (-z["per_100_kills"], -z["spawns"], z["zone_id"]))
+    groups: list[list[dict]] = []
+    for zone in ordered:
+        if groups and zone["per_100_kills"] > groups[-1][0]["per_100_kills"] * (1 - FARM_TIE_SHARE):
+            groups[-1].append(zone)
+        else:
+            groups.append([zone])
+    return [zone for group in groups for zone in sorted(group, key=lambda z: (-z["spawns"], z["zone_id"]))]
+
+
+def with_close_zones(zones: list[dict], limit: int, key: str) -> list[dict]:
+    """Die ersten limit Zonen und jede weitere, die weniger als FARM_TIE_SHARE von der letzten gezeigten abweicht."""
+    if len(zones) <= limit:
+        return zones
+    last = zones[limit - 1][key]
+    return zones[:limit] + [zone for zone in zones[limit:] if abs(zone[key] - last) < last * FARM_TIE_SHARE]
 
 
 async def zone_quests(fetch: Fetch, query: CheckedQuery) -> GraphResult:
