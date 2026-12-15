@@ -56,6 +56,8 @@ src/wowbot/
   db/         schema.sql mit Tabellen, Views und Leserolle
   graph.py    Abfrage als LangGraph-Zustandsgraph
   agent_runs.py  Protokoll, Kosten, Budget und Wiederholungen
+  kg.py, kg_queries.py  Wissensgraph: Typen, feste Abfragemuster
+  mcp_server.py  Knowledge-MCP-Server per stdio
   retrieval.py, sql_tools.py, places.py, links.py, cards.py
 eval/         Goldset, Evaluationslauf und Vergleich
 tests/        pytest
@@ -109,6 +111,32 @@ docker compose up -d db
 pytest -m db          # nur Datenbanktests
 pytest -m "not db"    # ohne Datenbanktests
 ```
+
+## Knowledge-MCP-Server
+
+[mcp_server.py](src/wowbot/mcp_server.py) stellt den Wissensgraphen als MCP-Server per stdio bereit, zum Beispiel für Claude Code. Er liest nur, über die Rolle `wowbot_reader` in einer `READ ONLY`-Transaktion mit Zeitlimit, und braucht nur `DATABASE_URL`.
+
+| Tool | Zweck |
+|---|---|
+| `search_entities(text, type?)` | Knoten nach deutschem oder englischem Namen, Apostrophe egal |
+| `get_entity(id)` | Knoten mit Eigenschaften und Zahl der Kanten pro Beziehung |
+| `neighbors(id, rel?, direction?)` | Kanten eines Knotens mit den Knoten am anderen Ende |
+| `find_path(from_id, to_id, max_hops)` | kürzester Weg, höchstens 4 Schritte |
+| `quest_chain(quest_id, direction?)` | Vorquests (`prev`), Folgequests (`next`) oder beides, mit den Kanten |
+
+Jeder Knoten und jede Kante trägt `source`, `source_version`, `updated_at` und `trust`. Pro Aufruf kommen höchstens 50 Ergebnisse, `truncated` zeigt, dass es mehr gibt.
+
+Das MCP-SDK ist eine optionale Abhängigkeit, das Bot-Image enthält es nicht. Ohne SDK überspringt pytest die MCP-Tests mit einem Hinweis.
+
+Einbinden in Claude Code, aus dem Repo-Verzeichnis, damit der Server die `.env` findet:
+
+```bash
+pip install -e ".[mcp]"
+claude mcp add wowbot-knowledge -- .venv/Scripts/python -m wowbot.mcp_server   # Windows
+claude mcp add wowbot-knowledge -- .venv/bin/python -m wowbot.mcp_server       # Linux, macOS
+```
+
+Startet Claude Code den Server in einem anderen Verzeichnis, `DATABASE_URL` mit `-e DATABASE_URL=...` mitgeben. Die lokale Datenbank muss laufen (`docker compose up -d db`).
 
 ## Evaluation
 

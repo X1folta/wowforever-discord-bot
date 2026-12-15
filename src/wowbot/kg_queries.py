@@ -1,11 +1,13 @@
 """Feste, geprüfte Abfragemuster im Wissensgraphen. Das Modell wählt nur Muster und Werte, nie das SQL."""
 
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from statistics import mean
 from typing import Any
 
+from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
 from wowbot.kg import parse_id
@@ -71,17 +73,19 @@ SQL = {
     # Vorquests rückwärts: requires_quest zeigt auf die Vorquest, next_quest kommt von ihr.
     # Eine Stufe über dem Limit, damit sich ein abgeschnittener Rest erkennen lässt. CYCLE stoppt Zyklen.
     "chain": """
-        WITH RECURSIVE chain(quest, depth, src, rel, dst, source, trust, props) AS (
-            SELECT %(start)s::text, 0, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::jsonb
+        WITH RECURSIVE chain(quest, depth, src, rel, dst, source, trust, props, updated_at, source_version) AS (
+            SELECT %(start)s::text, 0, NULL::text, NULL::text, NULL::text, NULL::text, NULL::text, NULL::jsonb,
+                   NULL::timestamptz, NULL::text
             UNION ALL
             SELECT CASE WHEN e.rel = 'requires_quest' THEN e.dst ELSE e.src END, c.depth + 1,
-                   e.src, e.rel, e.dst, e.source, e.trust, e.props
+                   e.src, e.rel, e.dst, e.source, e.trust, e.props, e.updated_at, e.source_version
             FROM chain c
             JOIN kg_edges e ON (e.rel = 'requires_quest' AND e.src = c.quest)
                             OR (e.rel = 'next_quest' AND e.dst = c.quest)
             WHERE c.depth <= %(depth)s
         ) CYCLE quest SET is_cycle USING path
-        SELECT c.quest, c.depth, c.src, c.rel, c.dst, c.source, c.trust, c.props, c.is_cycle,
+        SELECT c.quest, c.depth, c.src, c.rel, c.dst, c.source, c.trust, c.props, c.updated_at, c.source_version,
+               c.is_cycle,
                n.name_en, n.name_de, (n.props->>'level')::int AS level
         FROM chain c LEFT JOIN kg_nodes n ON n.id = c.quest
         WHERE c.depth > 0
@@ -453,8 +457,21 @@ async def execute(query: CheckedQuery, fetch: Fetch) -> GraphResult:
     return await PATTERNS[query.pattern](fetch, query)
 
 
+@asynccontextmanager
+async def read_only(pool: AsyncConnectionPool, role: str | None = READER_ROLE) -> AsyncIterator[AsyncConnection]:
+    """Lesende Transaktion mit Leserolle und Zeitlimit wie beim Text-to-SQL."""
+    async with pool.connection() as conn, conn.transaction():
+        await conn.execute("SET TRANSACTION READ ONLY")
+        if role:
+            await conn.execute(f"SET LOCAL ROLE {role}")
+        # public nur für die pg_trgm-Funktionen, die Leserolle sieht dort keine Tabellen.
+        await conn.execute("SET LOCAL search_path = bot_read, public")
+        await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
+        yield conn
+
+
 class GraphRunner:
-    """Führt geprüfte Muster lesend aus, mit Leserolle und Zeitlimit wie beim Text-to-SQL."""
+    """Führt geprüfte Muster lesend aus."""
 
     def __init__(self, pool: AsyncConnectionPool, role: str | None = READER_ROLE):
         self.pool = pool
@@ -462,13 +479,7 @@ class GraphRunner:
 
     async def run(self, query: GraphQuery, zones: list[str]) -> GraphResult:
         checked = check_query(query, zones)
-        async with self.pool.connection() as conn, conn.transaction():
-            await conn.execute("SET TRANSACTION READ ONLY")
-            if self.role:
-                await conn.execute(f"SET LOCAL ROLE {self.role}")
-            # public nur für die pg_trgm-Funktionen, die Leserolle sieht dort keine Tabellen.
-            await conn.execute("SET LOCAL search_path = bot_read, public")
-            await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
+        async with read_only(self.pool, self.role) as conn:
 
             async def fetch(name: str, params: dict) -> list[dict]:
                 cursor = await conn.execute(SQL[name], params)
