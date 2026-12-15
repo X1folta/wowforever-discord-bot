@@ -164,6 +164,24 @@ def test_db_farm_spots_without_faction_mark_both_sides():
     assert sorted(mobs) == [("npc:30", "horde"), ("npc:31", "both"), ("npc:32", "alliance")]
 
 
+def test_db_item_sources_farm_the_item_itself():
+    nodes, edges = _faction_graph()
+    edges.append(("item:2589", "sold_by", "npc:32", {}, "questie"))
+
+    def sources(entity, faction):
+        return _run(_with_graph(nodes, edges, GraphQuery(pattern="item_sources", entity=entity, faction=faction))).data
+
+    data = sources("Linen Cloth", "horde")
+    assert [(n["id"], n["attackable_by"]) for n in data["single_npcs"]] == [
+        ("npc:1245", "horde"), ("npc:22", "both"), ("npc:23", None)]
+    assert [m["id"] for z in data["farm_zones"] for m in z["mobs"]] == ["npc:30", "npc:31"]
+    # Das Rezept verbraucht Leinenstoff, es ist keine Quelle dafür.
+    assert [(o["way"], o["id"]) for o in data["obtain"]] == [("vendor", "npc:32")]
+    data = sources("Linen Cloth", "alliance")
+    assert [n["id"] for n in data["single_npcs"]] == ["npc:22", "npc:23"]
+    assert [(o["way"], o["id"]) for o in sources("Bandage Item", "any")["obtain"]] == [("craft", "spell:5")]
+
+
 def test_db_resolve_ignores_apostrophes():
     nodes = [("npc:10200", "Rak'shiri", {"min_level": 57, "pet_stats": {
         "attack_speed_s": 1.5, "damage_min": 347, "damage_max": 447, "armor": 3380, "health": 3758}}),

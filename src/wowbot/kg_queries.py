@@ -31,7 +31,7 @@ NEIGHBORS_PER_RELATION = 10
 FAMILY_LEVEL_WINDOW = 3
 TYPES = {
     "entity_details": None, "quest_chain": ["quest"], "material_sources": ["item", "spell"],
-    "compare_to_family": ["npc"],
+    "item_sources": ["item"], "compare_to_family": ["npc"],
 }
 ALL_TYPES = ["npc", "quest", "item", "object", "zone", "family", "spell"]
 
@@ -364,11 +364,34 @@ async def material_sources(fetch: Fetch, query: CheckedQuery) -> GraphResult:
     reagents = await fetch("reagents", {"spells": [r["spell"] for r in recipes]})
     for row in reagents:
         result.edge_sources[row["source"]] += 1
-    items = sorted({row["item"] for row in reagents})
-    obtain = await fetch("material_sources", {"items": items, "per_reagent": SOURCES_PER_REAGENT}) if items else []
+    by_item = await _sources(fetch, sorted({row["item"] for row in reagents}), query.faction, result)
+    for recipe in recipes:
+        result.data["recipes"].append({
+            **_node({"id": recipe["spell"], **recipe}),
+            "reagents": [{**_node({"id": r["item"], **r}), "count": r["count"], "source": r["source"],
+                          **by_item[r["item"]]}
+                         for r in reagents if r["spell"] == recipe["spell"]],
+        })
+    return result
+
+
+async def item_sources(fetch: Fetch, query: CheckedQuery) -> GraphResult:
+    """Woher man einen Gegenstand selbst bekommt, etwa einen Rohstoff ohne Rezept."""
+    target = (await resolve(fetch, query.entity, query.types))[0]
+    result = GraphResult("item_sources", {"item": _node(target)})
+    sources = (await _sources(fetch, [target["id"]], query.faction, result))[target["id"]]
+    result.data.update(sources, found=any(sources.values()))
+    return result
+
+
+async def _sources(fetch: Fetch, items: list[str], faction: str, result: GraphResult) -> dict[str, dict]:
+    """Händler, Herstellung und Farmorte pro Item. Zählt die benutzten Kantenquellen in result mit."""
+    if not items:
+        return {}
+    obtain = await fetch("material_sources", {"items": items, "per_reagent": SOURCES_PER_REAGENT})
     farm = await fetch("farm_spots", {"items": items, "zones": FARM_ZONES, "mobs": MOBS_PER_ZONE,
                                       "singles": SINGLE_NPCS, "single_min_chance": SINGLE_MIN_CHANCE,
-                                      "faction": query.faction}) if items else []
+                                      "faction": faction})
     by_item: dict[str, dict] = {item: {"obtain": [], "farm_zones": [], "single_npcs": []} for item in items}
     for row in obtain:
         by_item[row["reagent"]]["obtain"].append({
@@ -396,14 +419,7 @@ async def material_sources(fetch: Fetch, query: CheckedQuery) -> GraphResult:
             result.edge_sources[source] += 1
         if row["source"] == "cmangos":
             result.notes.add("classic")
-    for recipe in recipes:
-        result.data["recipes"].append({
-            **_node({"id": recipe["spell"], **recipe}),
-            "reagents": [{**_node({"id": r["item"], **r}), "count": r["count"], "source": r["source"],
-                          **by_item[r["item"]]}
-                         for r in reagents if r["spell"] == recipe["spell"]],
-        })
-    return result
+    return by_item
 
 
 async def zone_quests(fetch: Fetch, query: CheckedQuery) -> GraphResult:
@@ -462,7 +478,7 @@ async def compare_to_family(fetch: Fetch, query: CheckedQuery) -> GraphResult:
 
 
 PATTERNS = {"entity_details": entity_details, "quest_chain": quest_chain, "material_sources": material_sources,
-            "zone_quests": zone_quests, "compare_to_family": compare_to_family}
+            "item_sources": item_sources, "zone_quests": zone_quests, "compare_to_family": compare_to_family}
 
 
 async def execute(query: CheckedQuery, fetch: Fetch) -> GraphResult:

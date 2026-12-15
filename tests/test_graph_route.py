@@ -1,10 +1,11 @@
 import asyncio
 from collections import Counter
+from typing import get_args
 
 from test_graph import FakeCarder, FakeCorrections, FakeLinker, FakePlaces, FakeSearcher, FakeSql, hit
 
-from wowbot.graph import GRAPH_SOURCE, REFUSALS, build_graph
-from wowbot.kg_queries import GraphResult, InvalidGraphQuery
+from wowbot.graph import GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph
+from wowbot.kg_queries import PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.llm import Completion, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch
 
@@ -134,6 +135,20 @@ def test_unknown_place_on_zone_pattern_refuses_without_graph():
 def test_uncited_graph_result_is_a_refusal():
     result, _ = run(GraphLLM(ids=()), FakeKg())
     assert not result["answered"] and result["answer"].startswith(REFUSALS["de"])
+
+
+def test_every_pattern_has_runner_and_header():
+    patterns = set(get_args(GraphQuery.model_fields["pattern"].annotation))
+    assert patterns == set(PATTERNS) == set(GRAPH_HEADER)
+
+
+def test_item_sources_result_reaches_the_model():
+    data = {"item": {"id": "item:2589"}, "farm_zones": [{"zone_en": "The Barrens"}], "single_npcs": [], "obtain": []}
+    kg = FakeKg(result=GraphResult("item_sources", data, Counter({"cmangos": 3})))
+    llm = GraphLLM(graph=GraphQuery(pattern="item_sources", entity="Leinenstoff", faction="horde"))
+    result, _ = run(llm, kg)
+    assert "Muster item_sources" in llm.prompts[1] and "The Barrens" in llm.prompts[1]
+    assert result["sources"][0]["pattern"] == "item_sources"
 
 
 def test_existing_routes_unchanged():

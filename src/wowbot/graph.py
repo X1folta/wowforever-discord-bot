@@ -188,10 +188,12 @@ WILD_FAMILY_NOTE = {
     "en": "Compared with the values of wild animals of the same family, not with tamed pets.",
 }
 # Beschreibt die Daten im Kontext, damit das Modell die Felder richtig liest.
+SOURCES_HEADER = "obtain nennt Händler (vendor) und Herstellung (craft). farm_zones sind die Zonen mit dem höchsten erwarteten Ertrag pro Runde über alle Spawns (expected_per_round), mit ihren besten Mobs, chance_percent pro Plünderung und per_kill als erwartete Stückzahl pro Kill. single_npcs sind einzelne NPCs mit hoher Chance, aber nur einem Spawn. attackable_by nennt, wer den NPC angreifen kann: alliance, horde oder both, null heisst unbekannt. Ohne Fraktion in der Frage sind NPCs beider Fraktionen enthalten, mit Fraktion nur die für sie angreifbaren."
 GRAPH_HEADER = {
     "entity_details": "Muster entity_details: Knoten mit Eigenschaften und Nachbarn, pro Beziehung die wichtigsten und total als Gesamtzahl.",
     "quest_chain": "Muster quest_chain: before sind die Vorquests, die früheste zuerst. truncated heisst, die Kette geht über max_depth hinaus weiter.",
-    "material_sources": "Muster material_sources: Rezepte mit Materialien, count pro Herstellung. obtain nennt Händler (vendor) und Herstellung (craft). farm_zones sind die Zonen mit dem höchsten erwarteten Ertrag pro Runde über alle Spawns (expected_per_round), mit ihren besten Mobs, chance_percent pro Plünderung und per_kill als erwartete Stückzahl pro Kill. single_npcs sind einzelne NPCs mit hoher Chance, aber nur einem Spawn. attackable_by nennt, wer den NPC angreifen kann: alliance, horde oder both, null heisst unbekannt. Ohne Fraktion in der Frage sind NPCs beider Fraktionen enthalten, mit Fraktion nur die für sie angreifbaren.",
+    "material_sources": f"Muster material_sources: Rezepte mit Materialien, count pro Herstellung. {SOURCES_HEADER}",
+    "item_sources": f"Muster item_sources: Woher man den Gegenstand item selbst bekommt. {SOURCES_HEADER}",
     "zone_quests": "Muster zone_quests: Quests der Zone im Stufenbereich, rewards sind Gegenstandsbelohnungen.",
     "compare_to_family": "Muster compare_to_family: Werte des Tiers gegen wilde Tiere derselben Familie, Kampfwerte nur gegen ähnliche Stufe (level_window), Angriffstempo gegen die ganze Familie. Classic-Werte aus CMaNGOS.",
 }
