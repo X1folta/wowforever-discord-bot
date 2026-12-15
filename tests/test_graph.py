@@ -273,6 +273,17 @@ def test_timeout_on_the_last_attempt_ends_normally():
     assert sql.received == ["x", "y", "z"] and result["sql_rows"] is None
 
 
+def test_category_word_filter_is_rejected_before_running():
+    gem = ("SELECT item_name_en FROM drop_chances WHERE source_name_en ILIKE '%Iron Deposit%' "
+           "AND item_name_en ILIKE '%gem%'")
+    plain = "SELECT item_name_en FROM drop_chances WHERE source_name_en ILIKE '%Iron Deposit%'"
+    sql = FakeSql([[{"item_name_en": "Aquamarine"}]])
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[gem, plain])
+    result = run(llm, [], sql=sql)
+    assert sql.received == [plain] and result["sql_rows"] == [{"item_name_en": "Aquamarine"}]
+    assert "Gattungswort" in llm.prompts[2]
+
+
 def test_trace_keeps_every_sql_attempt_with_rows_or_error():
     sql = FakeSql([UnsafeSql("Tabelle nicht freigegeben"), QueryCanceled(TIMEOUT), [{"count": 1}, {"count": 2}]])
     llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=["SELECT a", "SELECT b", "SELECT c"])
@@ -305,6 +316,29 @@ def test_prompts_count_nodes_as_spawn_points():
     assert "objects nennt nur die Hauptzone" in sql_rules
     answer_rules = " ".join(ANSWER_SYSTEM.split())
     assert "Spawnpunkte" in answer_rules and "nicht gleichzeitig" in answer_rules
+
+
+def test_sql_prompt_filters_items_by_required_level():
+    from wowbot.graph import SQL_SYSTEM
+    rules = " ".join(SQL_SYSTEM.split())
+    assert "coalesce(nullif(required_level, 0), quest_required_level, 0) <= Stufe" in rules
+    assert "ORDER BY coalesce(nullif(required_level, 0), quest_required_level, 0) DESC, item_level DESC" in rules
+    assert "Nur wenn die Frage eine Spielerstufe oder Klasse nennt" in rules
+    assert "niedrigste Mindeststufe der Belohnungsquests" in rules and "required_skill_rank" in rules
+    assert "item_level das Itemlevel" in rules and "item_stats hat weder Stufen noch slot" in rules
+    # Allgemeine Formulierungen verleiteten bei Dropfragen zu Filtern auf Itemgruppen.
+    assert "Bei Gegenständen in items" not in rules and "Nimm immer item_level" not in rules
+    assert "Schmuckstücken" not in rules
+    assert "Schaden und DPS gibt es nicht" not in rules
+
+
+def test_answer_prompt_names_required_level_and_item_level():
+    from wowbot.graph import ANSWER_SYSTEM
+    rules = " ".join(ANSWER_SYSTEM.split())
+    assert "„benötigt Stufe X“" in rules and "„Itemlevel Y“" in rules and "nie nur „Stufe“" in rules
+    assert "wörtlich „benötigt keine Stufe“" in rules and "„Quest ab Stufe X“" in rules
+    assert "nur, wenn sie im Ergebnis steht" in rules and "required_level 0 heisst ohne" not in rules
+    assert "Effekte" in rules and "nicht bewertet" in rules
 
 
 def test_both_route_combines_rows_and_search():

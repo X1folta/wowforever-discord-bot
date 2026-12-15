@@ -28,6 +28,7 @@ from wowbot.sql_tools import (
     MAX_ROWS,
     SCHEMA_DESCRIPTION,
     UnsafeSql,
+    check_category_filters,
     check_zone_filters,
     columns_hint,
     uses_column,
@@ -81,6 +82,12 @@ Regeln:
   filtere nicht nach zone. Teilgebiete kommen in den Views nicht vor, suche sie auch nicht in Namen.
 - level ist die Stufe der Quest, required_level die Mindeststufe zum Annehmen. Das Maximallevel
   ist 60: Eine Quest, die das Maximallevel braucht, hat required_level = 60.
+- Nur wenn die Frage eine Spielerstufe oder Klasse nennt: required_level ist die benötigte Stufe,
+  item_level das Itemlevel, quest_required_level die niedrigste Mindeststufe der Belohnungsquests.
+  Bedingung coalesce(nullif(required_level, 0), quest_required_level, 0) <= Stufe, Sortierung
+  ORDER BY coalesce(nullif(required_level, 0), quest_required_level, 0) DESC, item_level DESC.
+  Ausgabe item_level, required_level, quest_required_level und aus item_stats required_skill_en,
+  required_skill_de und required_skill_rank. item_stats hat weder Stufen noch slot.
 - Für Zufall: ORDER BY random() LIMIT 1.
 - "Nur für eine Klasse" heisst quest_classes.is_exclusive, sonst zählen Quests für mehrere Klassen mit.
 - Waffenarten stehen in weapon_type (sword_1h, sword_2h, axe_1h, axe_2h, mace_1h, mace_2h, dagger,
@@ -91,7 +98,7 @@ Regeln:
   alchemy, herbalism, cooking, mining, tailoring, engineering, enchanting, fishing, skinning.
 - faction in quests ist alliance, horde oder both.
 - NULL in experience und money_copper heisst unbekannt, nicht 0. Für "keine Erfahrung" zählst du
-  nur experience = 0. Schaden und DPS gibt es nicht in den Views.
+  nur experience = 0.
 - Gibt die Abfrage einzelne Quests zurück, nimm id AS quest_id und beide Namen auf.
 - Vorkommen wie Erzadern oder Kräuter pro Zone zählst du über object_spawns mit SUM(spawn_points),
   gruppiert nach zone, und suchst nach dem Namen des Vorkommens, etwa Mithril Deposit. objects nennt nur
@@ -163,7 +170,12 @@ Quellen mit der ID fact: wurden von einem Admin bestätigt und gehen jeder ander
 und nenne sie nur, wenn die Frage genau danach fragt oder deine Antwort sonst falsch wäre, und nenne
 dann keine widersprechenden Angaben. Sonst erwähne sie nicht und zitiere sie nicht.
 Mit der Stufe einer Quest ist level gemeint, mit der benötigten Stufe nur required_level oder die
-Mindeststufe. Steht vor der Frage ein Hinweis zum Ort, nenne das Ergebnis für die dort genannte
+Mindeststufe. Bei Gegenständen schreibst du immer „benötigt Stufe X“ für required_level und
+„Itemlevel Y“ für item_level, in der Antwortsprache, nie nur „Stufe“. Bei required_level 0 schreibst du
+wörtlich „benötigt keine Stufe“, nicht „setzt keine Stufe voraus“, und nennst eine andere Begrenzung nur, wenn sie im Ergebnis steht:
+quest_required_level als „Quest ab Stufe X“, required_skill mit required_skill_rank als Beruf mit
+Fertigkeit. Einen PvP-Rang oder andere Bedingungen enthalten die Daten nicht. Empfiehlst du Gegenstände, sage, dass Effekte wie Benutzen oder Anlegen nicht in
+den Daten stehen und nicht bewertet sind. Steht vor der Frage ein Hinweis zum Ort, nenne das Ergebnis für die dort genannte
 Zone und nicht für das Teilgebiet.
 Die Quelle sql:result ist ein Abfrageergebnis, nenne deren Werte genau so. Ein Ergebnis von 0 oder
 eine leere Liste heisst nur, dass die Daten keinen Treffer haben, nicht dass es nichts gibt: Setze
@@ -569,6 +581,7 @@ def build_graph(
             output_tokens += plan.output_tokens
             try:
                 check_zone_filters(plan.parsed.sql, zones)
+                check_category_filters(plan.parsed.sql)
                 # Teilgebiete stehen nicht in Namen, ein Filter darauf ergäbe fälschlich 0 Treffer.
                 for part in parts:
                     if part.lower() in plan.parsed.sql.lower():

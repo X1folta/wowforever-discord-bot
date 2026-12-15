@@ -24,6 +24,7 @@ Herz der Abfrage, siehe [[Abfrage-Ablauf]] und [[LangGraph-Zustandsgraph]].
 Regeln, die im Code statt im Prompt liegen:
 - Ohne belegte Quelle wird abgesagt.
 - Karte nur, wenn die wichtigste Quelle eine Quest ist.
+- `SQL_SYSTEM` und `ANSWER_SYSTEM` trennen bei Gegenständen benötigte Stufe und Itemlevel, siehe [[ADR-030 Benötigte Stufe und Itemlevel getrennt nennen]].
 - `run_trace` fasst Route, Graph-Muster mit Parametern und Status sowie jeden SQL-Versuch mit Zeilenzahl oder Fehler zusammen, siehe [[ADR-027 Spur pro Frage in agent_runs]].
 - Scheitert SQL in drei Versuchen, bleibt die Suche als zweiter Weg. Nach einem Zeitlimit (`QueryCanceled`) gibt es nur noch einen Versuch, im Log steht dann „SQL zu langsam“.
 - Eine Antwort aus dem Graphen nennt die Quellen der benutzten Kanten, in der Sprache der Frage. Ohne zitiertes Graph-Ergebnis gilt sie als unbelegt.
