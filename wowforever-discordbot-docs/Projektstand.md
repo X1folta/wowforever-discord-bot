@@ -13,7 +13,7 @@ tags:
 | M2 | Nachfragen im Thread, Reranking, Tracing, Faithfulness | offen |
 | M3 | CMaNGOS-Dropchancen, Wiki-Texte, Spielwerte, LLM-Extraktion | Dropchancen, Wiki-Texte und Spielwerte (Rezepte, Lehrer, Itemwerte, Zähmbarkeit, Ruf, Mounts, Instanzen) fertig, Extraktion offen |
 | M4 | Datensammel-Addon und Begleitprogramm | offen |
-| M5 | Fakten mit Konfidenz, Widersprüche | [[Wissensgraph]] mit Herkunft pro Zeile, Route `graph`, [[Knowledge-MCP-Server]] fertig, Goldset Version 3 angelegt, aber noch nicht gelaufen, Abgleich der Widersprüche offen |
+| M5 | Fakten mit Konfidenz, Widersprüche | [[Wissensgraph]] mit Herkunft pro Zeile, Route `graph`, [[Knowledge-MCP-Server]] fertig, Goldset Version 3 mit Baseline, Abgleich der Widersprüche offen |
 | M6 | Portfolio-Aufbereitung | offen |
 
 ## Offen, aber bewusst verschoben

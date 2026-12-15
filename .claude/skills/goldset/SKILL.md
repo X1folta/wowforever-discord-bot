@@ -23,7 +23,7 @@ Das Goldset (`eval/goldset.jsonl`) enthält echte Fragen der Freunde und gezielt
    Ohne Argumente vergleicht es die zwei neuesten Läufe. Ist der neueste Vergleichsstand ein anderer Lauf, beide Dateien angeben. Exit-Code 1 heisst, mindestens ein Fall wurde schlechter.
 5. **Bewerten und berichten.**
    - Massgeblich sind die gemeinsamen Fälle, nicht der Gesamtwert. Ein steigender Mittelwert kann Rückschritte verdecken.
-   - Jeden Rückschritt einzeln ansehen: echte Verschlechterung oder Schwankung des Modells? Als Schwankung gilt ein Fall nur, wenn er in früheren Läufen schon wechselte. Im Zweifel den Fall erneut prüfen, statt zu raten.
+   - Jeden Rückschritt einzeln ansehen: echte Verschlechterung oder Schwankung des Modells? Ein einzelner Rückschritt gegenüber der Baseline zählt erst, wenn er sich in einer Nachprüfung mit je 5 Läufen auf main und auf dem Branch bestätigt. Die Nachprüfung kostet Geld und braucht wie der Lauf eine Freigabe.
    - Verschlechtert eine Änderung das Goldset, die Änderung zurücknehmen oder dem Nutzer die Abwägung vorlegen. Nicht als Erfolg melden.
    - Bericht an den Nutzer: Kennzahlen vorher und jetzt, Rückschritte und Verbesserungen mit Ursache, Kosten des Laufs.
 6. **Neue Fälle.** Kommt mit der Änderung ein neuer Fragetyp dazu, vor dem Lauf passende Fälle in `eval/goldset.jsonl` ergänzen. Felder: `route`, `expected`, `contains`, `contains_any`, `not_contains`, `sql_contains`, `must_refuse`, `refusal_open`. Ein Eintrag in `contains` darf eine Liste gleichwertiger Schreibweisen sein (DE und EN), `contains_any` verlangt mindestens einen von mehreren Fakten, als `{"min": n, "facts": [...]}` mindestens n. Bei jeder Änderung an Fällen oder Prüfregeln `GOLDSET_VERSION` in `eval/run_eval.py` erhöhen.
