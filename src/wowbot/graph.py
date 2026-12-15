@@ -55,8 +55,10 @@ Erkenne die Sprache der Frage. Wähle die Route:
   material_sources: Woher man die Materialien eines Rezepts oder hergestellten Gegenstands bekommt.
   Welche Materialien ein Rezept braucht, ohne ihre Herkunft, bleibt sql.
   quest_chain: Die Questreihe oder die Vorquests einer Quest.
-  compare_to_family: Kampfwerte oder Stats eines zähmbaren Tiers als Jäger-Pet und der Vergleich
-  mit seiner Familie.
+  compare_to_family: Kampfwerte oder Stats eines mit Namen genannten Tiers oder NPCs wie
+  Angriffstempo, Schaden, Rüstung oder Leben, auch ohne das Wort Pet, und der Vergleich mit seiner
+  Familie. Ohne Namen, etwa zähmbare oder seltene Tiere einer Zone, bleibt sql. Werte von
+  Gegenständen bleiben sql.
   zone_quests: Quests einer Zone in einem Stufenbereich zusammen mit ihren Gegenstandsbelohnungen,
   die Zone auch in places. Andere Fragen zu Quests einer Zone bleiben sql.
   entity_details: Alle Beziehungen einer genannten Sache auf einmal, etwa was ein NPC droppt,
@@ -205,7 +207,7 @@ GRAPH_HEADER = {
     "material_sources": f"Muster material_sources: Rezepte mit Materialien, count pro Herstellung. {SOURCES_HEADER}",
     "item_sources": f"Muster item_sources: Woher man den Gegenstand item selbst bekommt. {SOURCES_HEADER}",
     "zone_quests": "Muster zone_quests: Quests der Zone im Stufenbereich, rewards sind Gegenstandsbelohnungen.",
-    "compare_to_family": "Muster compare_to_family: Werte des Tiers gegen wilde Tiere derselben Familie, Kampfwerte nur gegen ähnliche Stufe (level_window), Angriffstempo gegen die ganze Familie. Classic-Werte aus CMaNGOS.",
+    "compare_to_family": "Muster compare_to_family: Werte des Tiers gegen wilde Tiere derselben Familie, Kampfwerte nur gegen ähnliche Stufe (level_window), Angriffstempo gegen die ganze Familie. Nenne die Vergleichsgruppe mit dem Familiennamen, etwa Katzen ähnlicher Stufe, nie Gegner. rank ist normal, elite, rare, rare_elite oder boss: nenne ihn in der Antwortsprache (selten, Elite, seltene Elite, Boss) oder lass ihn weg. Classic-Werte aus CMaNGOS.",
 }
 SQL_NOTICE = {
     "de": "Ausgewertet nach den Zonen in QuestieDB. Neue Forever-Quests haben fast nie eine Zone und fehlen deshalb hier.",

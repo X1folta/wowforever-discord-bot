@@ -29,6 +29,8 @@ SINGLE_MIN_CHANCE = 25.0
 NEIGHBORS_PER_RELATION = 10
 # Vergleich der Kampfwerte nur mit Tieren ähnlicher Stufe, sonst sagt der Durchschnitt nichts.
 FAMILY_LEVEL_WINDOW = 3
+# Questie-Rang als Wort wie in der View npcs, die Zahl soll nie in einer Antwort stehen.
+RANKS = {0: "normal", 1: "elite", 2: "rare_elite", 3: "boss", 4: "rare"}
 TYPES = {
     "entity_details": None, "quest_chain": ["quest"], "material_sources": ["item", "spell"],
     "item_sources": ["item"], "compare_to_family": ["npc"],
@@ -466,7 +468,7 @@ async def compare_to_family(fetch: Fetch, query: CheckedQuery) -> GraphResult:
     for key in ("damage_min", "damage_max", "armor", "health"):
         comparison[key] = {"pet": stats[key], "family_similar_level": _stat_summary([m["stats"][key] for m in near])}
     result = GraphResult("compare_to_family", {
-        "pet": {**_node(pet), "level": level, "rank": pet["props"].get("rank"), "stats": stats},
+        "pet": {**_node(pet), "level": level, "rank": RANKS.get(pet["props"].get("rank")), "stats": stats},
         "family": {"id": pet["family"], "name_en": pet["family_en"], "name_de": pet["family_de"],
                    "source": pet["family_source"], "trust": pet["family_trust"]},
         "level_window": FAMILY_LEVEL_WINDOW, "comparison": comparison,

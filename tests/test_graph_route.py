@@ -155,6 +155,38 @@ def test_analyze_prompt_sets_faction_for_both_material_patterns():
     assert "item_sources" in GraphQuery.model_fields["faction"].description
 
 
+def _pattern_text(pattern):
+    # Beschreibung eines Musters im Prompt, bis zum nächsten Muster oder zur Regel für entity.
+    match = re.search(rf"^  {pattern}: (.*?)(?=^  [a-z_]+: |^  Trage |^\S)", ANALYZE_SYSTEM, re.MULTILINE | re.DOTALL)
+    return " ".join(match.group(1).split())
+
+
+def test_compare_to_family_needs_no_pet_keyword():
+    text = _pattern_text("compare_to_family")
+    assert "auch ohne das Wort Pet" in text and "Angriffstempo" in text
+    assert "Jäger-Pet" not in text
+
+
+def test_compare_to_family_needs_a_name():
+    text = _pattern_text("compare_to_family")
+    assert "mit Namen genannten" in text and "Ohne Namen" in text and "bleibt sql" in text
+
+
+def test_compare_header_names_the_family_and_the_rank_in_words():
+    header = GRAPH_HEADER["compare_to_family"]
+    assert "Familiennamen" in header and "Katzen ähnlicher Stufe" in header and "nie Gegner" in header
+    assert "rank ist normal, elite, rare, rare_elite oder boss" in header
+
+
+def test_non_pet_npc_on_compare_falls_back_to_search():
+    # Ohne das Wort Pet trifft das Muster auch NPCs ohne Tierwerte, dann antwortet die Suche.
+    kg = FakeKg(result=GraphResult("compare_to_family", {"entity": {"id": "npc:448"}, "found": False}))
+    result, searcher = run(GraphLLM(graph=GraphQuery(pattern="compare_to_family", entity="Hogger"), ids=("quest:2",)),
+                           kg, hits=[hit()])
+    assert kg.calls and searcher.searched == 1 and result["answered"]
+    assert all(source["kind"] != "graph" for source in result["sources"])
+
+
 def test_farming_needs_a_named_item_and_reputation_stays_sql():
     text = " ".join(ANALYZE_SYSTEM.split())
     assert "Ruf durch Töten bleibt sql, auch als Frage, wo man Ruf farmt." in text

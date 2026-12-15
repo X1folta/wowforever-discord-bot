@@ -223,6 +223,8 @@ def test_compare_to_family():
     assert comparison["attack_speed_s"]["faster_than_share"] == 0.67
     assert comparison["damage_min"]["family_similar_level"] == {"average": 310, "min": 300, "max": 320, "count": 2}
     assert result.data["family"]["name_de"] == "Katze"
+    # Questie-Rang 4 ist selten, als Zahl wäre er für Spieler unverständlich.
+    assert result.data["pet"]["rank"] == "rare"
     assert {"classic", "wild_family"} <= result.notes
     assert "wild" in result.data["compared_with"]
 

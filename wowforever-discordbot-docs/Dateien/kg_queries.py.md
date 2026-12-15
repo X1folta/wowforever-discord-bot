@@ -20,7 +20,7 @@ Feste, geprüfte Abfragemuster im [[Wissensgraph]]. Das Modell wählt nur Muster
 | `material_sources` | Materialien eines Rezepts mit Händlern, Herstellung, Farmzonen nach Ertrag und einzelnen NPCs mit hoher Chance |
 | `item_sources` | Dasselbe für den genannten Gegenstand selbst, etwa einen Rohstoff ohne Rezept, siehe [[ADR-025 Farmorte eines Gegenstands als eigenes Muster]] |
 | `zone_quests` | Quests einer geprüften Zone nach Stufe, optional nur mit Gegenstand |
-| `compare_to_family` | Werte eines zähmbaren Tiers gegen wilde Tiere derselben Familie |
+| `compare_to_family` | Werte eines zähmbaren Tiers gegen wilde Tiere derselben Familie, leer bei NPCs ohne Tierwerte, Rang als Wort statt Questie-Zahl |
 
 ## Bausteine
 - `check_query`: prüft alle Werte vor der Ausführung, wirft `InvalidGraphQuery`.
