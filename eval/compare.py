@@ -9,6 +9,7 @@ from pathlib import Path
 
 RESULTS = Path(__file__).parent / "results"
 METRICS = ("all_checks", "route", "recall", "refusal", "contains", "contains_any", "not_contains", "sql", "count",
+           "graph_pattern", "graph_faction", "graph_used", "graph_contains", "followup",
            "latency_avg_s", "cost_total_usd")
 
 

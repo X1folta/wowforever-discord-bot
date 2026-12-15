@@ -18,6 +18,9 @@ tags:
 | contains, sql, count | Inhalte und Zählwert aus der Datenbank |
 | contains_any | Mindestens `min` von mehreren Fakten, für offene Lore-Fragen |
 | not_contains, not_sql | Dinge, die nicht vorkommen dürfen, etwa eine falsche Zone |
+| graph_pattern, graph_faction | Muster und Fraktion, die die Analyse für die Route `graph` gewählt hat |
+| graph_used, graph_contains | Graph-Ergebnis zitiert, bestimmte Einträge darin vorhanden |
+| followup | Eine Nachfrage mit `history` wurde zu einer eigenständigen Frage umgeschrieben |
 
 **Stand 2026-12-14, Version 2:** 63 von 72 Fragen bestanden, im Schnitt rund 4 Sekunden, rund 6.8 Cent für den ganzen Lauf. Offen sind vor allem Wiki-Fragen, deren Antwort je nach Lauf andere Details nennt.
 
