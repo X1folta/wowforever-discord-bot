@@ -43,7 +43,7 @@ Geänderte Fälle: wiki-01, lore-02.
 
 **Baseline:** `eval/baselines/baseline_v3_20261215T202534Z.json`, Lauf vom 15.12.2026 auf dem Stand mit Baum `cd1613e`. 73 von 80 Fällen bestanden, graph-01 bis graph-08 alle, rund 3,8 Sekunden pro Frage, 8,8 Cent für den Lauf. Gegenüber Version 2 bestanden 65 statt 63 der 72 gemeinsamen Fälle.
 
-**Regel für Rückschritte:** Ein einzelner Rückschritt gegenüber der Baseline zählt erst, wenn er sich in einer Nachprüfung mit je 5 Läufen auf main und auf dem Branch bestätigt. Anlass waren zwei Fälle:
+**Regel für Rückschritte:** Ein einzelner Rückschritt gegenüber der Baseline zählt erst, wenn er sich in einer Nachprüfung mit je 5 Läufen auf main und auf dem Branch bestätigt. Bestätigt ist er, wenn der Branch in den 5 Läufen mindestens 2 Fehlschläge mehr hat als main. Darunter gilt er als Schwankung und steht mit beiden Zählungen im Bericht. Die Schwelle kam mit [[ADR-031 Goldset Version 4 mit Farm- und Itemfällen]] dazu. Anlass waren zwei Fälle:
 - real-04 sagte in je 15 Läufen auf main 7-mal und auf dem Branch 1-mal ab, jedes Mal wegen eines Namensfilters auf „Silverwind“.
 - pack-11 fiel in der Baseline durch, bestand aber in je 5 Läufen auf main und auf dem Branch jedes Mal. Die Absage kam vom Antwortschritt, der Branch ändert ihn nicht.
 
