@@ -13,7 +13,7 @@ from wowbot.bot.chat import (
 )
 from wowbot.bot.main import THREAD_HISTORY, WowBot
 from wowbot.bot.roles import members_text, who_command
-from wowbot.followup import format_history, rewrite_followup
+from wowbot.followup import SYSTEM as FOLLOWUP_SYSTEM, format_history, rewrite_followup
 from wowbot.haiku import day_context, format_haiku, is_due
 from wowbot.ingest.client_items import parse_items
 from wowbot.items import ClientItem, find_mentions, without_mentions
@@ -134,6 +134,12 @@ def test_rewrite_passes_history_and_message():
     _, prompt, schema = llm.complete.await_args.args
     assert "Wer ist Varian?" in prompt and "und sein Sohn?" in prompt
     assert schema is FollowUp
+
+
+def test_rewrite_keeps_the_topic_of_the_thread():
+    # "Was sind seine Stats" nach einer Pet-Frage muss das Pet weiter nennen, sonst wählt die Analyse die Suche.
+    text = " ".join(FOLLOWUP_SYSTEM.split())
+    assert "Behalte das Thema" in text and "Jäger-Pet" in text and "Fraktion" in text
 
 
 def test_haiku_is_due_once_after_the_post_time():
