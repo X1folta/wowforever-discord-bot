@@ -25,7 +25,7 @@ from wowbot.sql_tools import SqlRunner
 
 HERE = Path(__file__).parent
 # Bei jeder Änderung an Fällen oder Prüfregeln erhöhen, ältere Läufe behalten ihre Version.
-GOLDSET_VERSION = 2
+GOLDSET_VERSION = 3
 
 
 def ratio(values: list[bool]) -> float | None:

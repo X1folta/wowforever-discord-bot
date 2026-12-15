@@ -24,6 +24,8 @@ tags:
 
 **Stand 2026-12-14, Version 2:** 63 von 72 Fragen bestanden, im Schnitt rund 4 Sekunden, rund 6.8 Cent für den ganzen Lauf. Offen sind vor allem Wiki-Fragen, deren Antwort je nach Lauf andere Details nennt.
 
+**Version 3:** Fälle für die Route `graph` und Nachfragen mit Verlauf, noch ohne Lauf, siehe [[ADR-026 Goldset Version 3 mit Graph-Fällen]].
+
 **Versionen:** Jede Änderung an Fällen oder Prüfregeln erhöht `GOLDSET_VERSION`. Läufe verschiedener Versionen vergleicht `compare.py` mit Warnung. Liegt ein Rückschritt nahe, läuft derselbe Goldset mit dem vorherigen Commit in einem separaten Worktree auf derselben Datenbank, um Daten- und Codeänderung zu trennen, siehe [[ADR-014 Goldset-Prüfungen mit Alternativen]].
 
 **Grenzen:** Kleines, selbst geschriebenes Set. Faithfulness per LLM-as-Judge und echte Fragen der Freunde fehlen noch.
