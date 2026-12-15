@@ -69,8 +69,47 @@ def test_admin_can_confirm_with_new_wording():
     store.confirm = AsyncMock(return_value=3)
     interaction = _interaction(True)
     asyncio.run(_commands(store)["bestaetigen"].callback(interaction, 1, "Neu formuliert"))
-    store.confirm.assert_awaited_once_with(1, 7, "Neu formuliert")
+    store.confirm.assert_awaited_once_with(1, 7, "Neu formuliert", entity_id=None)
     assert "Fakt #3" in interaction.followup.send.await_args.args[0]
+
+
+def _fact_store(exists=True):
+    store = MagicMock()
+    store.confirm = AsyncMock(return_value=3)
+    store.add_fact = AsyncMock(return_value=4)
+    store.node_exists = AsyncMock(return_value=exists)
+    return store
+
+
+def test_confirm_with_entity_links_the_fact():
+    store, interaction = _fact_store(), _interaction(True)
+    asyncio.run(_commands(store)["bestaetigen"].callback(interaction, 1, None, " NPC:10200 "))
+    store.node_exists.assert_awaited_once_with("npc:10200")
+    store.confirm.assert_awaited_once_with(1, 7, None, entity_id="npc:10200")
+    assert "npc:10200" in interaction.followup.send.await_args.args[0]
+
+
+def test_correction_with_entity_links_the_fact():
+    store, interaction = _fact_store(), _interaction(True)
+    asyncio.run(_commands(store)["korrektur"].callback(interaction, "Rak'shiri ist eine Katze", "npc:10200"))
+    store.add_fact.assert_awaited_once_with("Rak'shiri ist eine Katze", 7, entity_id="npc:10200")
+
+
+def test_correction_without_entity_stays_unlinked():
+    store, interaction = _fact_store(), _interaction(True)
+    asyncio.run(_commands(store)["korrektur"].callback(interaction, "Allgemeine Aussage"))
+    store.add_fact.assert_awaited_once_with("Allgemeine Aussage", 7, entity_id=None)
+    store.node_exists.assert_not_called()
+
+
+def test_malformed_or_unknown_entity_is_rejected_before_saving():
+    for entity, exists in (("rakshiri", True), ("pet:1", True), ("npc:999999", False)):
+        store, interaction = _fact_store(exists), _interaction(True)
+        asyncio.run(_commands(store)["bestaetigen"].callback(interaction, 1, None, entity))
+        asyncio.run(_commands(store)["korrektur"].callback(interaction, "Aussage dazu", entity))
+        store.confirm.assert_not_called()
+        store.add_fact.assert_not_called()
+        assert entity in interaction.followup.send.await_args.args[0]
 
 
 def test_second_report_says_only_the_admin_is_missing():

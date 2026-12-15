@@ -8,12 +8,40 @@ from discord import app_commands
 from wowbot.agent_runs import RunSummary
 from wowbot.bot.messages import split_message
 from wowbot.corrections import CorrectionStore
+from wowbot.kg import parse_id
 
 log = logging.getLogger(__name__)
 
 NOT_ALLOWED = "Das dürfen nur Admins dieses Servers."
 ERROR_TEXT = "Das hat gerade nicht geklappt. Bitte versuch es gleich nochmal."
 GONE = "Meldung #{id} gibt es nicht oder sie ist schon entschieden."
+BAD_ENTITY = "`{id}` ist keine gültige Knoten-ID. Beispiel: `npc:10200` oder `quest:1234`."
+UNKNOWN_ENTITY = "`{id}` gibt es nicht im Wissensgraphen. Nichts gespeichert."
+ENTITY_HELP = "Optional: Knoten-ID, auf die sich die Aussage bezieht, etwa npc:10200"
+
+
+class EntityRejected(Exception):
+    pass
+
+
+async def checked_entity(interaction: discord.Interaction, store, raw: str | None) -> str | None:
+    """Normalisiert die ID und prüft, dass der Knoten existiert. Ohne Angabe bleibt der Fakt ohne Bezug."""
+    if not raw or not raw.strip():
+        return None
+    entity = raw.strip().lower()
+    try:
+        parse_id(entity)
+    except ValueError:
+        await interaction.followup.send(BAD_ENTITY.format(id=discord.utils.escape_markdown(entity)), ephemeral=True)
+        raise EntityRejected from None
+    if not await store.node_exists(entity):
+        await interaction.followup.send(UNKNOWN_ENTITY.format(id=entity), ephemeral=True)
+        raise EntityRejected
+    return entity
+
+
+def linked(entity: str | None) -> str:
+    return f" Bezug: `{entity}`." if entity else ""
 
 
 def is_admin(interaction: discord.Interaction) -> bool:
@@ -132,18 +160,25 @@ def correction_commands(store: CorrectionStore, threshold: int, notify_channel_i
         await _send(interaction, format_reports(await store.open_reports(), await store.disliked_answers()))
 
     @admin_command("bestaetigen", "Meldung als gültige Aussage übernehmen (Admin)")
-    @app_commands.describe(meldung="Nummer der Meldung", aussage="Optional: die Aussage sauber neu formuliert")
+    @app_commands.describe(meldung="Nummer der Meldung", aussage="Optional: die Aussage sauber neu formuliert",
+                           entitaet=ENTITY_HELP)
     async def bestaetigen(
         interaction: discord.Interaction,
         meldung: int,
         aussage: app_commands.Range[str, 5, 500] | None = None,
+        entitaet: app_commands.Range[str, 5, 40] | None = None,
     ) -> None:
         await interaction.response.defer(ephemeral=True)
         if not is_admin(interaction):
             await interaction.followup.send(NOT_ALLOWED, ephemeral=True)
             return
-        fact_id = await store.confirm(meldung, interaction.user.id, aussage)
-        text = GONE.format(id=meldung) if fact_id is None else f"Bestätigt, gilt ab sofort als Fakt #{fact_id}."
+        try:
+            entity = await checked_entity(interaction, store, entitaet)
+        except EntityRejected:
+            return
+        fact_id = await store.confirm(meldung, interaction.user.id, aussage, entity_id=entity)
+        text = (GONE.format(id=meldung) if fact_id is None
+                else f"Bestätigt, gilt ab sofort als Fakt #{fact_id}.{linked(entity)}")
         await interaction.followup.send(text, ephemeral=True)
 
     @admin_command("ablehnen", "Meldung ablehnen (Admin)")
@@ -157,14 +192,23 @@ def correction_commands(store: CorrectionStore, threshold: int, notify_channel_i
         await interaction.followup.send(f"Meldung #{meldung} abgelehnt." if done else GONE.format(id=meldung), ephemeral=True)
 
     @admin_command("korrektur", "Direkt eine gültige Aussage eintragen (Admin)")
-    @app_commands.describe(aussage="Die Aussage, die ab sofort gilt")
-    async def korrektur(interaction: discord.Interaction, aussage: app_commands.Range[str, 5, 500]) -> None:
+    @app_commands.describe(aussage="Die Aussage, die ab sofort gilt", entitaet=ENTITY_HELP)
+    async def korrektur(
+        interaction: discord.Interaction,
+        aussage: app_commands.Range[str, 5, 500],
+        entitaet: app_commands.Range[str, 5, 40] | None = None,
+    ) -> None:
         await interaction.response.defer(ephemeral=True)
         if not is_admin(interaction):
             await interaction.followup.send(NOT_ALLOWED, ephemeral=True)
             return
-        fact_id = await store.add_fact(aussage, interaction.user.id)
-        await interaction.followup.send(f"Eingetragen, gilt ab sofort als Fakt #{fact_id}.", ephemeral=True)
+        try:
+            entity = await checked_entity(interaction, store, entitaet)
+        except EntityRejected:
+            return
+        fact_id = await store.add_fact(aussage, interaction.user.id, entity_id=entity)
+        await interaction.followup.send(f"Eingetragen, gilt ab sofort als Fakt #{fact_id}.{linked(entity)}",
+                                        ephemeral=True)
 
     @admin_command("fakten", "Bestätigte Aussagen ansehen (Admin)")
     async def fakten(interaction: discord.Interaction) -> None:
