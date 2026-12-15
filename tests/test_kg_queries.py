@@ -92,8 +92,9 @@ def test_quest_chain_picks_the_longest_of_same_named_quests():
     assert result.data["quest"]["id"] == "quest:11"
 
 
-def farm_row(kind, zone, npc, chance, spawns, expected=None, pos=1, per_kill=None, via="npc", source="cmangos"):
-    return {"kind": kind, "reagent": "item:2589", "zone": zone, "zone_en": zone.title(), "zone_de": None,
+def farm_row(kind, zone, npc, chance, spawns, expected=None, pos=1, per_kill=None, via="npc", source="cmangos",
+             attackable_by="both"):
+    return {"attackable_by": attackable_by, "kind": kind, "reagent": "item:2589", "zone": zone, "zone_en": zone.title(), "zone_de": None,
             "zone_expected": expected, "zone_pos": pos, "npc": npc, "name_en": npc.title(), "name_de": None,
             "chance": chance, "per_kill": chance / 100 if per_kill is None else per_kill, "via": via,
             "spawns": spawns, "source": source, "trust": "game_data", "spawn_source": "questie"}
@@ -138,12 +139,16 @@ def test_farm_zones_ranked_by_expected_yield():
     assert zones[0]["expected_per_round"] == 2.0
     assert [m["id"] for m in zones[0]["mobs"]] == ["npc:7", "npc:8"]
     assert zones[0]["mobs"][0] == {"id": "npc:7", "name_en": "Npc:7", "name_de": None, "chance_percent": 20.0,
-                                   "per_kill": 0.2, "via": "npc", "spawns": 10, "sources": ["cmangos", "questie"]}
+                                   "per_kill": 0.2, "via": "npc", "spawns": 10, "attackable_by": "both",
+                                   "sources": ["cmangos", "questie"]}
     assert reagent["single_npcs"] == [{"id": "npc:99", "name_en": "Npc:99", "name_de": None, "chance_percent": 100.0,
-                                       "via": "npc", "zone_en": "Zone:12", "zone_de": None,
+                                       "via": "npc", "zone_en": "Zone:12", "zone_de": None, "attackable_by": "both",
                                        "sources": ["cmangos", "questie"]}]
     params = fetch.calls[-1][1]
-    assert params["items"] == ["item:2589"] and params["single_min_chance"] == 25.0
+    assert params["items"] == ["item:2589"] and params["single_min_chance"] == 25.0 and params["faction"] == "any"
+    fetch = FakeFetch(**MATERIAL_BASE, farm_spots=rows)
+    run(GraphQuery(pattern="material_sources", entity="Heavy Linen Bandage", faction="horde"), fetch)
+    assert fetch.calls[-1][1]["faction"] == "horde"
 
 
 def test_material_sources_without_recipe_is_empty():

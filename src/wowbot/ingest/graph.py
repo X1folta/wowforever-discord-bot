@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 from wowbot.config import Settings
 from wowbot.db import apply_schema, connect
 from wowbot.ingest.cmangos_loot import COMMIT as CMANGOS_COMMIT, DUMP_NAME, as_dicts, read_dump
+from wowbot.factions import NOT_ATTACKABLE_FLAGS, Faction, Template, attackable_by
 from wowbot.kg import SOURCE_PRIORITY, Edge, Node, NodeType, Relation, Source, node_id
 
 log = logging.getLogger(__name__)
@@ -45,6 +46,9 @@ class SourceData:
     trainer_spells: list[tuple]  # npc_id, spell_id, spell_name, cost, req_level
     item_teaches: list[tuple]    # item_id, spell_id
     facts: list[tuple] = field(default_factory=list)  # id, statement, entity_id
+    unit_flags: dict[int, int] = field(default_factory=dict)  # npc_id -> creature_template.UnitFlags
+    faction_templates: dict[int, Template] = field(default_factory=dict)  # Forever-Client
+    factions: dict[int, Faction] = field(default_factory=dict)
     cmangos_version: str | None = None  # Commit des classic-db-Dumps
 
 
@@ -137,13 +141,24 @@ def _pet_stats(creature: dict) -> dict:
             "health": creature["MinLevelHealth"], "source": Source.CMANGOS.value, "note": PET_NOTE}
 
 
+def _attackable_by(data: SourceData, npc: int, template: int | None) -> dict | None:
+    # Sperrflags stammen aus CMaNGOS, alles andere aus den Fraktionen des Clients. Unbekannt bleibt leer.
+    flags = data.unit_flags.get(npc)
+    value = attackable_by(template, data.faction_templates, data.factions, flags)
+    if value is None:
+        return None
+    blocked = flags is not None and flags & NOT_ATTACKABLE_FLAGS
+    return {"value": value, "source": (Source.CMANGOS if blocked else Source.CLIENT).value}
+
+
 def _add_entities(b: _Builder, data: SourceData) -> None:
     Q = Source.QUESTIE
     for kind, game_id, name_en, name_de, d, commit in data.entities:
         if kind == "npc":
             b.node(NodeType.NPC, game_id, name_en, name_de, Q, commit, source_version=commit,
                    min_level=d.get("minLevel"), max_level=d.get("maxLevel"), rank=d.get("rank"), zone_id=d.get("zoneID"),
-                   health=d.get("minLevelHealth"))
+                   health=d.get("minLevelHealth"), faction_template=d.get("factionID"),
+                   attackable_by=_attackable_by(data, game_id, d.get("factionID")))
         elif kind == "quest":
             b.node(NodeType.QUEST, game_id, name_en, name_de, Q, commit, source_version=commit,
                    level=d.get("questLevel"), required_level=d.get("requiredLevel"), zone_id=d.get("zoneOrSort"))
@@ -328,6 +343,9 @@ READ_SQL = {
     "quest_rewards": "SELECT quest_id, item_id FROM bot_read.quest_rewards",
     "client_items": "SELECT id, name_en, name_de, quality, item_level, required_level FROM client_items",
     "zones": "SELECT id, name FROM zones",
+    "faction_templates": "SELECT id, faction, faction_group, friend_group, enemy_group, enemies, friends "
+                         "FROM client_faction_templates",
+    "factions": "SELECT id, reputation_index, race_masks, class_masks, reputation_flags FROM client_factions",
     "areas": "SELECT id, name_en, name_de, parent_id FROM areas",
     "families": "SELECT id, name_en, name_de FROM client_names WHERE kind = 'family'",
     "spell_names": "SELECT id, name_en, name_de FROM client_names WHERE kind = 'spell'",
@@ -342,20 +360,24 @@ READ_SQL = {
 PET_FIELDS = ("Entry", "MinMeleeDmg", "MaxMeleeDmg", "Armor", "MeleeBaseAttackTime", "MinLevelHealth")
 
 
-def read_creatures(dump: Path) -> dict[int, dict]:
-    """Nur zähmbare Tiere, für deren Werte. Alles andere liegt schon in cm_npcs."""
+def read_creatures(dump: Path) -> tuple[dict[int, dict], dict[int, int]]:
+    """Werte zähmbarer Tiere und UnitFlags aller NPCs. Alles andere liegt schon in cm_npcs."""
     with gzip.open(dump, "rt", encoding="utf-8", errors="replace") as lines:
         columns, rows = read_dump(lines, {"creature_template"})
-    return {row["Entry"]: {key: row[key] for key in PET_FIELDS}
-            for row in as_dicts(columns["creature_template"], rows["creature_template"])
-            if row["CreatureTypeFlags"] & 1}
+    creatures = list(as_dicts(columns["creature_template"], rows["creature_template"]))
+    pets = {row["Entry"]: {key: row[key] for key in PET_FIELDS} for row in creatures if row["CreatureTypeFlags"] & 1}
+    return pets, {row["Entry"]: row["UnitFlags"] for row in creatures}
 
 
 def read_sources(conn, dump: Path) -> SourceData:
     values = {name: conn.execute(sql).fetchall() for name, sql in READ_SQL.items()}
     values["spell_names"] = {row[0]: (row[1], row[2]) for row in values["spell_names"]}
+    templates = {row[0]: Template(*row[1:5], tuple(row[5]), tuple(row[6])) for row in values.pop("faction_templates")}
+    factions = {row[0]: Faction(row[1], *(tuple(column) for column in row[2:])) for row in values.pop("factions")}
+    creatures, unit_flags = read_creatures(dump)
     # Der Dump kommt aus diesem festen Commit, siehe cmangos_loot.download.
-    return SourceData(**values, creatures=read_creatures(dump), cmangos_version=CMANGOS_COMMIT)
+    return SourceData(**values, creatures=creatures, unit_flags=unit_flags, faction_templates=templates,
+                      factions=factions, cmangos_version=CMANGOS_COMMIT)
 
 
 def read_graph(conn) -> tuple[dict, dict, dict]:

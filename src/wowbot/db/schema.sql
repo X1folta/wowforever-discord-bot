@@ -110,6 +110,23 @@ CREATE TABLE IF NOT EXISTS client_maps (
     max_players integer NOT NULL,
     is_raid     boolean NOT NULL
 );
+-- Fraktionen aus dem Forever-Client (ingest/client_factions.py), Grundlage für die Angreifbarkeit.
+CREATE TABLE IF NOT EXISTS client_faction_templates (
+    id           bigint PRIMARY KEY,
+    faction      bigint   NOT NULL,
+    faction_group integer NOT NULL,
+    friend_group integer  NOT NULL,
+    enemy_group  integer  NOT NULL,
+    enemies      bigint[] NOT NULL,
+    friends      bigint[] NOT NULL
+);
+CREATE TABLE IF NOT EXISTS client_factions (
+    id               bigint PRIMARY KEY,
+    reputation_index integer   NOT NULL,
+    race_masks       bigint[]  NOT NULL,
+    class_masks      bigint[]  NOT NULL,
+    reputation_flags integer[] NOT NULL
+);
 
 -- Classic-Werte aus CMaNGOS (ingest/cmangos_world.py), neue Forever-Inhalte fehlen.
 CREATE TABLE IF NOT EXISTS cm_npcs (

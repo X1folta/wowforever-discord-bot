@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+from wowbot.factions import Faction, Template
 from wowbot.ingest.graph import PET_NOTE, SourceData, build, plan_changes, rows_of
 from wowbot.kg import Relation, Source, Trust
 
@@ -8,9 +9,11 @@ def data(**changes) -> SourceData:
     base = SourceData(
         entities=[
             ("npc", 10200, "Rak'shiri", "Rak'shiri",
-             {"minLevel": 57, "maxLevel": 57, "rank": 4, "zoneID": 618, "minLevelHealth": 3758,
+             {"minLevel": 57, "maxLevel": 57, "rank": 4, "zoneID": 618, "minLevelHealth": 3758, "factionID": 189,
               "spawns": {"618": [[51.1, 10.8]]}, "npcDrops": None}, "c1"),
-            ("npc", 7, "Trainer", None, {"spawns": {"12": [[1, 1], [2, 2]]}}, "c1"),
+            ("npc", 7, "Trainer", None, {"spawns": {"12": [[1, 1], [2, 2]]}, "factionID": 189}, "c1"),
+            ("npc", 8, "Forever Mob", None, {"factionID": 99999}, "c1"),
+            ("npc", 9, "Guard", None, {"factionID": 57}, "c1"),
             ("quest", 100, "First", "Erste", {"startedBy": [[10200], None, None], "finishedBy": [[7]],
                                              "objectives": [[[10200]], None, [[4580]]]}, "c1"),
             ("quest", 101, "Second", "Zweite", {"preQuestSingle": [100], "nextQuestInChain": 102,
@@ -35,6 +38,13 @@ def data(**changes) -> SourceData:
         recipes=[(3000, 9999, 1)],
         trainer_spells=[(7, 3000, "Bolt of Cloth", 100, 10)],
         item_teaches=[],
+        unit_flags={10200: 0x1000, 7: 0x2 | 0x100},
+        faction_templates={1: Template(1, 3, 2, 12, (), ()), 2: Template(2, 5, 4, 10, (), ()),
+                           3: Template(3, 3, 2, 12, (), ()), 4: Template(4, 3, 2, 12, (), ()),
+                           5: Template(5, 5, 4, 10, (), ()), 6: Template(6, 5, 4, 10, (), ()),
+                           115: Template(8, 3, 2, 12, (), ()), 116: Template(9, 5, 4, 10, (), ()),
+                           57: Template(47, 3, 2, 12, (), ()), 189: Template(7, 0, 0, 0, (), ())},
+        factions={47: Faction(20, (73, 1309324210, 4, 0), (0, 0, 0, 0), (17, 6, 17, 17))},
         cmangos_version="cm1",
         facts=[(5, "Rak'shiri ist in Forever eine Katze.", "npc:10200"), (6, "Gibt es nicht.", "npc:424242")],
     )
@@ -106,6 +116,17 @@ def test_pet_stats_stored_with_source():
                      "health": 3758, "source": "cmangos", "note": PET_NOTE}
     family = by_key(build(data()).edges)[("npc:10200", "pet_family", "family:2", "cmangos")]
     assert family.props == {"tameable": True}
+
+
+def test_npc_attackable_by_from_client_factions_and_cmangos_flags():
+    nodes = {n.id: n for n in build(data()).nodes}
+    assert nodes["npc:10200"].props["attackable_by"] == {"value": "both", "source": "client"}
+    assert nodes["npc:9"].props["attackable_by"] == {"value": "horde", "source": "client"}
+    # Sperrflags aus CMaNGOS gelten für alle, egal was das Template sagt.
+    assert nodes["npc:7"].props["attackable_by"] == {"value": "none", "source": "cmangos"}
+    # Template nicht im Client: unbekannt, kein Feld.
+    assert "attackable_by" not in nodes["npc:8"].props
+    assert nodes["npc:9"].props["faction_template"] == 57
 
 
 def test_source_version_from_each_source():

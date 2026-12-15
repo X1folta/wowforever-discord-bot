@@ -117,6 +117,53 @@ def test_db_material_sources_rank_zones_by_yield():
     assert [o["id"] for o in reagent["obtain"]] == ["npc:14"]
 
 
+def _faction_graph():
+    def by(value, source="client"):
+        return {"attackable_by": {"value": value, "source": source}}
+
+    nodes = [("spell:5", "Bandage", {}), ("item:1", "Bandage Item", {}), ("item:2589", "Linen Cloth", {}),
+             ("zone:3", "Dun Morogh", {}), ("zone:4", "Barrens", {}),
+             ("npc:1245", "Kogan Forgestone", by("horde")), ("npc:21", "Banner", by("none", "cmangos")),
+             ("npc:22", "Boss", by("both")), ("npc:23", "Forever Boss", {}),
+             ("npc:30", "Theramore Marine", by("horde")), ("npc:31", "Kolkar", by("both")),
+             ("npc:32", "Bluffwatcher", by("alliance"))]
+    edges = [("spell:5", "creates", "item:1", {"count": 1}, "client"),
+             ("item:2589", "reagent_of", "spell:5", {"count": 2}, "client")]
+    for npc, chance, zone, spawns in ((1245, 90.0, 3, 1), (21, 80.0, 3, 1), (22, 70.0, 3, 1), (23, 60.0, 3, 1),
+                                      (30, 50.0, 4, 10), (31, 10.0, 4, 10), (32, 50.0, 4, 10)):
+        edges += [(f"npc:{npc}", "drops", "item:2589",
+                   {"chances": [{"via": "npc", "chance_percent": chance, "min_count": 1, "max_count": 1}]}, "cmangos"),
+                  (f"npc:{npc}", "spawns_in", f"zone:{zone}", {"count": spawns}, "questie")]
+    return nodes, edges
+
+
+def _farm(faction):
+    nodes, edges = _faction_graph()
+    query = GraphQuery(pattern="material_sources", entity="Bandage Item", faction=faction)
+    reagent = _run(_with_graph(nodes, edges, query)).data["recipes"][0]["reagents"][0]
+    singles = [(n["id"], n["attackable_by"]) for n in reagent["single_npcs"]]
+    mobs = [(m["id"], m["attackable_by"]) for z in reagent["farm_zones"] for m in z["mobs"]]
+    return singles, mobs, reagent["farm_zones"]
+
+
+def test_db_farm_spots_filter_by_faction():
+    singles, mobs, _ = _farm("horde")
+    assert singles == [("npc:1245", "horde"), ("npc:22", "both"), ("npc:23", None)]
+    assert mobs == [("npc:30", "horde"), ("npc:31", "both")]
+    singles, mobs, zones = _farm("alliance")
+    assert singles == [("npc:22", "both"), ("npc:23", None)]
+    assert mobs == [("npc:32", "alliance"), ("npc:31", "both")]
+    # Zone ohne Marines: 10 x 50 % Bluffwatcher plus 10 x 10 % Kolkar.
+    assert zones[0]["expected_per_round"] == 6.0
+
+
+def test_db_farm_spots_without_faction_mark_both_sides():
+    singles, mobs, _ = _farm("any")
+    # Nie angreifbare NPCs fehlen immer, alle anderen kommen mit Kennzeichnung.
+    assert singles == [("npc:1245", "horde"), ("npc:22", "both"), ("npc:23", None)]
+    assert sorted(mobs) == [("npc:30", "horde"), ("npc:31", "both"), ("npc:32", "alliance")]
+
+
 def test_db_resolve_ignores_apostrophes():
     nodes = [("npc:10200", "Rak'shiri", {"min_level": 57, "pet_stats": {
         "attack_speed_s": 1.5, "damage_min": 347, "damage_max": 447, "armor": 3380, "health": 3758}}),

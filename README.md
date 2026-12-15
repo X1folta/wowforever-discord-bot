@@ -89,11 +89,12 @@ Die Schritte bauen aufeinander auf und laufen in dieser Reihenfolge. Nur die Sch
 | 7. Spielwerte aus dem Forever-Client | `docker compose exec bot python -m wowbot.ingest.client_world` | Rezepte, Mounts, Namen |
 | 8. Spielwerte aus CMaNGOS | `docker compose exec bot python -m wowbot.ingest.cmangos_world` | Lehrer, Ruf, Itemwerte, Instanzen |
 | 9. Dropchancen aus CMaNGOS | `docker compose exec bot python -m wowbot.ingest.cmangos_loot` | Drops, rund 450 MB RAM |
-| 10. Wissensgraph | `python -m wowbot.ingest.graph` | `kg_nodes`, `kg_edges`, `kg_skipped`, liest alle Schritte davor und den CMaNGOS-Dump aus `data/cmangos/` |
+| 10. Fraktionen aus dem Forever-Client | `docker compose exec bot python -m wowbot.ingest.client_factions` | `client_faction_templates`, `client_factions`, Grundlage für `attackable_by` |
+| 11. Wissensgraph | `python -m wowbot.ingest.graph` | `kg_nodes`, `kg_edges`, `kg_skipped`, liest alle Schritte davor und den CMaNGOS-Dump aus `data/cmangos/` |
 
 Die Items aus dem Forever-Client lädt der Bot beim Start selbst, wenn `client_items` leer ist. Neu laden: `python -m wowbot.ingest.client_items`, unabhängig von den anderen Schritten.
 
-Schritt 1 braucht Git Bash unter Windows. Die Schritte 6 und 10 laufen ausserhalb von Docker in einer lokalen Umgebung mit `pip install -e .`. Hintergrund zu den Schritten: [Ingest-Ablauf](<wowforever-discordbot-docs/Architektur/Ingest-Ablauf.md>). Betrieb auf einem Server und Übertragen der Daten per Dump: [DEPLOY.md](DEPLOY.md).
+Schritt 1 braucht Git Bash unter Windows. Die Schritte 6 und 11 laufen ausserhalb von Docker in einer lokalen Umgebung mit `pip install -e .`. Hintergrund zu den Schritten: [Ingest-Ablauf](<wowforever-discordbot-docs/Architektur/Ingest-Ablauf.md>). Betrieb auf einem Server und Übertragen der Daten per Dump: [DEPLOY.md](DEPLOY.md).
 
 ## Tests
 

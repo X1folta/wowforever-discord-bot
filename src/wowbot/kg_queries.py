@@ -131,10 +131,13 @@ SQL = {
     """,
     # Erwartete Stück pro Kill: Chance mal mittlere Menge über den ergiebigsten Weg, etwa Beute oder Kürschnern.
     # Pro Zone zählt die Summe über alle Spawns. NPCs mit nur einem Spawn laufen separat.
+    # Nie angreifbare NPCs fehlen, mit Fraktion nur die für sie angreifbaren. Unbekannt bleibt drin.
     "farm_spots": """
         WITH drops AS (
-            SELECT e.dst AS reagent, e.src AS npc, e.source, e.trust, best.chance, best.per_kill, best.via
+            SELECT e.dst AS reagent, e.src AS npc, e.source, e.trust, best.chance, best.per_kill, best.via,
+                   n.props->'attackable_by'->>'value' AS attackable_by
             FROM kg_edges e
+            JOIN kg_nodes n ON n.id = e.src
             CROSS JOIN LATERAL (
                 SELECT (c->>'chance_percent')::float8 AS chance, c->>'via' AS via,
                        (c->>'chance_percent')::float8 / 100
@@ -144,6 +147,9 @@ SQL = {
                 ORDER BY per_kill DESC LIMIT 1
             ) best
             WHERE e.rel = 'drops' AND e.dst = ANY(%(items)s) AND e.src LIKE 'npc:%%'
+              AND coalesce(n.props->'attackable_by'->>'value', '') <> 'none'
+              AND (%(faction)s = 'any'
+                   OR coalesce(n.props->'attackable_by'->>'value', 'both') IN (%(faction)s, 'both'))
         ), placed AS (
             SELECT d.*, s.dst AS zone, (s.props->>'count')::int AS spawns, s.source AS spawn_source,
                    sum((s.props->>'count')::int) OVER (PARTITION BY d.reagent, d.npc) AS npc_spawns
@@ -158,18 +164,20 @@ SQL = {
             FROM placed p JOIN zones z ON z.reagent = p.reagent AND z.zone = p.zone
             WHERE z.zone_pos <= %(zones)s AND p.npc_spawns > 1
         ), singles AS (
-            SELECT *, row_number() OVER (PARTITION BY reagent ORDER BY chance DESC, npc) AS single_pos
-            FROM placed WHERE npc_spawns <= 1 AND chance >= %(single_min_chance)s
+            SELECT p.*, row_number() OVER (PARTITION BY p.reagent ORDER BY p.chance DESC, p.npc) AS single_pos
+            FROM placed p
+            WHERE p.npc_spawns <= 1 AND p.chance >= %(single_min_chance)s
         )
         SELECT 'zone' AS kind, m.reagent, m.zone, z.name_en AS zone_en, z.name_de AS zone_de, m.zone_expected,
                m.zone_pos, m.mob_pos, m.npc, n.name_en, n.name_de, m.chance,
-               round(m.per_kill::numeric, 3)::float8 AS per_kill, m.via, m.spawns, m.source, m.trust, m.spawn_source
+               round(m.per_kill::numeric, 3)::float8 AS per_kill, m.via, m.spawns, m.source, m.trust, m.spawn_source,
+               m.attackable_by
         FROM mobs m JOIN kg_nodes n ON n.id = m.npc JOIN kg_nodes z ON z.id = m.zone
         WHERE m.mob_pos <= %(mobs)s
         UNION ALL
         SELECT 'single', s.reagent, s.zone, z.name_en, z.name_de, NULL, NULL, s.single_pos, s.npc, n.name_en,
                n.name_de, s.chance, round(s.per_kill::numeric, 3)::float8, s.via, s.spawns, s.source, s.trust,
-               s.spawn_source
+               s.spawn_source, s.attackable_by
         FROM singles s JOIN kg_nodes n ON n.id = s.npc JOIN kg_nodes z ON z.id = s.zone
         WHERE s.single_pos <= %(singles)s
         ORDER BY 1 DESC, 2, 7, 8
@@ -240,6 +248,7 @@ class CheckedQuery:
     level_max: int
     with_item: bool
     zones: list[str]
+    faction: str = "any"
 
 
 def check_query(query: GraphQuery, zones: list[str]) -> CheckedQuery:
@@ -261,7 +270,7 @@ def check_query(query: GraphQuery, zones: list[str]) -> CheckedQuery:
     if types is None:
         types = ALL_TYPES if query.entity_type == "any" else [query.entity_type]
     return CheckedQuery(query.pattern, entity, types, query.max_depth, level_min, level_max,
-                        query.reward == "item", list(zones))
+                        query.reward == "item", list(zones), query.faction)
 
 
 async def resolve(fetch: Fetch, name: str, types: list[str]) -> list[dict]:
@@ -358,7 +367,8 @@ async def material_sources(fetch: Fetch, query: CheckedQuery) -> GraphResult:
     items = sorted({row["item"] for row in reagents})
     obtain = await fetch("material_sources", {"items": items, "per_reagent": SOURCES_PER_REAGENT}) if items else []
     farm = await fetch("farm_spots", {"items": items, "zones": FARM_ZONES, "mobs": MOBS_PER_ZONE,
-                                      "singles": SINGLE_NPCS, "single_min_chance": SINGLE_MIN_CHANCE}) if items else []
+                                      "singles": SINGLE_NPCS, "single_min_chance": SINGLE_MIN_CHANCE,
+                                      "faction": query.faction}) if items else []
     by_item: dict[str, dict] = {item: {"obtain": [], "farm_zones": [], "single_npcs": []} for item in items}
     for row in obtain:
         by_item[row["reagent"]]["obtain"].append({
@@ -375,11 +385,13 @@ async def material_sources(fetch: Fetch, query: CheckedQuery) -> GraphResult:
                               "expected_per_round": row["zone_expected"], "mobs": []})
             zones[-1]["mobs"].append({"id": row["npc"], "name_en": row["name_en"], "name_de": row["name_de"],
                                       "chance_percent": row["chance"], "per_kill": row["per_kill"],
-                                      "via": row["via"], "spawns": row["spawns"], "sources": sources})
+                                      "via": row["via"], "spawns": row["spawns"],
+                                      "attackable_by": row["attackable_by"], "sources": sources})
         else:
             entry["single_npcs"].append({"id": row["npc"], "name_en": row["name_en"], "name_de": row["name_de"],
                                          "chance_percent": row["chance"], "via": row["via"], "zone_en": row["zone_en"],
-                                         "zone_de": row["zone_de"], "sources": sources})
+                                         "zone_de": row["zone_de"], "attackable_by": row["attackable_by"],
+                                         "sources": sources})
         for source in sources:
             result.edge_sources[source] += 1
         if row["source"] == "cmangos":
