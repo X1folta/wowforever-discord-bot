@@ -20,15 +20,18 @@ Ablauf in [[deploy.sh]]: Pflichtwerte in `.env` prüfen, Datenbank starten, Imag
 - **Logs:** `docker compose logs --tail 50 bot`, auf 3 Dateien mit je 20 MB begrenzt
 
 ## Umzug und Updates
-Die Schritte stehen in `DEPLOY.md`. Die Daten wandern über drei Wege:
+Die Schritte stehen in `DEPLOY.md`. Die Daten wandern über vier Wege:
 
 | Skript | Zweck |
 |---|---|
-| `db_dump.sh voll` und `db_restore.sh` | Erster Umzug, ersetzt alles |
+| `db_dump.sh voll` und `db_restore.sh` | Erster Umzug, ersetzt alles. `db_dump.sh voll` sichert auch den Server vor jedem Einspielen |
 | `db_dump.sh wissen` und `db_update_knowledge.sh` | Neue Spieldaten, Meldungen und Fakten bleiben |
+| `db_dump.sh graph` und `db_update_graph.sh` | [[Wissensgraph]] und Fraktionstabellen, nur Daten |
 | `db_dump.sh nutzer` | Tägliche Sicherung der Nutzerdaten |
 
-Eingebettet wird immer auf dem PC mit GPU, der Server bekommt nur das Ergebnis. Grund: [[ADR-010 Wissen und Nutzerdaten trennen]].
+Eingebettet wird immer auf dem PC mit GPU, der Server bekommt nur das Ergebnis. Grund: [[ADR-010 Wissen und Nutzerdaten trennen]]. Der Graph entsteht ebenfalls auf dem PC, weil [[ingest-graph.py]] den CMaNGOS-Dump lokal liest.
+
+`db_update_graph.sh` prüft vorher, dass das Schema die Tabellen schon angelegt hat und der Dump nur diese fünf Tabellen enthält. Danach leert es sie und spielt den Dump in einer Transaktion ein, sodass der Bot nie leere Tabellen sieht. Am Ende zählt es die Zeilen mit `scripts/graph_counts.sql`, derselben Abfrage wie `db_dump.sh graph`. Damit der neue Bot erst mit Daten startet, kommt das Schema vorher über `docker compose run` mit dem neuen Image, während der alte Bot weiterläuft. Rolle und Datenbank lesen die Skripte aus der Umgebung des db-Containers.
 
 ## Discord-Server
 Kanäle, Rollen und Profilbild richtet `scripts/setup_discord.py` ein. Details: [[Discord-Server]].

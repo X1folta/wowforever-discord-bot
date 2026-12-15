@@ -104,6 +104,56 @@ cd /opt/wowbot && bash scripts/db_update_knowledge.sh wowbot-wissen-DATUM.dump
 
 Meldungen und Fakten bleiben dabei erhalten. Solange der Index neu gebaut wird, warten Anfragen an den Bot.
 
+**Wissensgraph mit Code-Update:** Graph und Fraktionen entstehen auf dem PC (`python -m wowbot.ingest.client_factions`, danach `python -m wowbot.ingest.graph`) und kommen als Dump auf den Server. Die Reihenfolge sorgt dafür, dass der neue Bot erst startet, wenn die Daten liegen. `<server>` steht für deinen SSH-Zugang, etwa einen Eintrag in `~/.ssh/config`.
+
+Auf dem PC, in Git Bash im Projektordner. Beide Befehle geben den Dateinamen aus, der Graph-Dump zusätzlich die Zeilen pro Tabelle:
+
+```bash
+scripts/db_dump.sh wissen
+```
+
+```bash
+scripts/db_dump.sh graph
+```
+
+```bash
+scp backups/wowbot-wissen-DATUM.dump backups/wowbot-graph-DATUM.dump <server>:/opt/wowbot/
+```
+
+Auf dem Server, in `/opt/wowbot`:
+
+0. Ganze Datenbank sichern, nach `backups/`:
+   ```bash
+   cd /opt/wowbot && bash scripts/db_dump.sh voll
+   ```
+1. Code holen, der laufende Bot bleibt unberührt:
+   ```bash
+   git pull
+   ```
+2. Image bauen, ohne Neustart:
+   ```bash
+   docker compose build bot
+   ```
+3. Schema einspielen. Der alte Bot läuft weiter, die Änderungen kommen nur hinzu:
+   ```bash
+   docker compose run --rm --no-deps bot python -c "from wowbot.config import Settings; from wowbot.db import apply_schema; apply_schema(Settings().database_url)"
+   ```
+4. Wiki-Texte und Embeddings austauschen:
+   ```bash
+   bash scripts/db_update_knowledge.sh wowbot-wissen-DATUM.dump
+   ```
+5. Wissensgraph und Fraktionen austauschen. Das Skript bricht ab, wenn das Schema fehlt oder der Dump andere Tabellen enthält:
+   ```bash
+   bash scripts/db_update_graph.sh wowbot-graph-DATUM.dump
+   ```
+6. Die ausgegebenen Zeilen mit der Ausgabe von `db_dump.sh graph` auf dem PC vergleichen. Weichen sie ab, nicht weitermachen.
+7. Bot mit dem neuen Stand starten:
+   ```bash
+   bash scripts/deploy.sh
+   ```
+
+Schlägt Schritt 4 oder 5 fehl, bleibt der alte Stand der jeweiligen Tabellen stehen, beide laufen in einer Transaktion. Zurück auf den Stand von Schritt 0 geht es mit `bash scripts/db_restore.sh backups/wowbot-voll-DATUM.dump --ersetzen`. Das ersetzt auch alles, was Nutzer seit der Sicherung geschrieben haben.
+
 **Spielwerte und Dropchancen:** Ohne Embedding, deshalb direkt auf dem Server im laufenden Bot-Container. Ein erneuter Lauf ersetzt die alten Werte. In dieser Reihenfolge ausführen:
 
 Rezepte, Mounts und Namen aus dem Forever-Client (wago.tools), unter einer Minute:
