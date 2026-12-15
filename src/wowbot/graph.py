@@ -6,6 +6,7 @@ import re
 from typing import Any, Protocol, TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from psycopg.errors import QueryCanceled
 
 from wowbot.cards import QuestCard, facts_text, format_money
 from wowbot.kg_queries import GraphResult, InvalidGraphQuery
@@ -269,6 +270,8 @@ CONFIRMED_NOTE = {
 }
 # Der dritte Versuch sieht beide Fehler und die Spalten aller genutzten Views. Kostet nur bei Fehlern.
 SQL_ATTEMPTS = 3
+# Nach einem Zeitlimit nur noch ein Versuch, jeder weitere kostet wieder das volle Limit.
+ATTEMPTS_AFTER_TIMEOUT = 1
 GERMAN_WORDS = re.compile(r"(?i)\b(der|die|das|ein|eine|nicht|fehlt|fehlen|im|und|meinen|mit)\b")
 
 
@@ -531,7 +534,9 @@ def build_graph(
         if parts:
             base += f"\nTeilgebiete der erlaubten Zonen, kommen in den Views nicht vor: {', '.join(parts)}"
         prompt, errors = base, []
-        for _ in range(SQL_ATTEMPTS):
+        attempt, attempts = 0, SQL_ATTEMPTS
+        while attempt < attempts:
+            attempt += 1
             plan = await llm.complete(SQL_SYSTEM, prompt, SqlPlan)
             input_tokens += plan.input_tokens
             output_tokens += plan.output_tokens
@@ -553,6 +558,10 @@ def build_graph(
             except UnsafeSql as error:
                 log.warning("SQL abgelehnt: %s", error)
                 errors.append(f"Abgelehnt: {plan.parsed.sql}\nGrund: {error}")
+            except QueryCanceled as error:
+                log.warning("SQL zu langsam: %s", error)
+                attempts = min(attempts, attempt + ATTEMPTS_AFTER_TIMEOUT)
+                errors.append(f"Zu langsam: {plan.parsed.sql}\nFehler: {error}\nFiltere enger und lass unnötige Joins weg.")
             except Exception as error:
                 log.warning("SQL fehlgeschlagen: %s", error)
                 hint = columns_hint(plan.parsed.sql)

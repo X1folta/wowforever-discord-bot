@@ -17,7 +17,7 @@ Das Modell gilt als nicht vertrauenswürdig. Mehrere unabhängige Schichten sch�
 | Positivliste | Nur Views aus `bot_read`, keine unbekannten Funktionen | `validate_sql` |
 | Limit | Höchstens 30 Zeilen | `validate_sql` |
 | Protokoll | Extended Protocol lehnt mehrere Anweisungen ab | [[SqlRunner]] |
-| Transaktion | `READ ONLY`, Zeitlimit 3 Sekunden | [[SqlRunner]] |
+| Transaktion | `READ ONLY`, Zeitlimit 3 Sekunden, danach nur noch ein Versuch | [[SqlRunner]], [[graph.py]] |
 | Rolle | `wowbot_reader` liest nur `bot_read` | [[schema.sql]] |
 | Zonen | Filter nur auf Zonen aus der [[Ortsprüfung]] | `check_zone_filters` |
 

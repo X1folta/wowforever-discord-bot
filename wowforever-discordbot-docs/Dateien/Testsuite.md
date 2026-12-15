@@ -7,12 +7,12 @@ tags:
 
 # Testsuite
 
-517 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+520 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
 | `test_documents.py` | Texte, Sprachen, Mischmarkierung, Auswahl seltener Tiere im Wiki-Lauf |
-| `test_graph.py`, `test_graph_route.py` | Routen, Absagen, Karte, Quellenstatus, SQL-Rückfall, Route `graph` mit Rückfall und zitierten Kantenquellen, Ablauf, Kopftext und Beschreibung im Analyse-Prompt für jedes Muster |
+| `test_graph.py`, `test_graph_route.py` | Routen, Absagen, Karte, Quellenstatus, SQL-Rückfall, nur ein Versuch nach Zeitlimit, Route `graph` mit Rückfall und zitierten Kantenquellen, Ablauf, Kopftext und Beschreibung im Analyse-Prompt für jedes Muster |
 | `test_sql_tools.py` | Angriffe, erlaubte Abfragen, Limit, `NULLS LAST`, gesperrte Graph-Views |
 | `test_names.py` | Apostroph-Varianten, gleiche Regel in Python und SQL, Umschreiben von `ILIKE` inklusive `NOT`, `ESCAPE` und Platzhaltern |
 | `test_kg.py` | IDs, Beziehungen, Vertrauen, Vorrang, CHECK-Regeln gleich mit dem Code, `source_version` |

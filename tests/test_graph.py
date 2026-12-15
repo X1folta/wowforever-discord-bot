@@ -1,5 +1,7 @@
 import asyncio
 
+from psycopg.errors import QueryCanceled
+
 from wowbot.cards import QuestCard
 from wowbot.graph import MIXED_NOTICE, REFUSALS, SQL_SOURCE, build_graph, format_context, small_text
 from wowbot.links import LinkTarget
@@ -242,6 +244,33 @@ def test_failed_sql_falls_back_to_search():
     result = run(llm, [hit()], sql=sql)
     assert result["answered"]
     assert result["sql_rows"] is None
+
+
+TIMEOUT = "canceling statement due to statement timeout"
+
+
+def test_timeout_gets_only_one_more_attempt():
+    # Jeder Versuch kostet das volle Zeitlimit, drei Versuche wären für Discord zu lang.
+    sql = FakeSql([QueryCanceled(TIMEOUT), QueryCanceled(TIMEOUT), [{"count": 1}]])
+    llm = FakeLLM("de", answer(), route="sql", plans=["SELECT a", "SELECT b", "SELECT c"])
+    result = run(llm, [hit()], sql=sql)
+    assert sql.received == ["SELECT a", "SELECT b"]
+    assert result["sql_rows"] is None and result["answered"]
+    assert TIMEOUT in llm.prompts[2]
+
+
+def test_timeout_then_faster_query_answers():
+    sql = FakeSql([QueryCanceled(TIMEOUT), [{"count": 1}]])
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=["SELECT a", "SELECT b"])
+    result = run(llm, [], sql=sql)
+    assert result["answered"] and result["sql_rows"] == [{"count": 1}]
+
+
+def test_timeout_on_the_last_attempt_ends_normally():
+    sql = FakeSql([UnsafeSql("a"), RuntimeError("b"), QueryCanceled(TIMEOUT)])
+    llm = FakeLLM("de", answer(), route="sql", plans=["x", "y", "z"])
+    result = run(llm, [hit()], sql=sql)
+    assert sql.received == ["x", "y", "z"] and result["sql_rows"] is None
 
 
 def test_both_route_combines_rows_and_search():

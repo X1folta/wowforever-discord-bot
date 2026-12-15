@@ -24,5 +24,5 @@ Herz der Abfrage, siehe [[Abfrage-Ablauf]] und [[LangGraph-Zustandsgraph]].
 Regeln, die im Code statt im Prompt liegen:
 - Ohne belegte Quelle wird abgesagt.
 - Karte nur, wenn die wichtigste Quelle eine Quest ist.
-- Scheitert SQL zweimal, bleibt die Suche als zweiter Weg.
+- Scheitert SQL in drei Versuchen, bleibt die Suche als zweiter Weg. Nach einem Zeitlimit (`QueryCanceled`) gibt es nur noch einen Versuch, im Log steht dann „SQL zu langsam“.
 - Eine Antwort aus dem Graphen nennt die Quellen der benutzten Kanten, in der Sprache der Frage. Ohne zitiertes Graph-Ergebnis gilt sie als unbelegt.
