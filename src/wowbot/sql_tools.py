@@ -17,7 +17,8 @@ ALLOWED_TABLES = {
     "npc_kill_reputation", "trainer_spells", "item_stats", "recipes", "recipe_reagents", "mounts", "instances",
 }
 # Unbekannte Funktionen bleiben gesperrt, darunter pg_read_file, pg_sleep und set_config.
-ALLOWED_CUSTOM_FUNCTIONS = {"similarity", "unaccent", "name_key"}
+# unaccent war erlaubt, die Erweiterung ist aber nicht installiert. Ein DB-Test ruft jede Funktion auf.
+ALLOWED_CUSTOM_FUNCTIONS = {"similarity", "name_key"}
 
 SCHEMA_DESCRIPTION = """
 quests(id, name_en, name_de, level, required_level, zone, not_in_era_base, experience, money_copper, reward_item_count, faction, required_quests, next_quest_id)
@@ -173,7 +174,8 @@ class SqlRunner:
             async with conn.transaction():
                 await conn.execute("SET TRANSACTION READ ONLY")
                 await conn.execute(f"SET LOCAL ROLE {READER_ROLE}")
-                await conn.execute(f"SET LOCAL search_path = {READ_SCHEMA}")
+                # public nur für pg_trgm (similarity). Tabellen dort sind gesperrt, Validator und Rolle verhindern Zugriff.
+                await conn.execute(f"SET LOCAL search_path = {READ_SCHEMA}, public")
                 await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
                 # Leere Parameter erzwingen das Extended Protocol, das mehrere Anweisungen ablehnt.
                 cursor = await conn.execute(safe_sql.replace("%", "%%"), ())
