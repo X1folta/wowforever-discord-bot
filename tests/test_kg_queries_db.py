@@ -1,43 +1,23 @@
-"""Prüft das SQL der Graph-Muster gegen echtes Postgres. Ohne erreichbare Datenbank werden die Tests übersprungen.
+"""Prüft das SQL der Graph-Muster gegen echtes Postgres (pytest -m db). Ohne Datenbank übersprungen.
 
 Temporäre Tabellen verdecken kg_nodes und kg_edges, am Ende wird alles zurückgerollt.
 """
 
-import asyncio
 import json
 
 import psycopg
 import pytest
+from conftest import database_url, run_async as _run
 
 from wowbot.kg_queries import SQL, check_query, execute
 from wowbot.llm import GraphQuery
 
 
-def _database_url() -> str | None:
-    try:
-        from wowbot.config import Settings
-        url = Settings().database_url
-        with psycopg.connect(url, connect_timeout=2):
-            return url
-    except Exception:
-        return None
-
-
-URL = _database_url()
-pytestmark = pytest.mark.skipif(URL is None, reason="keine Datenbank erreichbar")
-
-
-def _run(coro):
-    # psycopg async braucht unter Windows die Selector-Eventloop.
-    loop = asyncio.SelectorEventLoop()
-    try:
-        return loop.run_until_complete(coro)
-    finally:
-        loop.close()
+pytestmark = pytest.mark.db
 
 
 async def _with_graph(nodes, edges, query, zones=()):
-    conn = await psycopg.AsyncConnection.connect(URL)
+    conn = await psycopg.AsyncConnection.connect(database_url())
     try:
         async with conn.transaction(force_rollback=True):
             await conn.execute("CREATE TEMP TABLE kg_nodes (LIKE public.kg_nodes INCLUDING DEFAULTS) ON COMMIT DROP")

@@ -102,6 +102,14 @@ pytest
 
 Die Tests ersetzen LLM, Suche und SQL durch Fakes und brauchen weder API-Key noch Datenbank.
 
+Tests mit der Markierung `@pytest.mark.db` laufen gegen die lokale Datenbank aus `DATABASE_URL` (aus `.env`). Sie prüfen SQL, das nur Postgres ausführen kann, zum Beispiel rekursive Questketten, die Leserolle und die erlaubten Funktionen im Text-to-SQL. Sie schreiben nur in temporäre Tabellen und rollen jede Transaktion zurück. Ist die Datenbank nicht erreichbar, werden sie mit einem Hinweis übersprungen.
+
+```bash
+docker compose up -d db
+pytest -m db          # nur Datenbanktests
+pytest -m "not db"    # ohne Datenbanktests
+```
+
 ## Evaluation
 
 `eval/goldset.jsonl` enthält 72 Fragen. Pro Frage sind erwartete Route, erwartete Treffer und erwartete Absage festgelegt, dazu Inhalte und Zählwerte, die in der Antwort stehen müssen oder nicht stehen dürfen.
