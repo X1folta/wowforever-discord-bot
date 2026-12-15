@@ -1,0 +1,171 @@
+from dataclasses import replace
+
+from wowbot.ingest.graph import PET_NOTE, SourceData, build, plan_changes, rows_of
+from wowbot.kg import Relation, Source, Trust
+
+
+def data(**changes) -> SourceData:
+    base = SourceData(
+        entities=[
+            ("npc", 10200, "Rak'shiri", "Rak'shiri",
+             {"minLevel": 57, "maxLevel": 57, "rank": 4, "zoneID": 618, "minLevelHealth": 3758,
+              "spawns": {"618": [[51.1, 10.8]]}, "npcDrops": None}, "c1"),
+            ("npc", 7, "Trainer", None, {"spawns": {"12": [[1, 1], [2, 2]]}}, "c1"),
+            ("quest", 100, "First", "Erste", {"startedBy": [[10200], None, None], "finishedBy": [[7]],
+                                             "objectives": [[[10200]], None, [[4580]]]}, "c1"),
+            ("quest", 101, "Second", "Zweite", {"preQuestSingle": [100], "nextQuestInChain": 102,
+                                               "startedBy": [[], [], [4581]]}, "c1"),
+            ("quest", 102, "Third", None, {"preQuestGroup": [100, 101]}, "c1"),
+            ("item", 4580, "Sabertooth Fang", "Säblerfangzahn",
+             {"npcDrops": [10200], "vendors": [7], "questRewards": [101]}, "c1"),
+            ("item", 4581, "Old Name", None, {}, "c1"),
+        ],
+        quest_rewards=[(101, 4580)],
+        client_items=[(4581, "Patch of Fine Fur", "Feiner Fellflicken", 1, 1, 0), (9999, "Only Client", None, 2, 5, 1)],
+        zones=[(618, "Winterspring"), (12, "Elwynn Forest")],
+        areas=[(618, "Winterspring", "Winterquell", 0), (87, "Goldshire", "Goldhain", 12), (12, "Elwynn Forest", "Wald von Elwynn", 0)],
+        families=[(2, "Cat", "Katze")],
+        spell_names={3000: ("Bolt of Cloth", "Stoffballen")},
+        cm_npcs=[(10200, 2, True)],
+        creatures={10200: {"MinMeleeDmg": 347.0, "MaxMeleeDmg": 447.0, "Armor": 3380,
+                           "MeleeBaseAttackTime": 1500, "MinLevelHealth": 3758}},
+        drop_chances=[(4580, "npc", 10200, 12.5, False, 1, 1), (4580, "skinning", 10200, 40.0, False, 1, 2),
+                      (4580, "npc", 55555, 3.0, False, 1, 1)],
+        reagents=[(3000, 4581, 2)],
+        recipes=[(3000, 9999, 1)],
+        trainer_spells=[(7, 3000, "Bolt of Cloth", 100, 10)],
+        item_teaches=[],
+        facts=[(5, "Rak'shiri ist in Forever eine Katze.", "npc:10200"), (6, "Gibt es nicht.", "npc:424242")],
+    )
+    return replace(base, **changes)
+
+
+def by_key(edges):
+    return {edge.key: edge for edge in edges}
+
+
+def test_node_ids_are_stable():
+    first, second = build(data()), build(data())
+    assert sorted(n.id for n in first.nodes) == sorted(n.id for n in second.nodes)
+    assert {"npc:10200", "quest:100", "item:4580", "zone:618", "family:2", "spell:3000"} <= {n.id for n in first.nodes}
+
+
+def test_ingest_is_idempotent():
+    graph = build(data())
+    nodes, edges, skipped = rows_of(graph)
+    first = plan_changes({}, {}, graph)
+    assert first.node_inserts and first.edge_inserts
+    second = plan_changes(nodes, edges, build(data()), skipped)
+    assert second.empty
+
+
+def test_changed_value_updates_only_that_row():
+    nodes, edges, _ = rows_of(build(data()))
+    changed = data(families=[(2, "Cat", "Raubkatze")])
+    plan = plan_changes(nodes, edges, build(changed))
+    assert [row[0] for row in plan.node_updates] == ["family:2"]
+    assert not plan.node_inserts and not plan.node_deletes and not plan.edge_inserts and not plan.edge_updates
+
+
+def test_removed_source_row_deletes_edge():
+    nodes, edges, _ = rows_of(build(data()))
+    plan = plan_changes(nodes, edges, build(data(reagents=[])))
+    assert plan.edge_deletes == [("item:4581", "reagent_of", "spell:3000", "client")]
+
+
+def test_edge_unique_per_source():
+    edges = by_key(build(data()).edges)
+    assert ("npc:10200", "drops", "item:4580", "questie") in edges
+    assert ("npc:10200", "drops", "item:4580", "cmangos") in edges
+
+
+def test_drop_chances_keep_every_way():
+    edge = by_key(build(data()).edges)[("npc:10200", "drops", "item:4580", "cmangos")]
+    assert edge.props["chances"] == [
+        {"via": "npc", "chance_percent": 12.5, "min_count": 1, "max_count": 1, "quest_only": False},
+        {"via": "skinning", "chance_percent": 40.0, "min_count": 1, "max_count": 2, "quest_only": False},
+    ]
+
+
+def test_source_priority_on_merge():
+    node = {n.id: n for n in build(data()).nodes}["item:4581"]
+    assert (node.name_en, node.name_de, node.source) == ("Patch of Fine Fur", "Feiner Fellflicken", Source.CLIENT)
+    assert node.props["other_names"] == {"questie": {"en": "Old Name", "de": None}}
+
+
+def test_zone_name_prefers_client():
+    node = {n.id: n for n in build(data()).nodes}["zone:618"]
+    assert (node.name_de, node.source) == ("Winterquell", Source.CLIENT)
+
+
+def test_pet_stats_stored_with_source():
+    node = {n.id: n for n in build(data()).nodes}["npc:10200"]
+    stats = node.props["pet_stats"]
+    assert stats == {"attack_speed_s": 1.5, "damage_min": 347.0, "damage_max": 447.0, "armor": 3380,
+                     "health": 3758, "source": "cmangos", "note": PET_NOTE}
+    family = by_key(build(data()).edges)[("npc:10200", "pet_family", "family:2", "cmangos")]
+    assert family.props == {"tameable": True}
+
+
+def test_quest_relations():
+    edges = by_key(build(data()).edges)
+    expected = [
+        ("npc:10200", "starts_quest", "quest:100"), ("item:4581", "starts_quest", "quest:101"),
+        ("npc:7", "ends_quest", "quest:100"), ("quest:101", "requires_quest", "quest:100"),
+        ("quest:102", "requires_quest", "quest:101"), ("quest:101", "next_quest", "quest:102"),
+        ("npc:10200", "objective_of", "quest:100"), ("item:4580", "objective_of", "quest:100"),
+        ("quest:101", "rewards_item", "item:4580"),
+    ]
+    for src, rel, dst in expected:
+        assert (src, rel, dst, "questie") in edges
+    assert edges[("quest:101", "requires_quest", "quest:100", "questie")].props == {"mode": "any"}
+    assert edges[("quest:102", "requires_quest", "quest:100", "questie")].props == {"mode": "all"}
+
+
+def test_world_relations():
+    edges = by_key(build(data()).edges)
+    assert edges[("npc:7", "spawns_in", "zone:12", "questie")].props == {"count": 2}
+    assert ("item:4580", "sold_by", "npc:7", "questie") in edges
+    assert ("zone:87", "part_of_zone", "zone:12", "client") in edges
+    assert edges[("item:4581", "reagent_of", "spell:3000", "client")].props == {"count": 2}
+    assert ("spell:3000", "creates", "item:9999", "client") in edges
+    assert edges[("npc:7", "teaches", "spell:3000", "cmangos")].props == {"cost_copper": 100, "required_level": 10}
+
+
+def test_skipped_edges_recorded():
+    graph = build(data())
+    ids = {n.id for n in graph.nodes}
+    assert all(e.src in ids and e.dst in ids for e in graph.edges)
+    skipped = {entry.key: entry for entry in graph.skipped}
+    drop = skipped[("npc:55555", "drops", "item:4580", "cmangos")]
+    assert (drop.reason, drop.missing) == ("missing_node", ("npc:55555",))
+    assert skipped[("fact:6", "describes", "npc:424242", "confirmed")].missing == ("npc:424242",)
+    assert graph.skipped_by_reason() == {"missing_node": 2}
+    nodes, edges, recorded = rows_of(graph)
+    assert plan_changes({}, {}, graph).skipped_inserts
+    assert plan_changes(nodes, edges, build(data()), recorded).empty
+
+
+def test_confirmed_fact_has_trust_confirmed():
+    graph = build(data())
+    node = {n.id: n for n in graph.nodes}["fact:5"]
+    assert node.trust is Trust.CONFIRMED and node.props == {"statement": "Rak'shiri ist in Forever eine Katze."}
+    edge = by_key(graph.edges)[("fact:5", "describes", "npc:10200", "confirmed")]
+    assert edge.trust is Trust.CONFIRMED
+    # Ohne Bezug auf eine Entität bleibt ein Fakt ausserhalb des Graphen.
+    without = build(data(facts=[(7, "Allgemein.", None)]))
+    assert "fact:7" not in {n.id for n in without.nodes}
+
+
+def test_trust_comes_from_source():
+    edges = by_key(build(data()).edges)
+    assert edges[("npc:10200", "drops", "item:4580", "cmangos")].trust is Trust.GAME_DATA
+    assert all(e.rel in Relation for e in edges.values())
+
+
+def test_negative_pre_quest_group_still_required():
+    # Questie: negative Einträge sind Pflicht, nur ohne exclusiveTo-Prüfung.
+    quest = ("quest", 103, "Orb", None, {"preQuestGroup": [101, -100]}, "c1")
+    edges = by_key(build(data(entities=data().entities + [quest])).edges)
+    assert edges[("quest:103", "requires_quest", "quest:100", "questie")].props == {"mode": "all", "exclusive_check": False}
+    assert edges[("quest:103", "requires_quest", "quest:101", "questie")].props == {"mode": "all"}
