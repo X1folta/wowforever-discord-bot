@@ -12,7 +12,7 @@ STATEMENT_TIMEOUT = "3s"
 READER_ROLE = "wowbot_reader"
 READ_SCHEMA = "bot_read"
 ALLOWED_TABLES = {
-    "quests", "npcs", "items", "objects", "quest_givers", "quest_rewards", "item_drops",
+    "quests", "npcs", "items", "objects", "object_spawns", "quest_givers", "quest_rewards", "item_drops",
     "quest_classes", "quest_professions", "quest_reward_details", "drop_chances", "item_vendors",
     "npc_kill_reputation", "trainer_spells", "item_stats", "recipes", "recipe_reagents", "mounts", "instances",
 }
@@ -25,6 +25,7 @@ quests(id, name_en, name_de, level, required_level, zone, not_in_era_base, exper
 npcs(id, name_en, name_de, title_en, title_de, min_level, max_level, friendly_to, zone, rank, is_vendor, is_trainer, is_flight_master, is_innkeeper, is_banker, is_repair, is_stable_master, is_auctioneer, map_x, map_y, family_en, family_de, tameable)
 items(id, name_en, name_de, item_level, required_level, starts_quest_id, weapon_type, armor_type, slot, quality, bonding, sell_price_copper)
 objects(id, name_en, name_de, zone)
+object_spawns(object_id, name_en, name_de, zone, spawn_points)
 quest_givers(quest_id, npc_id)
 quest_rewards(quest_id, item_id)
 item_drops(item_id, npc_id)

@@ -146,12 +146,12 @@ def test_farm_zones_ranked_per_100_kills():
     assert reagent["single_npcs"] == [{"id": "npc:99", "name_en": "Npc:99", "name_de": None, "chance_percent": 100.0,
                                        "via": "npc", "zone_en": "Zone:12", "zone_de": None, "attackable_by": "both",
                                        "sources": ["cmangos", "questie"]}]
-    params = fetch.calls[-1][1]
+    params = dict(fetch.calls)["farm_spots"]
     assert params["items"] == ["item:2589"] and params["single_min_chance"] == 25.0 and params["faction"] == "any"
     assert params["min_spawns"] == 20
     fetch = FakeFetch(**MATERIAL_BASE, farm_spots=rows)
     run(GraphQuery(pattern="material_sources", entity="Heavy Linen Bandage", faction="horde"), fetch)
-    assert fetch.calls[-1][1]["faction"] == "horde"
+    assert dict(fetch.calls)["farm_spots"]["faction"] == "horde"
 
 
 def test_close_zones_ranked_by_spawns():
@@ -217,7 +217,7 @@ def test_item_sources_farm_the_item_itself():
                       material_sources=[LINEN_VENDOR], farm_spots=rows)
     result = run(GraphQuery(pattern="item_sources", entity="Leinenstoff", entity_type="npc", faction="horde"), fetch)
     # Kein Rezept nötig: Das Item selbst ist das Material.
-    assert [name for name, _ in fetch.calls] == ["resolve", "material_sources", "farm_spots"]
+    assert [name for name, _ in fetch.calls] == ["resolve", "material_sources", "farm_spots", "gather_spots"]
     assert fetch.calls[0][1]["types"] == ["item"]
     assert fetch.calls[1][1]["items"] == ["item:2589"] and fetch.calls[2][1]["items"] == ["item:2589"]
     assert fetch.calls[2][1]["faction"] == "horde"
@@ -302,3 +302,48 @@ def test_resolve_prefers_highest_score_without_exact_match():
                                found("npc:2", "Rakshiri Cub", exact=False, score=0.9)], pet=[])
     result = run(GraphQuery(pattern="compare_to_family", entity="Rakshiri"), fetch)
     assert result.data["entity"]["id"] == "npc:2"
+
+
+def gather_row(zone, obj, spawns, zone_points, chance=100.0, name="Mithril Deposit"):
+    return {"reagent": "item:3858", "zone": zone, "zone_en": zone.title(), "zone_de": None,
+            "spawn_points": zone_points, "object": obj, "name_en": name, "name_de": None, "chance": chance,
+            "spawns": spawns, "source": "cmangos", "spawn_source": "questie"}
+
+
+def test_item_sources_count_spawn_points_of_nodes():
+    rows = [gather_row("zone:45", "object:2040", 331, 331),
+            gather_row("zone:47", "object:2040", 117, 117),
+            gather_row("zone:357", "object:123310", 14, 34, name="Ooze Covered Mithril Deposit"),
+            gather_row("zone:357", "object:2040", 20, 34)]
+    fetch = FakeFetch(resolve=[found("item:3858", "Mithril Ore", de="Mithrilerz")], gather_spots=rows)
+    result = run(GraphQuery(pattern="item_sources", entity="Mithril"), fetch)
+    data = result.data
+    assert data["found"] and data["farm_zones"] == []
+    assert [(z["zone_id"], z["spawn_points"]) for z in data["gather_zones"]] == [
+        ("zone:45", 331), ("zone:47", 117), ("zone:357", 34)]
+    assert data["gather_zones"][2]["objects"] == [
+        {"id": "object:123310", "name_en": "Ooze Covered Mithril Deposit", "name_de": None,
+         "chance_percent": 100.0, "spawn_points": 14},
+        {"id": "object:2040", "name_en": "Mithril Deposit", "name_de": None, "chance_percent": 100.0,
+         "spawn_points": 20}]
+    params = dict(fetch.calls)["gather_spots"]
+    assert params == {"items": ["item:3858"], "min_chance": 10.0, "min_spawns": 20}
+    assert result.edge_sources == {"cmangos": 4, "questie": 4}
+
+
+def test_spawn_point_zones_close_to_the_last_shown_come_along():
+    # Hinterland 117 liegt neben den Verwüsteten Landen 118 auf Platz 5, 90 ist zu weit weg.
+    points = (331, 246, 179, 155, 118, 117, 90)
+    rows = [gather_row(f"zone:{n}", "object:2040", value, value) for n, value in enumerate(points)]
+    fetch = FakeFetch(resolve=[found("item:3858", "Mithril Ore")], gather_spots=rows)
+    result = run(GraphQuery(pattern="item_sources", entity="Mithril"), fetch)
+    assert [z["spawn_points"] for z in result.data["gather_zones"]] == [331, 246, 179, 155, 118, 117]
+    assert "rows" not in result.data["gather_zones"][0]
+    assert result.edge_sources == {"cmangos": 6, "questie": 6}
+
+
+def test_material_sources_reagents_get_spawn_points_too():
+    rows = [dict(gather_row("zone:45", "object:2040", 331, 331), reagent="item:2589")]
+    result = run(GraphQuery(pattern="material_sources", entity="Heavy Linen Bandage"),
+                 FakeFetch(**MATERIAL_BASE, gather_spots=rows))
+    assert result.data["recipes"][0]["reagents"][0]["gather_zones"][0]["spawn_points"] == 331

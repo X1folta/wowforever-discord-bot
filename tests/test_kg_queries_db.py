@@ -199,3 +199,46 @@ def test_db_resolve_ignores_apostrophes():
     edges = [("npc:10200", "pet_family", "family:2", {"tameable": True}, "cmangos")]
     result = _run(_with_graph(nodes, edges, GraphQuery(pattern="compare_to_family", entity="Rakshiri")))
     assert result.data["pet"]["id"] == "npc:10200" and result.data["family"]["name_en"] == "Cat"
+
+
+def test_db_item_sources_sum_spawn_points_of_nodes():
+    def drop(chance):
+        return {"chances": [{"via": "object", "chance_percent": chance, "min_count": 1, "max_count": 1}]}
+
+    nodes = [("item:3858", "Mithril Ore", {}), ("zone:1", "Arathi", {}), ("zone:2", "Feralas", {}),
+             ("zone:3", "Chest Land", {}), ("object:1", "Mithril Deposit", {}),
+             ("object:2", "Ooze Covered Mithril Deposit", {}), ("object:3", "Solid Chest", {})]
+    edges = [("object:1", "drops", "item:3858", drop(100.0), "cmangos"),
+             ("object:1", "drops", "item:3858", {}, "questie"),
+             ("object:1", "spawns_in", "zone:1", {"count": 30}, "questie"),
+             ("object:1", "spawns_in", "zone:2", {"count": 5}, "questie"),
+             ("object:2", "drops", "item:3858", drop(100.0), "cmangos"),
+             ("object:2", "spawns_in", "zone:2", {"count": 40}, "questie"),
+             # Truhen mit kleiner Chance sind keine Vorkommen.
+             ("object:3", "drops", "item:3858", drop(4.0), "cmangos"),
+             ("object:3", "spawns_in", "zone:3", {"count": 50}, "questie")]
+    data = _run(_with_graph(nodes, edges, GraphQuery(pattern="item_sources", entity="Mithril Ore"))).data
+    assert data["found"] and data["farm_zones"] == []
+    assert [(z["zone_id"], z["spawn_points"]) for z in data["gather_zones"]] == [("zone:2", 45), ("zone:1", 30)]
+    assert [(o["id"], o["spawn_points"]) for o in data["gather_zones"][0]["objects"]] == [
+        ("object:2", 40), ("object:1", 5)]
+
+
+def test_db_gather_zones_need_twenty_spawn_points():
+    # Wie bei Farmzonen zählt eine Zone erst ab 20 Spawnpunkten zusammen, einzelne Behälter fallen weg.
+    def drop(chance):
+        return {"chances": [{"via": "object", "chance_percent": chance, "min_count": 1, "max_count": 1}]}
+
+    nodes = [("item:4339", "Bolt of Mageweave", {}), ("zone:1", "Chest Land", {}), ("zone:2", "Cache Land", {}),
+             ("zone:3", "Box Land", {}), ("object:1", "Battered Chest", {}), ("object:2", "Knot's Cache", {}),
+             ("object:3", "Small Box", {})]
+    edges = [("object:1", "drops", "item:4339", drop(12.0), "cmangos"),
+             ("object:1", "spawns_in", "zone:1", {"count": 12}, "questie"),
+             ("object:2", "drops", "item:4339", drop(14.8), "cmangos"),
+             ("object:2", "spawns_in", "zone:2", {"count": 1}, "questie"),
+             ("object:3", "drops", "item:4339", drop(50.0), "cmangos"),
+             ("object:3", "spawns_in", "zone:1", {"count": 8}, "questie"),
+             ("object:3", "spawns_in", "zone:3", {"count": 5}, "questie")]
+    data = _run(_with_graph(nodes, edges, GraphQuery(pattern="item_sources", entity="Bolt of Mageweave"))).data
+    # Chest Land 12 + 8 erreicht 20, Cache Land mit 1 und Box Land mit 5 Spawnpunkten nicht.
+    assert [(z["zone_id"], z["spawn_points"]) for z in data["gather_zones"]] == [("zone:1", 20)]

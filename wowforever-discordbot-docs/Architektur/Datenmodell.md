@@ -27,7 +27,7 @@ Definiert in [[schema.sql]].
 | `client_faction_templates`, `client_factions` | Fraktionen des Forever-Clients für die [[Angreifbarkeit nach Fraktion]] |
 
 ## Views in `bot_read`
-`quests`, `npcs`, `items`, `objects`, `quest_givers`, `quest_rewards`, `item_drops`, `quest_classes`, `quest_professions`, `quest_reward_details`. Nur diese sieht Text-to-SQL, Grund: [[Text-to-SQL-Absicherung]].
+`quests`, `npcs`, `items`, `objects`, `object_spawns` (Spawnpunkte pro Objekt und Zone, siehe [[ADR-029 Vorkommen als Spawnpunkte pro Zone]]), `quest_givers`, `quest_rewards`, `item_drops`, `quest_classes`, `quest_professions`, `quest_reward_details`. Nur diese sieht Text-to-SQL, Grund: [[Text-to-SQL-Absicherung]].
 
 `kg_nodes` und `kg_edges` liegen ebenfalls in `bot_read`, aber nur für den [[GraphRunner]] und den [[Knowledge-MCP-Server]]. Text-to-SQL ist für sie gesperrt. Die Funktion `bot_read.name_key` gleicht Apostrophe aus, siehe [[names.py]].
 

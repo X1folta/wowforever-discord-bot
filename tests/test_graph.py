@@ -298,6 +298,15 @@ def test_trace_detail_is_shortened():
     assert attempt["error"] == "fehlgeschlagen" and len(attempt["detail"]) <= 300
 
 
+def test_prompts_count_nodes_as_spawn_points():
+    from wowbot.graph import ANSWER_SYSTEM, SQL_SYSTEM
+    sql_rules = " ".join(SQL_SYSTEM.split())
+    assert "object_spawns" in sql_rules and "SUM(spawn_points)" in sql_rules
+    assert "objects nennt nur die Hauptzone" in sql_rules
+    answer_rules = " ".join(ANSWER_SYSTEM.split())
+    assert "Spawnpunkte" in answer_rules and "nicht gleichzeitig" in answer_rules
+
+
 def test_both_route_combines_rows_and_search():
     sql = FakeSql([[{"count": 3}]])
     llm = FakeLLM("de", answer(ids=(SQL_SOURCE, "quest:2")), route="both")

@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-534 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+543 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -17,7 +17,7 @@ tags:
 | `test_names.py` | Apostroph-Varianten, gleiche Regel in Python und SQL, Umschreiben von `ILIKE` inklusive `NOT`, `ESCAPE` und Platzhaltern |
 | `test_kg.py` | IDs, Beziehungen, Vertrauen, Vorrang, CHECK-Regeln gleich mit dem Code, `source_version` |
 | `test_graph_ingest.py` | stabile IDs, Idempotenz, eine Kante pro Quelle, Vorrang, Pet-Werte, Quellversion, `kg_skipped`, `attackable_by` |
-| `test_kg_queries.py` | Muster mit Attrappen, Prüfung der Werte, Farmzonen nach Stück pro 100 Kills, Gleichstand nach Spawns, Farmorte eines Gegenstands selbst |
+| `test_kg_queries.py` | Muster mit Attrappen, Prüfung der Werte, Farmzonen nach Stück pro 100 Kills, Gleichstand nach Spawns, Farmorte eines Gegenstands selbst, Spawnpunkte von Vorkommen |
 | `test_factions.py` | Angreifbarkeit mit echten Zeilen aus dem Forever-Client, Loader |
 | `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
 | `test_links.py`, `test_cards.py` | Verlinkung, Questbox, Fakten, Geld |
@@ -25,7 +25,7 @@ tags:
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
 
 ## Datenbanktests
-Mit `@pytest.mark.db` markiert, laufen gegen die lokale Datenbank aus `DATABASE_URL`: `test_kg_queries_db.py`, `test_sql_tools_db.py`, `test_mcp_server_db.py`. Sie prüfen SQL, das nur Postgres ausführen kann, etwa rekursive Ketten, die Leserolle und jede erlaubte Funktion im Text-to-SQL. Temporäre Tabellen verdecken die echten, jede Transaktion wird zurückgerollt. Ohne Datenbank überspringt `tests/conftest.py` sie mit einem Hinweis.
+Mit `@pytest.mark.db` markiert, laufen gegen die lokale Datenbank aus `DATABASE_URL`: `test_kg_queries_db.py`, `test_sql_tools_db.py`, `test_mcp_server_db.py`. Sie prüfen SQL, das nur Postgres ausführen kann, etwa rekursive Ketten, die Leserolle und jede erlaubte Funktion im Text-to-SQL. Die View `object_spawns` läuft als temporäre View aus `schema.sql`, damit der Test vor dem Einspielen des Schemas funktioniert. Temporäre Tabellen verdecken die echten, jede Transaktion wird zurückgerollt. Ohne Datenbank überspringt `tests/conftest.py` sie mit einem Hinweis.
 
 ```bash
 pytest -m db          # nur Datenbanktests

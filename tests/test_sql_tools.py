@@ -1,6 +1,8 @@
 import pytest
 
-from wowbot.sql_tools import MAX_ROWS, UnsafeSql, check_zone_filters, uses_column, validate_sql
+from wowbot.sql_tools import (
+    ALLOWED_TABLES, MAX_ROWS, SCHEMA_DESCRIPTION, UnsafeSql, check_zone_filters, uses_column, validate_sql,
+)
 
 
 @pytest.mark.parametrize(
@@ -121,3 +123,9 @@ def test_vendor_view_and_npc_roles_are_allowed():
 def test_graph_views_are_not_open_to_text_to_sql(view):
     with pytest.raises(UnsafeSql):
         validate_sql(f"SELECT * FROM {view}")
+
+
+def test_object_spawns_view_is_allowed_and_described():
+    assert "object_spawns" in ALLOWED_TABLES
+    assert "object_spawns(object_id, name_en, name_de, zone, spawn_points)" in SCHEMA_DESCRIPTION
+    assert validate_sql("SELECT zone, SUM(spawn_points) AS n FROM object_spawns GROUP BY zone")

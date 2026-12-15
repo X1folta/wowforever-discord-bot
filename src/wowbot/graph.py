@@ -93,6 +93,9 @@ Regeln:
 - NULL in experience und money_copper heisst unbekannt, nicht 0. Für "keine Erfahrung" zählst du
   nur experience = 0. Schaden und DPS gibt es nicht in den Views.
 - Gibt die Abfrage einzelne Quests zurück, nimm id AS quest_id und beide Namen auf.
+- Vorkommen wie Erzadern oder Kräuter pro Zone zählst du über object_spawns mit SUM(spawn_points),
+  gruppiert nach zone, und suchst nach dem Namen des Vorkommens, etwa Mithril Deposit. objects nennt nur
+  die Hauptzone eines Objekts und taugt nicht zum Zählen.
 - Dropchancen, Dropraten und Beutequellen fragst du über drop_chances ab, sortiert nach
   chance_percent DESC, mit item_name_en, item_name_de, source_kind, source_name_en, source_name_de,
   chance_percent und quest_only. chance_percent ist die Chance pro Plünderung in Prozent. source_kind
@@ -167,7 +170,8 @@ eine leere Liste heisst nur, dass die Daten keinen Treffer haben, nicht dass es 
 dann answerable auf false und sage in missing, dass der gesuchte Ort oder Name nicht in den Daten
 vorkommt. Ein Ergebnis mit einer Zahl formulierst du in einem Satz, etwa: In Westfall gibt es 35
 Quests. Dropchancen nennst du als Prozent pro Plünderung mit der Quelle, bei vielen Quellen die
-ergiebigsten. Dass es weitere Treffer gibt, sagst du nur, wenn die Obergrenze erreicht ist. Ist
+ergiebigsten. spawn_points sind Spawnpunkte, also mögliche Orte eines Vorkommens, nicht gleichzeitig
+vorhandene Vorkommen: Nenne sie Spawnpunkte. Dass es weitere Treffer gibt, sagst du nur, wenn die Obergrenze erreicht ist. Ist
 sie erreicht, fehlen Zeilen: Schliesse dann aus einem fehlenden Treffer nie, dass es etwas nicht
 gibt, sondern sage, dass es in den gezeigten Treffern nicht vorkommt. Hinweise zu Zonen und Quellen ergänzt das System, wiederhole sie nicht. Nenne keine internen
 IDs. Eine Quelle mit place: beschreibt einen Ort, sage daraus nur, was dort steht.
@@ -201,7 +205,7 @@ WILD_FAMILY_NOTE = {
     "en": "Compared with the values of wild animals of the same family, not with tamed pets.",
 }
 # Beschreibt die Daten im Kontext, damit das Modell die Felder richtig liest.
-SOURCES_HEADER = "obtain nennt Händler (vendor) und Herstellung (craft). farm_zones sind die Zonen mit den meisten Stück pro 100 Kills (per_100_kills), gezählt an den ergiebigsten Mobs der Zone, die zusammen mindestens 20-mal stehen (spawns). Liegen zwei Zonen weniger als 5 % auseinander, steht die mit mehr Spawns vorn. Erkläre die Zahl einmal mit diesem Satz in der Antwortsprache: Die Zahl sagt, wie viele Stück du im Schnitt pro 100 Kills an diesen Mobs bekommst. Zonen, in denen sie zusammen seltener als 20-mal stehen, zählen nicht. Nenne pro Zone den Stufenbereich der Mobs aus mob_levels, etwa Stufe 54 bis 61. mobs sind die besten Mobs der Zone mit chance_percent pro Plünderung und per_kill als erwartete Stückzahl pro Kill. single_npcs sind einzelne NPCs mit hoher Chance, aber nur einem Spawn. attackable_by nennt, wer den NPC angreifen kann: alliance, horde oder both, null heisst unbekannt. Ohne Fraktion in der Frage sind NPCs beider Fraktionen enthalten, mit Fraktion nur die für sie angreifbaren."
+SOURCES_HEADER = "obtain nennt Händler (vendor) und Herstellung (craft). farm_zones sind die Zonen mit den meisten Stück pro 100 Kills (per_100_kills), gezählt an den ergiebigsten Mobs der Zone, die zusammen mindestens 20-mal stehen (spawns). Liegen zwei Zonen weniger als 5 % auseinander, steht die mit mehr Spawns vorn. Erkläre die Zahl einmal mit diesem Satz in der Antwortsprache: Die Zahl sagt, wie viele Stück du im Schnitt pro 100 Kills an diesen Mobs bekommst. Zonen, in denen sie zusammen seltener als 20-mal stehen, zählen nicht. Nenne pro Zone den Stufenbereich der Mobs aus mob_levels, etwa Stufe 54 bis 61. mobs sind die besten Mobs der Zone mit chance_percent pro Plünderung und per_kill als erwartete Stückzahl pro Kill. single_npcs sind einzelne NPCs mit hoher Chance, aber nur einem Spawn. gather_zones sind Zonen mit Vorkommen wie Erzadern oder Kräutern, spawn_points summiert über alle Objekte, die den Gegenstand liefern. Das sind Spawnpunkte, also mögliche Orte, nicht gleichzeitig vorhandene Vorkommen: Nenne sie Spawnpunkte. attackable_by nennt, wer den NPC angreifen kann: alliance, horde oder both, null heisst unbekannt. Ohne Fraktion in der Frage sind NPCs beider Fraktionen enthalten, mit Fraktion nur die für sie angreifbaren."
 GRAPH_HEADER = {
     "entity_details": "Muster entity_details: Knoten mit Eigenschaften und Nachbarn, pro Beziehung die wichtigsten und total als Gesamtzahl.",
     "quest_chain": "Muster quest_chain: before sind die Vorquests, die früheste zuerst. truncated heisst, die Kette geht über max_depth hinaus weiter.",

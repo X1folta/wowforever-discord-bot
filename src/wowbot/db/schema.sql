@@ -294,6 +294,15 @@ FROM entities e
 LEFT JOIN zones z ON z.id = (e.data->>'zoneID')::bigint
 WHERE e.kind = 'object';
 
+-- Spawnpunkte pro Objekt und Zone aus Questie. Mögliche Orte, nicht gleichzeitig aktive Vorkommen.
+CREATE OR REPLACE VIEW bot_read.object_spawns AS
+SELECT e.id AS object_id, e.name_en, e.name_de, z.name AS zone, jsonb_array_length(s.value) AS spawn_points
+FROM entities e
+CROSS JOIN LATERAL jsonb_each(
+    CASE WHEN jsonb_typeof(e.data->'spawns') = 'object' THEN e.data->'spawns' ELSE '{}' END) AS s
+JOIN zones z ON z.id = s.key::bigint
+WHERE e.kind = 'object' AND jsonb_typeof(s.value) = 'array';
+
 CREATE OR REPLACE VIEW bot_read.quest_givers AS
 SELECT e.id AS quest_id, giver::bigint AS npc_id
 FROM entities e, jsonb_array_elements_text(

@@ -18,7 +18,7 @@ Feste, geprüfte Abfragemuster im [[Wissensgraph]]. Das Modell wählt nur Muster
 | `entity_details` | Knoten mit den wichtigsten Nachbarn pro Beziehung, Drops nach Chance |
 | `quest_chain` | Vorquests, früheste zuerst, `truncated` über der Tiefe, `cycle_in_data` bei Zyklen |
 | `material_sources` | Materialien eines Rezepts mit Händlern, Herstellung, Farmzonen nach Stück pro 100 Kills mit Stufenbereich und einzelnen NPCs mit hoher Chance |
-| `item_sources` | Dasselbe für den genannten Gegenstand selbst, etwa einen Rohstoff ohne Rezept, siehe [[ADR-025 Farmorte eines Gegenstands als eigenes Muster]] |
+| `item_sources` | Dasselbe für den genannten Gegenstand selbst, etwa einen Rohstoff ohne Rezept, siehe [[ADR-025 Farmorte eines Gegenstands als eigenes Muster]]. Dazu Zonen mit Spawnpunkten von Vorkommen, siehe [[ADR-029 Vorkommen als Spawnpunkte pro Zone]] |
 | `zone_quests` | Quests einer geprüften Zone nach Stufe, optional nur mit Gegenstand |
 | `compare_to_family` | Werte eines zähmbaren Tiers gegen wilde Tiere derselben Familie, leer bei NPCs ohne Tierwerte, Rang als Wort statt Questie-Zahl |
 
@@ -28,6 +28,7 @@ Feste, geprüfte Abfragemuster im [[Wissensgraph]]. Das Modell wählt nur Muster
 - `read_only`: Transaktion mit Leserolle, `READ ONLY`, `search_path = bot_read, public` und 2 s Zeitlimit. Genutzt vom [[GraphRunner]] und vom [[Knowledge-MCP-Server]].
 - `GraphResult`: Daten, gezählte Kantenquellen und Hinweise wie `classic`.
 - `_sources`: Händler, Herstellung und Farmorte pro Item, gemeinsam für `material_sources` und `item_sources`.
+- `gather_spots`: Spawnpunkte von Vorkommen wie Erzadern pro Zone, Truhen unter 10 % ausgenommen. Eine Zone zählt erst ab zusammen 20 Spawnpunkten (`MIN_FARM_SPAWNS`), wie bei `farm_spots`.
 - `rank_zones`: ordnet Farmzonen nach Stück pro 100 Kills, bei weniger als 5 % Abstand nach Spawns. `with_close_zones` nimmt Zonen nah an der letzten gezeigten mit, siehe [[ADR-028 Farmzonen nach Stück pro 100 Kills]].
 
 ## Farmorte

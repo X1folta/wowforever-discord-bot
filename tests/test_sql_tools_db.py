@@ -41,3 +41,21 @@ async def _run_raw(sql):
         async with conn.transaction():
             await conn.execute("SET LOCAL ROLE wowbot_reader")
             await conn.execute(sql)
+
+
+def test_object_spawns_view_counts_spawn_points_per_zone():
+    # Die View aus schema.sql als temporäre View, die echte Datenbank bleibt unberührt.
+    import re
+    from importlib import resources
+
+    import psycopg
+
+    schema = resources.files("wowbot.db").joinpath("schema.sql").read_text(encoding="utf-8")
+    body = re.search(r"CREATE OR REPLACE VIEW bot_read\.object_spawns AS\n(.*?);", schema, re.S).group(1)
+    with psycopg.connect(database_url()) as conn:
+        with conn.transaction(force_rollback=True):
+            conn.execute(f"CREATE TEMP VIEW object_spawns AS {body}")
+            rows = conn.execute("""SELECT zone, sum(spawn_points) FROM pg_temp.object_spawns
+                                   WHERE name_en = 'Mithril Deposit' GROUP BY zone ORDER BY 2 DESC LIMIT 6""").fetchall()
+    zones = dict(rows)
+    assert rows[0][0] == "Arathi Highlands" and zones["The Hinterlands"] > 100

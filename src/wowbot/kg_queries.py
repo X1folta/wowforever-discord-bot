@@ -29,6 +29,10 @@ SINGLE_NPCS = 3
 MIN_FARM_SPAWNS = 20
 # Liegen zwei Zonen näher beieinander, entscheiden die Spawns.
 FARM_TIE_SHARE = 0.05
+# Vorkommen wie Erzadern und Kräuter. Truhen liefern seltener und zählen nicht,
+# eine Zone braucht wie bei Farmzonen MIN_FARM_SPAWNS Spawnpunkte.
+GATHER_ZONES = 5
+GATHER_MIN_CHANCE = 10.0
 SINGLE_MIN_CHANCE = 25.0
 NEIGHBORS_PER_RELATION = 10
 # Vergleich der Kampfwerte nur mit Tieren ähnlicher Stufe, sonst sagt der Durchschnitt nichts.
@@ -192,6 +196,35 @@ SQL = {
         FROM singles s JOIN kg_nodes n ON n.id = s.npc JOIN kg_nodes z ON z.id = s.zone
         WHERE s.single_pos <= %(singles)s
         ORDER BY 1 DESC, 2, 3, 10
+    """,
+    # Spawnpunkte von Objekten pro Zone, summiert über alle Objekte, die das Item mit min_chance liefern.
+# Alle Zonen in Rangfolge, die Auswahl trifft with_close_zones.
+    # Questie zählt mögliche Spawnpunkte, nicht gleichzeitig aktive Vorkommen.
+    "gather_spots": """
+        WITH nodes AS (
+            SELECT e.dst AS reagent, e.src AS object, e.source, best.chance
+            FROM kg_edges e
+            CROSS JOIN LATERAL (
+                SELECT max((c->>'chance_percent')::float8) AS chance
+                FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(e.props->'chances') = 'array' THEN e.props->'chances' ELSE '[]' END) c
+            ) best
+            WHERE e.rel = 'drops' AND e.dst = ANY(%(items)s) AND e.src LIKE 'object:%%'
+              AND best.chance >= %(min_chance)s
+        ), placed AS (
+            SELECT n.*, s.dst AS zone, (s.props->>'count')::int AS spawns, s.source AS spawn_source
+            FROM nodes n JOIN kg_edges s ON s.src = n.object AND s.rel = 'spawns_in'
+        ), zones AS (
+            SELECT reagent, zone, sum(spawns)::int AS spawn_points,
+                   row_number() OVER (PARTITION BY reagent ORDER BY sum(spawns) DESC, zone) AS zone_pos
+            FROM placed GROUP BY reagent, zone HAVING sum(spawns) >= %(min_spawns)s
+        )
+        SELECT p.reagent, p.zone, z.name_en AS zone_en, z.name_de AS zone_de, zs.spawn_points, p.object,
+               o.name_en, o.name_de, p.chance, p.spawns, p.source, p.spawn_source
+        FROM placed p
+        JOIN zones zs ON zs.reagent = p.reagent AND zs.zone = p.zone
+        JOIN kg_nodes z ON z.id = p.zone JOIN kg_nodes o ON o.id = p.object
+        ORDER BY p.reagent, zs.zone_pos, p.spawns DESC, p.object
     """,
     "zone_ids": """
         SELECT id FROM kg_nodes
@@ -402,7 +435,10 @@ async def _sources(fetch: Fetch, items: list[str], faction: str, result: GraphRe
     obtain = await fetch("material_sources", {"items": items, "per_reagent": SOURCES_PER_REAGENT})
     farm = await fetch("farm_spots", {"items": items, "min_spawns": MIN_FARM_SPAWNS, "singles": SINGLE_NPCS,
                                       "single_min_chance": SINGLE_MIN_CHANCE, "faction": faction})
-    by_item: dict[str, dict] = {item: {"obtain": [], "farm_zones": [], "single_npcs": []} for item in items}
+    gather = await fetch("gather_spots", {"items": items, "min_chance": GATHER_MIN_CHANCE,
+                                          "min_spawns": MIN_FARM_SPAWNS})
+    by_item: dict[str, dict] = {item: {"obtain": [], "farm_zones": [], "single_npcs": [], "gather_zones": []}
+                                for item in items}
     for row in obtain:
         by_item[row["reagent"]]["obtain"].append({
             "way": row["way"], "id": row["source_id"], "name_en": row["name_en"], "name_de": row["name_de"],
@@ -431,6 +467,20 @@ async def _sources(fetch: Fetch, items: list[str], faction: str, result: GraphRe
             for mob in zone["mobs"]:
                 _count_sources(result, mob["sources"])
             by_item[item]["farm_zones"].append(zone)
+    gathered: dict[str, list[dict]] = {item: [] for item in items}
+    for row in gather:
+        zones = gathered[row["reagent"]]
+        if not zones or zones[-1]["zone_id"] != row["zone"]:
+            zones.append({"zone_id": row["zone"], "zone_en": row["zone_en"], "zone_de": row["zone_de"],
+                          "spawn_points": row["spawn_points"], "objects": [], "rows": []})
+        zones[-1]["objects"].append({"id": row["object"], "name_en": row["name_en"], "name_de": row["name_de"],
+                                     "chance_percent": row["chance"], "spawn_points": row["spawns"]})
+        zones[-1]["rows"].append(row)
+    for item, zones in gathered.items():
+        for zone in with_close_zones(zones, GATHER_ZONES, "spawn_points"):
+            for row in zone.pop("rows"):
+                _count_sources(result, [row["source"], row["spawn_source"]])
+            by_item[item]["gather_zones"].append(zone)
     return by_item
 
 

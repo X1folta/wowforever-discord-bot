@@ -230,6 +230,12 @@ def test_sources_header_explains_the_farm_figure_and_levels():
     assert "mob_levels" in header and "weniger als 5 %" in header
 
 
+def test_sources_header_names_spawn_points():
+    header = " ".join(GRAPH_HEADER["item_sources"].split())
+    assert "gather_zones" in header and "spawn_points" in header
+    assert "Spawnpunkte" in header and "nicht gleichzeitig" in header
+
+
 def test_existing_routes_unchanged():
     # Mit Graph-Runner laufen search, sql und both wie bisher und rufen den Graphen nie auf.
     kg = FakeKg()
