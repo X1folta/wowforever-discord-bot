@@ -12,6 +12,7 @@ STEP_LABELS = {
     "analyze": {"de": "Frage verstehen", "en": "Understanding the question"},
     "resolve_places": {"de": "Ort prüfen", "en": "Checking the place"},
     "run_sql": {"de": "Datenbank abfragen", "en": "Querying the database"},
+    "run_graph": {"de": "Zusammenhänge nachschlagen", "en": "Looking up connections"},
     "retrieve": {"de": "Suchen", "en": "Searching"},
     "generate": {"de": "Antwort schreiben", "en": "Writing the answer"},
 }

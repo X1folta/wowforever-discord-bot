@@ -42,6 +42,7 @@ from wowbot.graph import build_graph
 from wowbot.haiku import HaikuStore, format_haiku, is_due
 from wowbot.ingest.client_items import load_items
 from wowbot.items import ItemLookup, find_mentions, without_mentions
+from wowbot.kg_queries import GraphRunner
 from wowbot.links import LinkResolver
 from wowbot.llm import AnthropicLLM
 from wowbot.retrieval import Retriever
@@ -145,6 +146,7 @@ class WowBot(discord.Client):
             PlaceResolver(self.pool),
             corrections,
             self.settings.retrieval_top_k,
+            kg=GraphRunner(self.pool),
         )
         self.tree.add_command(ask_command(self))
         for command in correction_commands(

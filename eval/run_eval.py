@@ -15,6 +15,7 @@ from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
 from wowbot.db import apply_schema, configure_async
 from wowbot.graph import build_graph
+from wowbot.kg_queries import GraphRunner
 from wowbot.links import LinkResolver
 from wowbot.llm import AnthropicLLM
 from wowbot.places import PlaceResolver
@@ -80,6 +81,7 @@ async def main() -> None:
         PlaceResolver(pool),
         CorrectionStore(pool, settings.embedding_model),
         settings.retrieval_top_k,
+        kg=GraphRunner(pool),
     )
     cases = [json.loads(line) for line in (HERE / "goldset.jsonl").read_text(encoding="utf-8").splitlines()]
     results = []

@@ -8,8 +8,9 @@ from typing import Any, Protocol, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from wowbot.cards import QuestCard, facts_text, format_money
+from wowbot.kg_queries import GraphResult, InvalidGraphQuery
 from wowbot.links import LinkTarget, apply_links, clean_url, format_wiki_list, prioritize
-from wowbot.llm import LLM, GeneratedAnswer, QuestionAnalysis, SqlPlan
+from wowbot.llm import LLM, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch, ZoneInfo
 from wowbot.provenance import (
     FALLBACK,
@@ -46,6 +47,12 @@ Erkenne die Sprache der Frage. Wähle die Route:
   Tiere, Ruf durch Töten, was ein Lehrer beibringt, Itemwerte, Rezepte und Materialien, Reittiere,
   ab welcher Stufe eine Instanz betreten werden kann, Entzaubern und Angeln.
 - both, wenn beides nötig ist.
+- graph nur für diese Fragen über mehrere Schritte zu einer genannten Sache, dann mit graph:
+  quest_chain für die Questreihe oder die Vorquests einer Quest. compare_to_family für Kampfwerte
+  oder Stats eines zähmbaren Tiers als Jäger-Pet und den Vergleich mit seiner Familie.
+  material_sources dafür, woher man die Materialien eines Rezepts oder hergestellten Gegenstands
+  bekommt. Trage in entity den Namen genau wie geschrieben ein. Welche Materialien ein Rezept
+  braucht, ohne ihre Herkunft, bleibt sql.
 Erzeuge Suchanfragen auf Englisch und Deutsch mit den genannten Namen von Quests, NPCs,
 Gegenständen oder Objekten. Trage in places jeden Ort ein, auf den sich die Frage bezieht, genau
 wie geschrieben und nicht übersetzt. Personen, Quests, Gegenstände und Fraktionen wie
@@ -165,6 +172,29 @@ REFUSALS = {
 }
 MIXED_NOTICE = "Hinweis: Die deutschen Daten enthalten teilweise englische Namen oder Texte."
 SQL_SOURCE = "sql:result"
+GRAPH_SOURCE = "graph:result"
+GRAPH_SOURCES = {
+    "de": "Aus dem Wissensgraphen, Kanten aus {sources}.",
+    "en": "From the knowledge graph, edges from {sources}.",
+}
+SOURCE_LABELS = {
+    "questie": {"de": "QuestieDB", "en": "QuestieDB"}, "cmangos": {"de": "CMaNGOS", "en": "CMaNGOS"},
+    "client": {"de": "Forever-Client", "en": "Forever client"}, "wiki": {"de": "Warcraft Wiki", "en": "Warcraft Wiki"},
+    "confirmed": {"de": "Admin-Bestätigung", "en": "admin confirmation"},
+    "derived": {"de": "abgeleitet", "en": "derived"},
+}
+WILD_FAMILY_NOTE = {
+    "de": "Verglichen mit den Werten wilder Tiere derselben Familie, nicht mit gezähmten Pets.",
+    "en": "Compared with the values of wild animals of the same family, not with tamed pets.",
+}
+# Beschreibt die Daten im Kontext, damit das Modell die Felder richtig liest.
+GRAPH_HEADER = {
+    "entity_details": "Muster entity_details: Knoten mit Eigenschaften und Nachbarn, pro Beziehung die wichtigsten und total als Gesamtzahl.",
+    "quest_chain": "Muster quest_chain: before sind die Vorquests, die früheste zuerst. truncated heisst, die Kette geht über max_depth hinaus weiter.",
+    "material_sources": "Muster material_sources: Rezepte mit Materialien, count pro Herstellung, obtain nennt Händler (vendor), Herstellung (craft) und die ergiebigsten Drops mit chance_percent pro Plünderung.",
+    "zone_quests": "Muster zone_quests: Quests der Zone im Stufenbereich, rewards sind Gegenstandsbelohnungen.",
+    "compare_to_family": "Muster compare_to_family: Werte des Tiers gegen wilde Tiere derselben Familie, Kampfwerte nur gegen ähnliche Stufe (level_window), Angriffstempo gegen die ganze Familie. Classic-Werte aus CMaNGOS.",
+}
 SQL_NOTICE = {
     "de": "Ausgewertet nach den Zonen in QuestieDB. Neue Forever-Quests haben fast nie eine Zone und fehlen deshalb hier.",
     "en": "Based on QuestieDB zones. New Forever quests almost never have a zone, so they are missing here.",
@@ -256,6 +286,10 @@ class Corrections(Protocol):
     async def relevant(self, queries: list[str], lang: str) -> list[Hit]: ...
 
 
+class GraphRunnerProtocol(Protocol):
+    async def run(self, query: GraphQuery, zones: list[str]) -> GraphResult: ...
+
+
 class QueryState(TypedDict, total=False):
     question: str
     language: str
@@ -269,6 +303,8 @@ class QueryState(TypedDict, total=False):
     unknown_places: list[PlaceMatch]
     sql: str | None
     sql_rows: list[dict[str, Any]] | None
+    graph_query: GraphQuery | None
+    graph_result: GraphResult | None
     hits: list[Hit]
     facts: list[Hit]
     answer: str
@@ -309,8 +345,12 @@ def format_context(
     sql_rows: list[dict] | None = None,
     places: list[ZoneInfo] = (),
     sql: str | None = None,
+    graph: GraphResult | None = None,
 ) -> str:
     sources = []
+    if graph is not None:
+        data = json.dumps(graph.data, ensure_ascii=False, default=str)
+        sources.append(f'<source id="{GRAPH_SOURCE}">\n{GRAPH_HEADER[graph.pattern]}\nErgebnis: {data}\n</source>')
     if sql_rows is not None:
         rows = json.dumps([_readable_row(row, lang) for row in sql_rows], ensure_ascii=False, default=str)
         # Ohne die Abfrage weiss das Modell nicht, was eine nackte Zahl bedeutet.
@@ -386,6 +426,17 @@ def format_notes(
     return notes
 
 
+def graph_notes(result: GraphResult, lang: str) -> list[str]:
+    counts = sorted(result.edge_sources.items(), key=lambda item: (-item[1], item[0]))
+    labels = ", ".join(f"{SOURCE_LABELS.get(source, {}).get(lang, source)} ({count})" for source, count in counts)
+    notes = [GRAPH_SOURCES[lang].format(sources=labels)] if labels else []
+    if "wild_family" in result.notes:
+        notes.append(WILD_FAMILY_NOTE[lang])
+    if "classic" in result.notes:
+        notes.append(CLASSIC_NOTICE[lang])
+    return notes
+
+
 def low_confidence_note(reason: str, lang: str) -> str:
     reason = " ".join(reason.split())
     # Wie bei Absagen: Ein deutscher Grund passt nicht unter eine englische Antwort.
@@ -412,6 +463,7 @@ def build_graph(
     places: Places,
     corrections: Corrections,
     top_k: int,
+    kg: "GraphRunnerProtocol | None" = None,
 ):
     async def analyze(state: QueryState) -> QueryState:
         result = await llm.complete(ANALYZE_SYSTEM, state["question"], QuestionAnalysis)
@@ -426,6 +478,8 @@ def build_graph(
             "hits": [],
             "sql": None,
             "sql_rows": None,
+            "graph_query": result.parsed.graph if result.parsed.route == "graph" else None,
+            "graph_result": None,
             "input_tokens": result.input_tokens,
             "output_tokens": result.output_tokens,
         }
@@ -449,8 +503,8 @@ def build_graph(
             "unknown_places": [match for match in matches if not match.zone],
             "part_names": [name for match in matches if match.is_part for name in (match.mentioned, match.name)],
             "place_notes": notes,
-            # Reine SQL-Fragen brauchen keine Ortsbeschreibung, die Suche kennt Orte sonst gar nicht.
-            "place_infos": [] if state["route"] == "sql" else [await places.describe(zone) for zone in zones],
+            # Reine SQL- und Graph-Fragen brauchen keine Ortsbeschreibung, die Suche kennt Orte sonst gar nicht.
+            "place_infos": [] if state["route"] in ("sql", "graph") else [await places.describe(zone) for zone in zones],
         }
 
     async def run_sql(state: QueryState) -> QueryState:
@@ -494,6 +548,18 @@ def build_graph(
             prompt = base + "\n\nBisherige Versuche:\n" + "\n\n".join(errors)
         return {"input_tokens": input_tokens, "output_tokens": output_tokens}
 
+    async def run_graph(state: QueryState) -> QueryState:
+        try:
+            result = await kg.run(state["graph_query"], state.get("zones") or [])
+        except InvalidGraphQuery as error:
+            log.info("Graph-Abfrage abgelehnt: %s", error)
+            return {}
+        except Exception:
+            # Etwa Zeitlimit: Die Suche ist dann der zweite Weg, wie bei SQL.
+            log.exception("Graph-Abfrage fehlgeschlagen")
+            return {}
+        return {} if result.empty else {"graph_result": result}
+
     async def retrieve(state: QueryState) -> QueryState:
         found = await searcher.search(state["queries"], state["language"], top_k)
         known = {hit.key for hit in state.get("hits") or []}
@@ -501,13 +567,14 @@ def build_graph(
 
     async def generate(state: QueryState) -> QueryState:
         lang, rows = state["language"], state.get("sql_rows")
+        graph_result = state.get("graph_result")
         hits = (state.get("facts") or []) + state["hits"]
         place_notes = state.get("place_notes") or []
         infos = state.get("place_infos") or []
         place_hint = "".join(f"Hinweis zum Ort: {note}\n" for note in place_notes)
         result = await llm.complete(
             ANSWER_SYSTEM.format(language=LANGUAGE_NAMES[lang]),
-            f"{format_context(hits, lang, rows, infos, state.get('sql'))}\n\n{place_hint}Frage: {state['question']}",
+            f"{format_context(hits, lang, rows, infos, state.get('sql'), graph_result)}\n\n{place_hint}Frage: {state['question']}",
             GeneratedAnswer,
         )
         tokens = {
@@ -521,8 +588,9 @@ def build_graph(
         used_facts = [hit for hit in cited_hits if hit.kind == "fact"]
         used_sql = rows is not None and SQL_SOURCE in cited
         used_places = [info for info in infos if place_key(info) in cited]
+        used_graph = graph_result is not None and GRAPH_SOURCE in cited
         # Eine Antwort ohne belegbare Quelle gilt als nicht beantwortet.
-        if not result.parsed.answerable or not (used or used_facts or used_sql or used_places):
+        if not result.parsed.answerable or not (used or used_facts or used_sql or used_places or used_graph):
             reason = result.parsed.missing.strip().replace("deinen Daten", "meinen Daten")
             # Der Prompt ist deutsch, das Modell begründet englische Absagen teils trotzdem deutsch.
             if lang == "en" and GERMAN_WORDS.search(reason):
@@ -538,6 +606,8 @@ def build_graph(
         text = result.parsed.answer.strip().replace("deinen Daten", "meinen Daten")
         answer = apply_links(text, targets, lang)
         notes = format_notes(used, targets, lang, has_card, state["sql"] if used_sql else None)
+        if used_graph:
+            notes = graph_notes(graph_result, lang) + notes
         if used_sql or used_places:
             notes = place_notes + notes
         if used_facts:
@@ -554,6 +624,9 @@ def build_graph(
         sources += [{"kind": "fact", "id": hit.id} for hit in used_facts]
         if used_sql:
             sources.append({"kind": "sql", "query": state["sql"]})
+        if used_graph:
+            sources.append({"kind": "graph", "pattern": graph_result.pattern,
+                            "edge_sources": dict(graph_result.edge_sources)})
         return {
             "answered": True,
             "answer": "\n\n".join(
@@ -571,10 +644,23 @@ def build_graph(
         text = unknown_place_text(state["unknown_places"], state["language"])
         return {"answered": False, "answer": text, "sources": [], "card": None}
 
+    def graph_ready(state: QueryState) -> bool:
+        return state["route"] == "graph" and kg is not None and state.get("graph_query") is not None
+
     def after_analyze(state: QueryState) -> str:
+        if state["route"] == "graph" and not graph_ready(state):
+            # Ohne Muster oder Runner bleibt nur die Suche.
+            return "retrieve"
+        if state["route"] == "graph" and not state["places"]:
+            return "run_graph"
         return "retrieve" if state["route"] == "search" and not state["places"] else "resolve_places"
 
     def after_places(state: QueryState) -> str:
+        if state["route"] == "graph":
+            # Wie bei SQL: Ein unbekannter Ort darf nie zu einer geratenen Zone führen.
+            if state["graph_query"].pattern == "zone_quests" and state["unknown_places"]:
+                return "refuse_place"
+            return "run_graph"
         if state["route"] == "search":
             return "retrieve"
         # Ein unbekannter Ort darf nie zu SQL auf einer geratenen Zone führen.
@@ -588,9 +674,13 @@ def build_graph(
             return "retrieve"
         return "generate"
 
+    def after_graph(state: QueryState) -> str:
+        return "generate" if state.get("graph_result") is not None else "retrieve"
+
     def after_retrieve(state: QueryState) -> str:
         found = (
             state["hits"] or state.get("sql_rows") is not None or state.get("place_infos") or state.get("facts")
+            or state.get("graph_result") is not None
         )
         return "generate" if found else "refuse"
 
@@ -599,12 +689,14 @@ def build_graph(
     graph.add_node("resolve_places", resolve_places)
     graph.add_node("refuse_place", refuse_place)
     graph.add_node("run_sql", run_sql)
+    graph.add_node("run_graph", run_graph)
     graph.add_node("retrieve", retrieve)
     graph.add_node("generate", generate)
     graph.add_node("refuse", refuse)
     graph.add_edge(START, "analyze")
-    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "resolve_places"])
-    graph.add_conditional_edges("resolve_places", after_places, ["run_sql", "retrieve", "refuse_place"])
+    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "resolve_places", "run_graph"])
+    graph.add_conditional_edges("resolve_places", after_places, ["run_sql", "retrieve", "refuse_place", "run_graph"])
+    graph.add_conditional_edges("run_graph", after_graph, ["generate", "retrieve"])
     graph.add_conditional_edges("run_sql", after_sql, ["retrieve", "generate"])
     graph.add_conditional_edges("retrieve", after_retrieve, ["generate", "refuse"])
     graph.add_edge("generate", END)

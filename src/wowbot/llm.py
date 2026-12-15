@@ -9,11 +9,23 @@ from pydantic import BaseModel, Field
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
 
+class GraphQuery(BaseModel):
+    """Festes Abfragemuster im Wissensgraphen. Der Code prüft alle Werte, bevor etwas ausgeführt wird."""
+
+    pattern: Literal["entity_details", "quest_chain", "material_sources", "zone_quests", "compare_to_family"]
+    entity: str = Field(default="", description="Name der Quest, des NPCs, Items oder Rezepts genau wie geschrieben")
+    entity_type: Literal["any", "npc", "quest", "item", "spell", "object"] = "any"
+    level_min: int | None = Field(default=None, description="Nur zone_quests: niedrigste Queststufe")
+    level_max: int | None = Field(default=None, description="Nur zone_quests: höchste Queststufe")
+    reward: Literal["any", "item"] = Field(default="any", description="Nur zone_quests: item für Gegenstandsbelohnung")
+    max_depth: int = Field(default=15, description="Nur quest_chain: höchstens 15 Schritte")
+
+
 class QuestionAnalysis(BaseModel):
     language: Literal["de", "en"] = Field(description="Sprache der Frage, im Zweifel en")
-    route: Literal["search", "sql", "both"] = Field(
+    route: Literal["search", "sql", "both", "graph"] = Field(
         description="sql für Zählen, Filtern, Listen, Rangfolgen, Zufall; search für Einzelheiten zu "
-        "genannten Dingen; both wenn beides nötig ist"
+        "genannten Dingen; both wenn beides nötig ist; graph für die im Prompt genannten Fragen über mehrere Schritte"
     )
     search_queries: list[str] = Field(
         description="Ein bis drei Suchanfragen auf Englisch und Deutsch, mit vollständigen Namen"
@@ -22,6 +34,7 @@ class QuestionAnalysis(BaseModel):
         default_factory=list,
         description="Orte, auf die sich die Frage bezieht, genau wie geschrieben und nicht übersetzt",
     )
+    graph: GraphQuery | None = Field(default=None, description="Nur bei route graph")
 
 
 class SqlPlan(BaseModel):
