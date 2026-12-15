@@ -42,7 +42,7 @@
 {"id": "syn-21", "origin": "synthetic", "question": "Wie viele Kochquests gibt es?", "route": ["sql", "both"], "sql_contains": ["quest_professions", "cooking"], "contains_sql_count": "SELECT count(*) FROM bot_read.quest_professions WHERE profession = 'cooking'"}
 {"id": "syn-22", "origin": "synthetic", "question": "Wie viele Quests in Westfall sind nur für die Allianz?", "route": ["sql", "both"], "sql_contains": ["faction", "alliance", "Westfall"]}
 {"id": "real-22", "origin": "real", "question": "give me a quest that gives me 400 experience", "route": ["sql", "both"], "refusal_open": true, "not_contains": ["meinen Daten", "Erfahrung", "fehlt"]}
-{"id": "wiki-01", "origin": "synthetic", "question": "Was ist Zephras Isle?", "contains": ["Skyborne"]}
+{"id": "wiki-01", "origin": "synthetic", "question": "Was ist Zephras Isle?", "contains": [["Skyborne", "Himmelsgeboren"]]}
 {"id": "wiki-02", "origin": "synthetic", "question": "Was ist World of Warcraft: Forever?", "contains": ["2026"]}
 {"id": "wiki-03", "origin": "synthetic", "question": "Welche neuen Zonen gibt es in Forever?", "contains": ["Zephras"]}
 {"id": "wiki-04", "origin": "real", "question": "Welche Klassen gibt es?", "not_contains": ["Todesritter", "Dämonenjäger", "Rufer", "dreizehn"], "contains": [["Hexenmeister", "Warlock"]]}
@@ -50,7 +50,7 @@
 {"id": "wiki-06", "origin": "real", "question": "Was ist der Geschmolzene Kern?", "contains": ["Ragnaros"], "not_contains": ["ueber", "fuer"]}
 {"id": "wiki-07", "origin": "real", "question": "Was ist Sulfuras?", "contains": ["Ragnaros"], "not_contains": ["Todesritter", "Rufer", "Erfolg"]}
 {"id": "lore-01", "origin": "real", "question": "Wer war vor Anduin Wrynn König von Stormwind?", "contains": ["Varian"], "not_contains": ["Shadowlands", "Legion"]}
-{"id": "lore-02", "origin": "synthetic", "question": "Wer ist Thrall?", "contains_any": {"min": 2, "facts": [["Durotan"], ["Kriegshäuptling", "Warchief"], ["Orgrimmar"], ["Durnholde"], ["Schicksalshammer", "Doomhammer"]]}, "not_contains": ["Shadowlands", "Cataclysm", "Garrosh"]}
+{"id": "lore-02", "origin": "synthetic", "question": "Wer ist Thrall?", "contains_any": {"min": 2, "facts": [["Durotan"], ["Kriegshäuptling", "Warchief"], ["Orgrimmar"], ["Durnholde"], ["Schicksalshammer", "Doomhammer"], ["Frostwolf"]]}, "not_contains": ["Shadowlands", "Cataclysm", "Garrosh"]}
 {"id": "lore-03", "origin": "synthetic", "question": "Wer ist Ragnaros?", "contains_any": {"min": 2, "facts": [["Blackrock", "Schwarzfels"], ["Feuerlande", "Firelands"], ["Geschmolzener Kern", "Molten Core"], ["Feuerfürst", "Feuerlord", "Firelord"], ["Elementarfürst", "Elementarlord", "Elemental Lord"]]}, "not_contains": ["Deathwing", "N'Zoth"]}
 {"id": "lore-04", "origin": "synthetic", "question": "Wer ist Bolvar Fordragon?", "contains_any": {"min": 2, "facts": [["Stormwind", "Sturmwind"], ["Regent"], ["Paladin"], ["Hochlord", "Highlord"]]}, "not_contains": ["Lich King", "Lichkönig", "Shadowlands"]}
 {"id": "real-23", "origin": "real", "question": "Wie selten droppt Pyrite?", "route": ["sql", "both"], "sql_contains": ["drop_chances"], "refusal_open": true, "not_contains": ["0,3 %"]}

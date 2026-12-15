@@ -28,8 +28,11 @@ tags:
 | graph-08 | Welches seltene Pet im Schlingendorntal hat die besten Werte für den Jäger? | bleibt sql ohne Namen, Kurmokk |
 
 - graph-03, graph-06, graph-07 und graph-08 sichern die Grenze: Listen, Dropchancen, Ruf farmen und Pet-Fragen ohne Namen sollen nicht in den Graphen rutschen. graph-07 und graph-08 kamen dazu, nachdem im ersten Lauf pack-07 (Ruf farmen) an die Suche und real-25 (Bären-Pet ohne Namen) an `compare_to_family` ging.
+- Die offenen Punkte aus Version 2 gleich mit, nach den Regeln aus [[ADR-014 Goldset-Prüfungen mit Alternativen]]: wiki-01 akzeptiert neben „Skyborne“ den Wortstamm „Himmelsgeboren“, belegt in `client_names` (Fraktionen 2794 und 2795, Skill 2980), damit auch gebeugte Formen treffen. lore-02 zählt „Frostwolf“ als weiteren Fakt, die Schreibweise ist im Deutschen gleich.
 - graph-01 prüft wie wiki-01 nur den Wortstamm „Verwüstete“, damit auch gebeugte Formen wie „in den Verwüsteten Landen“ treffen, siehe [[ADR-014 Goldset-Prüfungen mit Alternativen]].
 - `GOLDSET_VERSION` steigt auf 3. Ältere Läufe werden nicht neu bewertet, `compare.py` warnt beim Vergleich über Versionen.
+
+Geänderte Fälle: wiki-01, lore-02.
 
 **Folgen:** Ein Lauf zeigt jetzt, ob das echte Modell die Route `graph` wählt, nicht nur, ob der Ablauf danach funktioniert. `compare.py` listet die neuen Kennzahlen mit.
 
