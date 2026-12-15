@@ -11,8 +11,8 @@ Jede Notiz trägt Tags aus diesen Gruppen. In Obsidian lassen sie sich in der Ta
 |---|---|---|
 | `typ/` | `datei`, `klasse`, `konzept`, `entscheidung`, `ablauf`, `lehre`, `uebersicht`, `interview` | Art der Notiz |
 | `schicht/` | `ingest`, `abfrage`, `discord`, `daten`, `betrieb`, `eval` | Bereich im System |
-| `thema/` | `rag`, `llm`, `sql`, `sicherheit`, `async`, `tests`, `lizenz` | Technisches Thema |
-| `meilenstein/` | `m0`, `m1`, `m2` | Wann der Baustein entstand |
+| `thema/` | `rag`, `llm`, `sql`, `sicherheit`, `async`, `tests`, `lizenz`, `graph` | Technisches Thema |
+| `meilenstein/` | `m0` bis `m5` | Wann der Baustein entstand |
 
 ## Beispiele
 - Alles zur Sicherheit: `tag:#thema/sicherheit`

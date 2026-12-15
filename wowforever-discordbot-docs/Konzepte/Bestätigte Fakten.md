@@ -17,3 +17,6 @@ Menschen können den Bot korrigieren, ohne dass ein Nutzer ihn manipulieren kann
 4. Der Fakt gilt sofort auf allen Routen und geht anderen Quellen vor. Die Antwort weist ihn aus.
 
 Bestätigte Aussagen liegen in `confirmed_facts`, siehe [[corrections.py]] und [[commands.py]].
+
+## Bezug auf eine Entität
+`/bestaetigen` und `/korrektur` haben den optionalen Parameter `entitaet`, etwa `npc:10200`. Der Bot prüft Form und Existenz im Graphen und speichert ihn in `confirmed_facts.entity_id`. Nur solche Fakten werden im [[Wissensgraph]] Knoten `fact:<id>` mit einer Kante `describes`, siehe [[ADR-020 Quellenvorrang und Herkunft pro Zeile]].

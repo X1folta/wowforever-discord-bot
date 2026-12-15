@@ -15,11 +15,13 @@ Herz der Abfrage, siehe [[Abfrage-Ablauf]] und [[LangGraph-Zustandsgraph]].
 
 - Zustand: [[QueryState]]
 - Schnittstellen: `Searcher`, `Linker`, `Carder`, `SqlExecutor`, siehe [[Protocol-Schnittstellen]]
-- Knoten in `build_graph`: `analyze`, `run_sql`, `retrieve`, `generate`, `refuse`
-- Router: `after_analyze`, `after_sql`, `after_retrieve`
+- Knoten in `build_graph`: `analyze`, `resolve_places`, `run_sql`, `run_graph`, `retrieve`, `generate`, `refuse`
+- Router: `after_analyze`, `after_places`, `after_sql`, `after_graph`, `after_retrieve`
+- `run_graph`: führt eine [[GraphQuery]] über den [[GraphRunner]] aus. Ungültige Werte, Fehler und leere Ergebnisse führen auf die bisherigen Routen zurück, siehe [[ADR-022 Feste Graph-Muster statt freier Abfragen]]. `GRAPH_HEADER` beschreibt pro Muster die Felder für das Modell.
 - Hilfen: `format_context`, `format_notes`, `small_text`, `_readable_places`
 
 Regeln, die im Code statt im Prompt liegen:
 - Ohne belegte Quelle wird abgesagt.
 - Karte nur, wenn die wichtigste Quelle eine Quest ist.
 - Scheitert SQL zweimal, bleibt die Suche als zweiter Weg.
+- Eine Antwort aus dem Graphen nennt die Quellen der benutzten Kanten, in der Sprache der Frage. Ohne zitiertes Graph-Ergebnis gilt sie als unbelegt.

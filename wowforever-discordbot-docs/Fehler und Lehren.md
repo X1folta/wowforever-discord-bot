@@ -36,6 +36,11 @@ Echte Fehler aus der Entwicklung. Jeweils nach dem Muster Situation, Ursache, L�
 | GPU langsamer als CPU gemessen | Ungleiche Textmengen im Test, vermutlich auch die Grafik im Prozessor statt der 7900 XTX | Gleiche Texte, `device_id` fest | Benchmarks nur mit gleicher Last vergleichen |
 | Ingest brach scheinbar ein | Nicht die GPU, sondern die ersten Schreibvorgänge in die Datenbank | Zeiten getrennt protokolliert | Erst messen, dann die Ursache benennen |
 | Interne Klammern in Antworten | Suchtext-Format wurde wörtlich übernommen | Umformatieren beim Kontextaufbau, kein Neu-Embedding | Trenne Speicherformat und Anzeige |
+| „Rakshiri“ nicht gefunden | Namen mit Apostroph passten nur mit genau demselben Zeichen, betroffen waren Text-to-SQL, Orte, Items und Volltext | `name_key` in Python und SQL, siehe [[names.py]] | Schreibweisen sind Daten, keine Tippfehler |
+| `NOT ILIKE` wurde beim Umschreiben positiv | sqlglot speichert die Verneinung als Eigenschaft am Vergleich | Verneinung um den ganzen neuen Ausdruck, Test ergänzt | Beim Umschreiben von SQL jede Form einzeln testen |
+| `similarity` fehlte im Text-to-SQL | `search_path` nur auf `bot_read`, pg_trgm liegt in `public`, `unaccent` war gar nicht installiert | `search_path = bot_read, public`, `unaccent` aus der Liste, Datenbanktest für jede erlaubte Funktion | Eine Erlaubnisliste ohne Test gegen die echte Datenbank ist eine Behauptung |
+| Absturz bei negativen Vorquest-IDs | Questie kennzeichnet in `preQuestGroup` Pflichtquests ohne `exclusiveTo`-Prüfung mit negativem Vorzeichen | `abs()` und Merkmal an der Kante, siehe [[ingest-graph.py]] | Feldbedeutung im Quellcode der Quelle nachlesen |
+| Stadtbewohner als Farmziel | Erster Filter las Questies `friendlyToFaction` als „freundlich“, dort stehen aber auch neutrale Tiere als `AH` | Regeln aus CMaNGOS mit Fraktionen des Clients, siehe [[ADR-024 Angreifbarkeit aus Fraktionsdaten]] | Ein Feldname ist keine Definition, Spielmechanik im Code des Servers prüfen |
 
 ## Prozessfehler
 Claude führte einmal Rebuilds ohne Rückfrage aus. Seitdem gilt: Deploys macht der Nutzer, Änderungen an Containern nur nach Freigabe.

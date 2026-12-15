@@ -21,13 +21,19 @@ Definiert in [[schema.sql]].
 | `checkpoint*` | Zustand des Verwalter-Graphen, angelegt von `langgraph-checkpoint-postgres`, siehe [[Freigabe mit Interrupt]] |
 | `feedback` | 👍 und 👎 pro Antwort und Nutzer |
 | `reports`, `report_votes` | Meldungen und wer sie gemeldet hat, siehe [[Bestätigte Fakten]] |
-| `confirmed_facts` | Von Admins bestätigte Aussagen |
+| `confirmed_facts` | Von Admins bestätigte Aussagen, optional mit `entity_id` auf einen Graph-Knoten |
+| `kg_nodes`, `kg_edges` | [[Wissensgraph]] mit `source`, `trust`, `updated_at`, `source_version` pro Zeile, siehe [[Herkunft und Vertrauen]] |
+| `kg_skipped` | Kanten mit fehlendem Endpunkt, mit Grund und Lauf |
+| `client_faction_templates`, `client_factions` | Fraktionen des Forever-Clients für die [[Angreifbarkeit nach Fraktion]] |
 
 ## Views in `bot_read`
 `quests`, `npcs`, `items`, `objects`, `quest_givers`, `quest_rewards`, `item_drops`, `quest_classes`, `quest_professions`, `quest_reward_details`. Nur diese sieht Text-to-SQL, Grund: [[Text-to-SQL-Absicherung]].
 
+`kg_nodes` und `kg_edges` liegen ebenfalls in `bot_read`, aber nur für den [[GraphRunner]] und den [[Knowledge-MCP-Server]]. Text-to-SQL ist für sie gesperrt. Die Funktion `bot_read.name_key` gleicht Apostrophe aus, siehe [[names.py]].
+
 ## Indizes
 - HNSW auf `embedding` für Vektorsuche
 - GIN auf `fts` für Volltext
-- GIN mit Trigrammen auf den Namen für Tippfehler
+- GIN mit Trigrammen auf den Namen für Tippfehler, auch über `name_key`
+- Primärschlüssel `(src, rel, dst, source)` und `kg_edges_dst (dst, rel)` für Kanten in beide Richtungen, siehe [[ADR-021 Wissensgraph in Postgres]]
 - `agent_runs (requested_by, created_at)` für das Tagesbudget, Teilindex auf offene Vorschläge

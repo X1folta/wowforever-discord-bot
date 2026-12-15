@@ -18,4 +18,6 @@ Lädt Fliesstext über die MediaWiki-API, zerlegt ihn in Abschnitte und bettet i
 - `GpuEncoder`: nutzt ONNX Runtime direkt, `optimum-onnx` passt nicht zu sentence-transformers 6
 - `embed_and_store`: überspringt unveränderte Revisionen und läuft nach einem Abbruch weiter
 
+`--rare-pets` lädt nur die Wiki-Seiten seltener zähmbarer Tiere (zähmbar laut CMaNGOS, Rang selten oder selten Elite), etwa Rak'shiri. Erster Lauf: 65 Seiten, 185 Abschnitte.
+
 Wiki-Abschnitte liegen als Art `wiki` in `entities` und `chunks`, damit Suche und Links unverändert funktionieren.
