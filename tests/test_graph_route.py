@@ -222,6 +222,14 @@ def test_item_sources_result_reaches_the_model():
     assert result["sources"][0]["pattern"] == "item_sources"
 
 
+def test_sources_header_explains_the_farm_figure_and_levels():
+    header = " ".join(GRAPH_HEADER["item_sources"].split())
+    assert "per_100_kills" in header and "expected_per_round" not in header
+    assert ("Die Zahl sagt, wie viele Stück du im Schnitt pro 100 Kills an diesen Mobs bekommst. Zonen, in denen "
+            "sie zusammen seltener als 20-mal stehen, zählen nicht.") in header
+    assert "mob_levels" in header and "weniger als 5 %" in header
+
+
 def test_existing_routes_unchanged():
     # Mit Graph-Runner laufen search, sql und both wie bisher und rufen den Graphen nie auf.
     kg = FakeKg()

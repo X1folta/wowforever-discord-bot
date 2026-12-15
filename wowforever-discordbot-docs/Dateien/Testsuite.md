@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-528 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+534 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -17,7 +17,7 @@ tags:
 | `test_names.py` | Apostroph-Varianten, gleiche Regel in Python und SQL, Umschreiben von `ILIKE` inklusive `NOT`, `ESCAPE` und Platzhaltern |
 | `test_kg.py` | IDs, Beziehungen, Vertrauen, Vorrang, CHECK-Regeln gleich mit dem Code, `source_version` |
 | `test_graph_ingest.py` | stabile IDs, Idempotenz, eine Kante pro Quelle, Vorrang, Pet-Werte, Quellversion, `kg_skipped`, `attackable_by` |
-| `test_kg_queries.py` | Muster mit Attrappen, Prüfung der Werte, Farmzonen nach Ertrag, Farmorte eines Gegenstands selbst |
+| `test_kg_queries.py` | Muster mit Attrappen, Prüfung der Werte, Farmzonen nach Stück pro 100 Kills, Gleichstand nach Spawns, Farmorte eines Gegenstands selbst |
 | `test_factions.py` | Angreifbarkeit mit echten Zeilen aus dem Forever-Client, Loader |
 | `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
 | `test_links.py`, `test_cards.py` | Verlinkung, Questbox, Fakten, Geld |
