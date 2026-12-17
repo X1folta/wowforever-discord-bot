@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-554 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+563 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -22,10 +22,11 @@ tags:
 | `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
 | `test_links.py`, `test_cards.py` | Verlinkung, Questbox, Fakten, Geld |
 | `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet` |
+| `test_graph_update.py` | Statuswechsel der Graph-Updates, gleiche Liste wie der Trigger |
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
 
 ## Datenbanktests
-Mit `@pytest.mark.db` markiert, laufen gegen die lokale Datenbank aus `DATABASE_URL`: `test_kg_queries_db.py`, `test_sql_tools_db.py`, `test_mcp_server_db.py`. Sie prüfen SQL, das nur Postgres ausführen kann, etwa rekursive Ketten, die Leserolle und jede erlaubte Funktion im Text-to-SQL. Die View `object_spawns` läuft als temporäre View aus `schema.sql`, damit der Test vor dem Einspielen des Schemas funktioniert. Temporäre Tabellen verdecken die echten, jede Transaktion wird zurückgerollt. Ohne Datenbank überspringt `tests/conftest.py` sie mit einem Hinweis.
+Mit `@pytest.mark.db` markiert, laufen gegen die lokale Datenbank aus `DATABASE_URL`: `test_kg_queries_db.py`, `test_sql_tools_db.py`, `test_mcp_server_db.py`, `test_graph_update_db.py`. Sie prüfen SQL, das nur Postgres ausführen kann, etwa rekursive Ketten, die Leserolle und jede erlaubte Funktion im Text-to-SQL. Die View `object_spawns` läuft als temporäre View aus `schema.sql`, damit der Test vor dem Einspielen des Schemas funktioniert. Temporäre Tabellen verdecken die echten, jede Transaktion wird zurückgerollt. Ohne Datenbank überspringt `tests/conftest.py` sie mit einem Hinweis.
 
 ```bash
 pytest -m db          # nur Datenbanktests

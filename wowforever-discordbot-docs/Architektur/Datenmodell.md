@@ -24,6 +24,7 @@ Definiert in [[schema.sql]].
 | `confirmed_facts` | Von Admins bestätigte Aussagen, optional mit `entity_id` auf einen Graph-Knoten |
 | `kg_nodes`, `kg_edges` | [[Wissensgraph]] mit `source`, `trust`, `updated_at`, `source_version` pro Zeile, siehe [[Herkunft und Vertrauen]] |
 | `kg_skipped` | Kanten mit fehlendem Endpunkt, mit Grund und Lauf |
+| `ingest_runs` | Ein Eintrag pro Graph-Update mit Status, Quellversionen vorher und nachher, Zeilen und Differenzen, Goldset-Ergebnis, Kosten und Freigeber, siehe [[ADR-032 Graph lokal bauen und auf dem Server freigeben]] |
 | `client_faction_templates`, `client_factions` | Fraktionen des Forever-Clients für die [[Angreifbarkeit nach Fraktion]] |
 
 ## Views in `bot_read`

@@ -661,3 +661,45 @@ SELECT id, type, name_en, name_de, props, source, source_ref, updated_at, trust,
 CREATE OR REPLACE VIEW bot_read.kg_edges AS
 SELECT src, rel, dst, props, source, updated_at, trust, source_version FROM kg_edges;
 GRANT SELECT ON bot_read.kg_nodes, bot_read.kg_edges TO wowbot_reader;
+
+-- Graph-Updates (ADR-032)
+-- Ein Lauf pro eingespieltem Graph-Dump: geprüft in Schattentabellen, angewendet erst nach Freigabe durch einen Admin.
+CREATE TABLE IF NOT EXISTS ingest_runs (
+    id              bigserial PRIMARY KEY,
+    status          text NOT NULL DEFAULT 'running'
+                    CHECK (status IN ('running', 'held', 'approved', 'applied', 'rejected', 'rolled_back', 'failed')),
+    started_at      timestamptz NOT NULL DEFAULT now(),
+    finished_at     timestamptz,
+    dump            text,
+    -- Quellversionen aus dem Manifest des Dumps, vorher aus dem zuletzt angewendeten Lauf.
+    versions_before jsonb NOT NULL DEFAULT '{}',
+    versions_after  jsonb NOT NULL DEFAULT '{}',
+    -- Zeilen und Differenzen pro Tabelle, Ergebnis der Goldset-Prüfung.
+    counts          jsonb NOT NULL DEFAULT '{}',
+    goldset         jsonb,
+    cost_usd        numeric(12, 6) NOT NULL DEFAULT 0,
+    -- Discord-ID des Admins, bleibt intern.
+    decided_by      bigint,
+    decided_at      timestamptz,
+    detail          text
+);
+-- Sperre gegen parallele Läufe: höchstens ein offener Lauf.
+CREATE UNIQUE INDEX IF NOT EXISTS ingest_runs_one_open ON ingest_runs ((true))
+    WHERE status IN ('running', 'held', 'approved');
+
+CREATE OR REPLACE FUNCTION ingest_runs_check_status() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.status <> 'running' THEN
+            RAISE EXCEPTION 'Ein Lauf beginnt mit running, nicht mit %', NEW.status;
+        END IF;
+    ELSIF NEW.status IS DISTINCT FROM OLD.status AND (OLD.status, NEW.status) NOT IN (
+            ('running', 'held'), ('running', 'failed'), ('held', 'approved'), ('held', 'rejected'),
+            ('approved', 'applied'), ('approved', 'failed'), ('applied', 'rolled_back')) THEN
+        RAISE EXCEPTION 'Statuswechsel % -> % nicht erlaubt', OLD.status, NEW.status;
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE OR REPLACE TRIGGER ingest_runs_status BEFORE INSERT OR UPDATE OF status ON ingest_runs
+    FOR EACH ROW EXECUTE FUNCTION ingest_runs_check_status();
