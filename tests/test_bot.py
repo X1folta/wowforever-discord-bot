@@ -47,7 +47,8 @@ def _commands(store=None, threshold=2):
 def test_admin_commands_are_hidden_and_report_is_open_to_everyone():
     commands = _commands()
     assert commands["melden"].default_permissions is None
-    for name in ("meldungen", "bestaetigen", "ablehnen", "korrektur", "fakten", "fakt_entfernen"):
+    for name in ("meldungen", "bestaetigen", "ablehnen", "korrektur", "fakten", "fakt_entfernen", "drift",
+                 "fakt_behalten"):
         assert commands[name].default_permissions.administrator is True
         assert commands[name].guild_only is True
 
@@ -227,3 +228,34 @@ def test_owner_backfill_uses_the_guild_and_leaves_unknown_members_empty():
     guild.fetch_member = fetch_member
     assert asyncio.run(backfill_owners(store, member_names(guild))) == (1, 1)
     store.set_owner.assert_awaited_once_with(1, "Heil Hilde")
+
+
+def test_drift_lists_open_review_tasks():
+    store, interaction = MagicMock(), _interaction(True)
+    store.open_drift = AsyncMock(return_value=[(5, "npc:1", "changed", "Rak'shiri ist eine Katze"),
+                                               (6, "npc:9", "missing", "Gibt es nur in Forever")])
+    asyncio.run(_commands(store)["drift"].callback(interaction))
+    text = interaction.followup.send.await_args.args[0]
+    assert "#5" in text and "npc:1" in text and "geändert" in text
+    assert "#6" in text and "fehlt" in text and "/fakt_behalten" in text and "/fakt_entfernen" in text
+
+
+def test_keep_fact_closes_its_review_tasks():
+    store, interaction = MagicMock(), _interaction(True)
+    store.keep_fact = AsyncMock(side_effect=[1, 0])
+    command = _commands(store)["fakt_behalten"]
+    asyncio.run(command.callback(interaction, 5))
+    store.keep_fact.assert_awaited_with(5, 7)
+    assert "Fakt #5 bleibt" in interaction.followup.send.await_args.args[0]
+    asyncio.run(command.callback(interaction, 5))
+    assert "keine offene Prüfaufgabe" in interaction.followup.send.await_args.args[0]
+    store.keep_fact = AsyncMock()
+    asyncio.run(command.callback(_interaction(False), 5))
+    store.keep_fact.assert_not_called()
+
+
+def test_withdrawing_a_fact_names_the_admin():
+    store, interaction = MagicMock(), _interaction(True)
+    store.remove_fact = AsyncMock(return_value=True)
+    asyncio.run(_commands(store)["fakt_entfernen"].callback(interaction, 5))
+    store.remove_fact.assert_awaited_once_with(5, 7)

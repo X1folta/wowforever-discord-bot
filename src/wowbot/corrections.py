@@ -58,6 +58,25 @@ SET_OWNER_SQL = "UPDATE confirmed_facts SET author_name = %s WHERE id = %s AND a
 NODE_EXISTS_SQL = "SELECT 1 FROM kg_nodes WHERE id = %s"
 LIST_FACTS_SQL = "SELECT id, statement FROM confirmed_facts WHERE active ORDER BY id"
 REMOVE_FACT_SQL = "UPDATE confirmed_facts SET active = false WHERE id = %s AND active RETURNING id"
+# Prüfaufgaben aus kg_drift, nur aus Läufen, die zur Freigabe stehen oder angewendet sind. Pro Fakt der neueste.
+OPEN_DRIFT_SQL = """
+    SELECT DISTINCT ON (d.fact_id) d.fact_id, d.entity_id, d.kind, f.statement
+    FROM kg_drift d
+    JOIN confirmed_facts f ON f.id = d.fact_id
+    JOIN ingest_runs r ON r.id = d.run_id
+    WHERE d.decision IS NULL AND d.kind <> 'unchanged' AND f.active AND r.status IN ('held', 'applied')
+    ORDER BY d.fact_id, d.run_id DESC
+"""
+DECIDE_DRIFT_SQL = """
+    UPDATE kg_drift SET decision = %(decision)s, decided_by = %(admin)s, decided_at = now()
+    WHERE fact_id = %(fact)s AND decision IS NULL AND kind <> 'unchanged'
+"""
+# Ein zurückgenommener Fakt verschwindet sofort aus dem Graphen, nicht erst beim nächsten Update.
+DROP_FACT_NODE_SQL = (
+    "DELETE FROM kg_edges WHERE src = %(node)s",
+    "DELETE FROM kg_skipped WHERE src = %(node)s",
+    "DELETE FROM kg_nodes WHERE id = %(node)s",
+)
 # MATERIALIZED, damit Postgres alle Fakten bewertet und keine durch einen Index verliert.
 RELEVANT_FACTS_SQL = """
     WITH active AS MATERIALIZED (SELECT id, statement, embedding FROM confirmed_facts WHERE active)
@@ -160,10 +179,25 @@ class CorrectionStore:
         async with self.pool.connection() as conn:
             await conn.execute(SET_OWNER_SQL, (name, fact_id))
 
-    async def remove_fact(self, fact_id: int) -> bool:
+    async def remove_fact(self, fact_id: int, admin_id: int) -> bool:
         # Nur deaktiviert, damit sich nachvollziehen lässt, was einmal galt.
+        async with self.pool.connection() as conn, conn.transaction():
+            if not await (await conn.execute(REMOVE_FACT_SQL, (fact_id,))).fetchone():
+                return False
+            await conn.execute(DECIDE_DRIFT_SQL, {"decision": "withdraw", "admin": admin_id, "fact": fact_id})
+            for statement in DROP_FACT_NODE_SQL:
+                await conn.execute(statement, {"node": f"fact:{fact_id}"})
+        return True
+
+    async def open_drift(self) -> list[tuple[int, str, str, str]]:
         async with self.pool.connection() as conn:
-            return bool(await (await conn.execute(REMOVE_FACT_SQL, (fact_id,))).fetchone())
+            return await (await conn.execute(OPEN_DRIFT_SQL)).fetchall()
+
+    async def keep_fact(self, fact_id: int, admin_id: int) -> int:
+        """Schliesst die offenen Prüfaufgaben eines Fakts, der Fakt bleibt gültig."""
+        async with self.pool.connection() as conn:
+            done = await conn.execute(DECIDE_DRIFT_SQL, {"decision": "keep", "admin": admin_id, "fact": fact_id})
+            return done.rowcount
 
     async def relevant(self, queries: list[str], lang: str) -> list[Hit]:
         async with self.pool.connection() as conn:

@@ -204,11 +204,71 @@ def compare(conn: psycopg.Connection, s: Schemas = Schemas()) -> dict:
             "flagged": [table for table, value in share.items() if value > MAX_REMOVED_SHARE]}
 
 
+class Drift(StrEnum):
+    # Daten zum Ziel geändert, ein möglicher Widerspruch. Fakten sind Freitext, das entscheidet ein Admin.
+    CHANGED = "changed"
+    MISSING = "missing"
+    UNCHANGED = "unchanged"
+
+
+@dataclass(frozen=True)
+class FactState:
+    fact_id: int
+    entity_id: str
+    in_live: bool
+    in_next: bool
+    node_changed: bool
+    edges_new: int
+    edges_gone: int
+
+
+def drift_kind(state: FactState) -> Drift:
+    if not state.in_next:
+        return Drift.MISSING
+    if not state.in_live or state.node_changed or state.edges_new or state.edges_gone:
+        return Drift.CHANGED
+    return Drift.UNCHANGED
+
+
+# Kanten des Ziels ohne Faktkanten, die nur in next oder nur in live stehen. Wie compare ohne source_version.
+_EDGES = """(SELECT count(*) FROM (
+        SELECT src, rel, dst, source, props FROM {a}.kg_edges
+        WHERE (src = f.entity_id OR dst = f.entity_id) AND source <> 'confirmed'
+        EXCEPT
+        SELECT src, rel, dst, source, props FROM {b}.kg_edges
+        WHERE (src = f.entity_id OR dst = f.entity_id) AND source <> 'confirmed') AS e)"""
+FACT_STATE_SQL = f"""
+    SELECT f.id, f.entity_id, l.id IS NOT NULL, n.id IS NOT NULL,
+           coalesce((l.type, l.name_en, l.name_de, l.props, l.source, l.source_ref, l.trust)
+                    IS DISTINCT FROM (n.type, n.name_en, n.name_de, n.props, n.source, n.source_ref, n.trust)
+                    AND l.id IS NOT NULL AND n.id IS NOT NULL, false),
+           {_EDGES.format(a="{next}", b="{live}")}, {_EDGES.format(a="{live}", b="{next}")}
+    FROM public.confirmed_facts f
+    LEFT JOIN {{live}}.kg_nodes l ON l.id = f.entity_id
+    LEFT JOIN {{next}}.kg_nodes n ON n.id = f.entity_id
+    WHERE f.active AND f.entity_id IS NOT NULL
+    ORDER BY f.id
+"""
+INSERT_DRIFT_SQL = "INSERT INTO kg_drift (run_id, fact_id, entity_id, kind, detail) VALUES (%s, %s, %s, %s, %s)"
+
+
+def record_drift(conn: psycopg.Connection, run_id: int, s: Schemas = Schemas()) -> dict[str, int]:
+    """Vergleicht jeden aktiven Fakt mit Bezug mit den neuen Daten. Überschreibt nichts, ein Admin entscheidet."""
+    counts = {kind.value: 0 for kind in Drift}
+    for row in conn.execute(_sql(FACT_STATE_SQL, live=s.live, next=s.next)).fetchall():
+        state = FactState(*row)
+        kind = drift_kind(state)
+        counts[kind.value] += 1
+        detail = {"node_changed": state.node_changed, "edges_new": state.edges_new, "edges_gone": state.edges_gone}
+        conn.execute(INSERT_DRIFT_SQL, (run_id, state.fact_id, state.entity_id, kind.value, Jsonb(detail)))
+    return counts
+
+
 def check_run(conn: psycopg.Connection, run_id: int, s: Schemas = Schemas()) -> dict:
     """Ergänzt Faktknoten im Schattengraphen, vergleicht mit live und stellt den Lauf zur Freigabe."""
     with conn.transaction():
         facts = add_fact_nodes(conn, s)
-        counts = {**compare(conn, s), "facts": facts}
+        counts = {**compare(conn, s), "facts": facts, "drift": record_drift(conn, run_id, s)}
         conn.execute("UPDATE ingest_runs SET counts = %s WHERE id = %s", (Jsonb(counts), run_id))
         if counts["tables"]["kg_nodes"]["next"] == 0:
             transition(conn, run_id, Status.FAILED, detail="Der Schattengraph ist leer, Dump prüfen")

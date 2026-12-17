@@ -724,3 +724,18 @@ CREATE OR REPLACE FUNCTION dump_manifest(dump text, sha256 text) RETURNS jsonb L
         'sources', coalesce((SELECT jsonb_object_agg(source, jsonb_build_object(
             'version', version, 'fetched_at', fetched_at, 'detail', detail)) FROM source_versions), '{}'::jsonb))
 $$;
+
+-- Drift: bestätigte Fakten gegen die neuen Daten eines Laufs. Offen bis ein Admin behält oder zurücknimmt.
+CREATE TABLE IF NOT EXISTS kg_drift (
+    id         bigserial PRIMARY KEY,
+    run_id     bigint NOT NULL REFERENCES ingest_runs (id),
+    fact_id    bigint NOT NULL REFERENCES confirmed_facts (id),
+    entity_id  text NOT NULL,
+    kind       text NOT NULL CHECK (kind IN ('changed', 'missing', 'unchanged')),
+    detail     jsonb NOT NULL DEFAULT '{}',
+    decision   text CHECK (decision IN ('keep', 'withdraw')),
+    decided_by bigint,
+    decided_at timestamptz,
+    UNIQUE (run_id, fact_id)
+);
+CREATE INDEX IF NOT EXISTS kg_drift_open ON kg_drift (fact_id) WHERE decision IS NULL AND kind <> 'unchanged';

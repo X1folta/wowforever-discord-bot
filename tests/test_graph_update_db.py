@@ -24,6 +24,7 @@ from wowbot.graph_update import (
     start_run,
     transition,
 )
+from wowbot.corrections import DECIDE_DRIFT_SQL, OPEN_DRIFT_SQL
 from wowbot.ingest.versions import Digest, record, record_digest
 
 pytestmark = pytest.mark.db
@@ -254,3 +255,24 @@ def test_db_only_the_latest_applied_run_can_be_rolled_back(graph):
     with pytest.raises(TransitionError):
         rollback_run(graph, first, 8, TEST)
     assert rows(graph, "t_live") == {"npc:1"}
+
+
+def test_db_drift_marks_changed_missing_and_unchanged_facts(graph):
+    same, gone, changed = add_fact(graph, "npc:1"), add_fact(graph, "npc:2"), add_fact(graph, "item:3")
+    run = start_run(graph, "wowbot-graph-1.dump", {})
+    prepare(graph, TEST)
+    fill(graph, "t_next", [("npc:1", "questie"), ("item:3", "client")], [("npc:1", "drops", "item:3")])
+    graph.execute("UPDATE t_next.kg_nodes SET name_en = 'Neuer Name' WHERE id = 'item:3'")
+    counts = check_run(graph, run, TEST)
+    drift = {row[0]: row[1:] for row in graph.execute(
+        "SELECT fact_id, kind, detail FROM kg_drift WHERE run_id = %s", (run,))}
+    assert drift[same][0] == "unchanged" and drift[gone][0] == "missing" and drift[changed][0] == "changed"
+    assert drift[changed][1]["node_changed"] is True
+    assert counts["drift"] == {"changed": 1, "missing": 1, "unchanged": 1}
+    # Nichts wird automatisch überschrieben: offen bleiben geänderte und fehlende, bis ein Admin entscheidet.
+    assert {row[0] for row in graph.execute(OPEN_DRIFT_SQL) if row[0] in (same, gone, changed)} == {gone, changed}
+    graph.execute(DECIDE_DRIFT_SQL, {"decision": "keep", "admin": 7, "fact": changed})
+    graph.execute(DECIDE_DRIFT_SQL, {"decision": "withdraw", "admin": 7, "fact": gone})
+    assert not [row for row in graph.execute(OPEN_DRIFT_SQL) if row[0] in (same, gone, changed)]
+    decided = graph.execute("SELECT decision, decided_by FROM kg_drift WHERE fact_id = %s", (changed,)).fetchone()
+    assert decided == ("keep", 7)

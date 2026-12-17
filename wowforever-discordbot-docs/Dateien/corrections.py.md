@@ -18,4 +18,5 @@ Speichert Meldungen und bestätigte Fakten, siehe [[Bestätigte Fakten]].
 - `confirm`, `add_fact`: speichern optional `entity_id`, `node_exists` prüft sie gegen den [[Wissensgraph]]
 - `confirm`, `add_fact`: speichern den Anzeigenamen des Admins als `author_name`
 - `backfill_owners`: trägt fehlende Namen über eine Suchfunktion nach und zählt, was leer blieb, siehe [[ADR-033 Owner bestätigter Fakten]]
-- `remove_fact`: deaktiviert nur, damit nachvollziehbar bleibt, was einmal galt
+- `remove_fact`: deaktiviert nur, damit nachvollziehbar bleibt, was einmal galt. Schliesst offene Prüfaufgaben mit `withdraw` und löscht den Faktknoten aus dem laufenden Graphen.
+- `open_drift`, `keep_fact`: offene Prüfaufgaben aus `kg_drift` lesen und mit `keep` schliessen, siehe [[ADR-035 Drift bestätigter Fakten]]

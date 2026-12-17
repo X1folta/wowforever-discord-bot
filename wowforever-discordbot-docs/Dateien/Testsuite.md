@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-578 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+583 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -21,8 +21,8 @@ tags:
 | `test_factions.py` | Angreifbarkeit mit echten Zeilen aus dem Forever-Client, Loader |
 | `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft und Owner pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
 | `test_links.py`, `test_cards.py` | Verlinkung, Questbox, Fakten, Geld |
-| `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet`, Anzeigename und Nachtrag des Owners |
-| `test_graph_update.py` | Statuswechsel der Graph-Updates, gleiche Liste wie der Trigger |
+| `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet`, Anzeigename und Nachtrag des Owners, Prüfaufgaben aus der Drift |
+| `test_graph_update.py` | Statuswechsel der Graph-Updates, gleiche Liste wie der Trigger, Drift-Fälle |
 | `test_versions.py` | Hash der CSVs unabhängig von der Reihenfolge, jeder Client-Abruf landet im Hash |
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
 

@@ -18,7 +18,9 @@ Protokoll und Ablauf der Graph-Updates nach [[ADR-032 Graph lokal bauen und auf 
 - `prepare`: legt `kg_next` mit Tabellen wie live und `bot_next` mit Views für die Leserolle an
 - `add_fact_nodes`: Faktknoten und Kanten `describes` aus `confirmed_facts` mit `owner`, fehlende Ziele nach `kg_skipped`
 - `compare`: Zeilen, neu, gelöscht und geändert pro Tabelle ohne Faktknoten, markiert mehr als 5 % gelöschte Knoten oder Kanten
-- `check_run`: Faktknoten, Vergleich, `counts` speichern, dann `held` oder bei leerem Schattengraphen `failed`
+- `check_run`: Faktknoten, Vergleich, Drift, `counts` speichern, dann `held` oder bei leerem Schattengraphen `failed`
+- `Drift`, `FactState`, `drift_kind`: Einordnung eines Fakts als `changed`, `missing` oder `unchanged`
+- `record_drift`: schreibt pro aktivem Fakt mit Bezug eine Zeile in `kg_drift`, siehe [[ADR-035 Drift bestätigter Fakten]]
 - `apply_run`: Freigabe und Tausch in einer Transaktion, bei einem Fehler `failed` mit unverändertem live
 - `reject_run`, `fail_run`: beenden den Lauf und löschen `kg_next`
 - `rollback_run`: nur der zuletzt angewendete Lauf, kopiert `kg_prev` zurück und speichert `rolled_back_by`
