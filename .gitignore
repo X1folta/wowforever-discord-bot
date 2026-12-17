@@ -24,6 +24,9 @@ models/
 backups/
 *.dump
 
+# Einzelne Goldset-Läufe bleiben lokal, versioniert sind nur die Baselines
+eval/results/
+
 # Warcraft-Icons gehören Blizzard und bleiben lokal
 assets/
 
