@@ -7,3 +7,4 @@ tests
 docker
 scripts
 **/__pycache__
+eval/results

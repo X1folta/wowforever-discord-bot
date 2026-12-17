@@ -334,3 +334,16 @@ def vacuum(conn: psycopg.Connection, s: Schemas = Schemas()) -> None:
     """Statistiken vor der ersten Abfrage. Braucht autocommit, VACUUM läuft nicht in einer Transaktion."""
     conn.execute(sql.SQL("VACUUM (ANALYZE) {}").format(
         sql.SQL(", ").join(sql.Identifier(s.live, table) for table in GRAPH_TABLES)))
+
+
+MONTH_COST_SQL = "SELECT coalesce(sum(cost_usd), 0) FROM ingest_runs WHERE started_at >= date_trunc('month', now())"
+
+
+def month_cost(conn: psycopg.Connection) -> float:
+    """Goldset-Kosten der Graph-Updates im laufenden Monat, für die Monatsgrenze."""
+    return float(conn.execute(MONTH_COST_SQL).fetchone()[0])
+
+
+def record_goldset(conn: psycopg.Connection, run_id: int, summary: dict, cost_usd: float) -> None:
+    conn.execute("UPDATE ingest_runs SET goldset = %s, cost_usd = cost_usd + %s WHERE id = %s",
+                 (Jsonb(summary), cost_usd, run_id))

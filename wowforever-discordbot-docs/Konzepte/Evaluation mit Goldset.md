@@ -32,6 +32,8 @@ tags:
 
 **Versionen:** Jede Änderung an Fällen oder Prüfregeln erhöht `GOLDSET_VERSION`. Läufe verschiedener Versionen vergleicht `compare.py` mit Warnung. Liegt ein Rückschritt nahe, läuft derselbe Goldset mit dem vorherigen Commit in einem separaten Worktree auf derselben Datenbank, um Daten- und Codeänderung zu trennen, siehe [[ADR-014 Goldset-Prüfungen mit Alternativen]].
 
+**Graph-Updates:** Vor der Freigabe eines neuen Graphen laufen nur die Graph-Fälle im Bot gegen den Schattengraphen, mit Kostengrenzen pro Lauf und Monat, siehe [[ADR-036 Goldset vor der Freigabe eines Graph-Updates]].
+
 **Grenzen:** Kleines, selbst geschriebenes Set. Faithfulness per LLM-as-Judge und echte Fragen der Freunde fehlen noch.
 
 Das Goldset fand den `NULLS LAST`-Fehler, übersah aber die Fehler zur Späherkuppe und zum Max-Level, siehe [[Fehler und Lehren]].

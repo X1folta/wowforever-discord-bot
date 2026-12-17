@@ -18,7 +18,9 @@ from wowbot.graph_update import (
     TransitionError,
     apply_run,
     check_run,
+    month_cost,
     prepare,
+    record_goldset,
     reject_run,
     rollback_run,
     start_run,
@@ -276,3 +278,12 @@ def test_db_drift_marks_changed_missing_and_unchanged_facts(graph):
     assert not [row for row in graph.execute(OPEN_DRIFT_SQL) if row[0] in (same, gone, changed)]
     decided = graph.execute("SELECT decision, decided_by FROM kg_drift WHERE fact_id = %s", (changed,)).fetchone()
     assert decided == ("keep", 7)
+
+
+def test_db_goldset_cost_counts_towards_the_month(graph):
+    before = month_cost(graph)
+    run = start_run(graph, "wowbot-graph-1.dump", {})
+    record_goldset(graph, run, {"passed": 5, "total": 6, "regressions": ["graph-02"]}, 0.0061)
+    assert month_cost(graph) == pytest.approx(before + 0.0061)
+    row = graph.execute("SELECT goldset, cost_usd FROM ingest_runs WHERE id = %s", (run,)).fetchone()
+    assert row[0]["regressions"] == ["graph-02"] and float(row[1]) == pytest.approx(0.0061)

@@ -14,7 +14,7 @@ from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
 from wowbot.db import apply_schema, configure_async
-from wowbot.followup import rewrite_followup
+from wowbot.goldset import GOLDSET_VERSION, case_question, load_cases, ratio, score
 from wowbot.graph import build_graph
 from wowbot.kg_queries import GraphRunner
 from wowbot.links import LinkResolver
@@ -24,78 +24,6 @@ from wowbot.retrieval import Retriever
 from wowbot.sql_tools import SqlRunner
 
 HERE = Path(__file__).parent
-# Bei jeder Änderung an Fällen oder Prüfregeln erhöhen, ältere Läufe behalten ihre Version.
-GOLDSET_VERSION = 4
-
-
-def ratio(values: list[bool]) -> float | None:
-    return round(sum(values) / len(values), 3) if values else None
-
-
-def mentions(answer: str, fact: str | list[str]) -> bool:
-    """Ein Fakt ist ein Wort oder eine Liste gleichwertiger Schreibweisen (DE und EN)."""
-    return any(text in answer for text in ([fact] if isinstance(fact, str) else fact))
-
-
-def contains_entry(data, wanted: dict) -> bool:
-    """Sucht im Graph-Ergebnis an beliebiger Stelle einen Eintrag mit allen Werten aus wanted."""
-    if isinstance(data, dict):
-        if all(data.get(key) == value for key, value in wanted.items()):
-            return True
-        return any(contains_entry(value, wanted) for value in data.values())
-    if isinstance(data, list):
-        return any(contains_entry(value, wanted) for value in data)
-    return False
-
-
-async def case_question(llm, case: dict) -> str | None:
-    """Mit Verlauf schreibt der Bot die Nachricht erst um. None heisst, er hätte nicht geantwortet."""
-    if not case.get("history"):
-        return case["question"]
-    rewritten = await rewrite_followup(llm, [tuple(pair) for pair in case["history"]], case["question"])
-    question = rewritten.parsed.question.strip()
-    return question if rewritten.parsed.is_question and question else None
-
-
-def score(case: dict, state: dict, expected_count: int | None) -> dict:
-    answer = state["answer"]
-    hit_keys = {hit.key for hit in state.get("hits") or []}
-    checks: dict[str, bool] = {}
-    if "route" in case:
-        checks["route"] = state.get("route") in case["route"]
-    if "expected" in case:
-        checks["recall"] = all(key in hit_keys for key in case["expected"])
-    if not case.get("refusal_open"):
-        checks["refusal"] = bool(state.get("answered")) != bool(case.get("must_refuse"))
-    if "contains" in case:
-        checks["contains"] = all(mentions(answer, fact) for fact in case["contains"])
-    if "contains_any" in case:
-        # Liste von Fakten (min 1) oder {"min": n, "facts": [...]}.
-        spec = case["contains_any"]
-        facts, needed = (spec, 1) if isinstance(spec, list) else (spec["facts"], spec.get("min", 1))
-        checks["contains_any"] = sum(mentions(answer, fact) for fact in facts) >= needed
-    if "not_contains" in case:
-        checks["not_contains"] = not any(text in answer for text in case["not_contains"])
-    if "sql_contains" in case:
-        checks["sql"] = all(text.lower() in (state.get("sql") or "").lower() for text in case["sql_contains"])
-    if "not_sql_contains" in case:
-        checks["not_sql"] = not any(text.lower() in (state.get("sql") or "").lower() for text in case["not_sql_contains"])
-    if expected_count is not None:
-        checks["count"] = str(expected_count) in answer
-    graph_query, graph_result = state.get("graph_query"), state.get("graph_result")
-    if "graph_pattern" in case:
-        checks["graph_pattern"] = graph_query is not None and graph_query.pattern == case["graph_pattern"]
-    if "graph_faction" in case:
-        checks["graph_faction"] = graph_query is not None and graph_query.faction == case["graph_faction"]
-    if "graph_used" in case:
-        used = any(source.get("kind") == "graph" for source in state.get("sources") or [])
-        checks["graph_used"] = used == case["graph_used"]
-    if "graph_contains" in case:
-        data = graph_result.data if graph_result is not None else {}
-        checks["graph_contains"] = all(contains_entry(data, wanted) for wanted in case["graph_contains"])
-    if "history" in case:
-        checks["followup"] = bool(state.get("rewritten"))
-    return checks
 
 
 async def main() -> None:
@@ -118,7 +46,7 @@ async def main() -> None:
         settings.retrieval_top_k,
         kg=GraphRunner(pool),
     )
-    cases = [json.loads(line) for line in (HERE / "goldset.jsonl").read_text(encoding="utf-8").splitlines()]
+    cases = load_cases(HERE / "goldset.jsonl")
     results = []
     for case in cases:
         expected_count = None

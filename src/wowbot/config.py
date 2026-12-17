@@ -36,3 +36,7 @@ class Settings(BaseSettings):
     report_channel_id: int | None = None
     # Höchstkosten pro Person und Tag (Schweizer Zeit), Admins sind ausgenommen.
     daily_budget_usd: float = 0.20
+    # Goldset mit den Graph-Fällen vor der Freigabe eines Graph-Updates: Grenze pro Lauf und pro Monat.
+    update_goldset_run_usd: float = 0.02
+    update_goldset_month_usd: float = 0.20
+    goldset_dir: str = "eval"

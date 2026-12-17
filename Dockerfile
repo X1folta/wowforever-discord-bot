@@ -14,6 +14,8 @@ RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml
 
 COPY src ./src
 RUN pip install --no-deps .
+# Goldset und Baselines für die Prüfung eines Graph-Updates im Bot, Einzelläufe bleiben draussen.
+COPY eval ./eval
 
 # Das Volume übernimmt den Besitzer von /models, der Modell-Download braucht Schreibrechte.
 USER nobody
