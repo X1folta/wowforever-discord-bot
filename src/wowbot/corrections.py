@@ -1,6 +1,7 @@
 """Meldungen und bestätigte Fakten. Text von Nutzern erreicht das Modell erst nach Admin-Freigabe."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from psycopg_pool import AsyncConnectionPool
@@ -49,9 +50,11 @@ DECIDE_SQL = """
     WHERE id = %s AND status = 'open' RETURNING text, embedding
 """
 INSERT_FACT_SQL = """
-    INSERT INTO confirmed_facts (statement, embedding, author_id, report_id, entity_id)
-    VALUES (%s, %s::vector, %s, %s, %s) RETURNING id
+    INSERT INTO confirmed_facts (statement, embedding, author_id, report_id, entity_id, author_name)
+    VALUES (%s, %s::vector, %s, %s, %s, %s) RETURNING id
 """
+NO_OWNER_SQL = "SELECT id, author_id FROM confirmed_facts WHERE author_name IS NULL ORDER BY id"
+SET_OWNER_SQL = "UPDATE confirmed_facts SET author_name = %s WHERE id = %s AND author_name IS NULL"
 NODE_EXISTS_SQL = "SELECT 1 FROM kg_nodes WHERE id = %s"
 LIST_FACTS_SQL = "SELECT id, statement FROM confirmed_facts WHERE active ORDER BY id"
 REMOVE_FACT_SQL = "UPDATE confirmed_facts SET active = false WHERE id = %s AND active RETURNING id"
@@ -117,7 +120,7 @@ class CorrectionStore:
             return await (await conn.execute(DISLIKED_SQL, (limit,))).fetchall()
 
     async def confirm(self, report_id: int, admin_id: int, statement: str | None,
-                      entity_id: str | None = None) -> int | None:
+                      entity_id: str | None = None, admin_name: str | None = None) -> int | None:
         """Liefert die ID des neuen Fakts oder None, wenn die Meldung nicht mehr offen ist."""
         async with self.pool.connection() as conn, conn.transaction():
             row = await (await conn.execute(DECIDE_SQL, ("confirmed", admin_id, report_id))).fetchone()
@@ -125,7 +128,8 @@ class CorrectionStore:
                 return None
             # Eine umformulierte Aussage braucht einen eigenen Vektor.
             vector = await self._vector(statement) if statement else row[1]
-            created = await conn.execute(INSERT_FACT_SQL, (statement or row[0], vector, admin_id, report_id, entity_id))
+            created = await conn.execute(
+                INSERT_FACT_SQL, (statement or row[0], vector, admin_id, report_id, entity_id, admin_name))
             return (await created.fetchone())[0]
 
     async def reject(self, report_id: int, admin_id: int) -> bool:
@@ -133,10 +137,11 @@ class CorrectionStore:
             row = await (await conn.execute(DECIDE_SQL, ("rejected", admin_id, report_id))).fetchone()
         return bool(row)
 
-    async def add_fact(self, statement: str, admin_id: int, entity_id: str | None = None) -> int:
+    async def add_fact(self, statement: str, admin_id: int, entity_id: str | None = None,
+                       admin_name: str | None = None) -> int:
         vector = await self._vector(statement)
         async with self.pool.connection() as conn:
-            created = await conn.execute(INSERT_FACT_SQL, (statement, vector, admin_id, None, entity_id))
+            created = await conn.execute(INSERT_FACT_SQL, (statement, vector, admin_id, None, entity_id, admin_name))
             return (await created.fetchone())[0]
 
     async def node_exists(self, entity_id: str) -> bool:
@@ -146,6 +151,14 @@ class CorrectionStore:
     async def list_facts(self) -> list[tuple[int, str]]:
         async with self.pool.connection() as conn:
             return await (await conn.execute(LIST_FACTS_SQL)).fetchall()
+
+    async def facts_without_owner(self) -> list[tuple[int, int]]:
+        async with self.pool.connection() as conn:
+            return await (await conn.execute(NO_OWNER_SQL)).fetchall()
+
+    async def set_owner(self, fact_id: int, name: str) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute(SET_OWNER_SQL, (name, fact_id))
 
     async def remove_fact(self, fact_id: int) -> bool:
         # Nur deaktiviert, damit sich nachvollziehen lässt, was einmal galt.
@@ -163,3 +176,16 @@ class CorrectionStore:
                 await conn.execute(RELEVANT_FACTS_SQL, {"vector": vector, "limit": MAX_FACTS_IN_CONTEXT})
             ).fetchall()
         return [Hit("fact", row[0], FACT_NAME, None, False, "manual", lang, row[1], 1.0) for row in rows]
+
+
+async def backfill_owners(store, name_of: Callable[[int], Awaitable[str | None]]) -> tuple[int, int]:
+    """Trägt den Anzeigenamen älterer Fakten nach. Liefert (nachgetragen, ohne Namen geblieben)."""
+    done = missing = 0
+    for fact_id, author_id in await store.facts_without_owner():
+        name = await name_of(author_id)
+        if name:
+            await store.set_owner(fact_id, name)
+            done += 1
+        else:
+            missing += 1
+    return done, missing

@@ -176,7 +176,8 @@ def correction_commands(store: CorrectionStore, threshold: int, notify_channel_i
             entity = await checked_entity(interaction, store, entitaet)
         except EntityRejected:
             return
-        fact_id = await store.confirm(meldung, interaction.user.id, aussage, entity_id=entity)
+        fact_id = await store.confirm(meldung, interaction.user.id, aussage, entity_id=entity,
+                                      admin_name=interaction.user.display_name)
         text = (GONE.format(id=meldung) if fact_id is None
                 else f"Bestätigt, gilt ab sofort als Fakt #{fact_id}.{linked(entity)}")
         await interaction.followup.send(text, ephemeral=True)
@@ -206,7 +207,8 @@ def correction_commands(store: CorrectionStore, threshold: int, notify_channel_i
             entity = await checked_entity(interaction, store, entitaet)
         except EntityRejected:
             return
-        fact_id = await store.add_fact(aussage, interaction.user.id, entity_id=entity)
+        fact_id = await store.add_fact(aussage, interaction.user.id, entity_id=entity,
+                                       admin_name=interaction.user.display_name)
         await interaction.followup.send(f"Eingetragen, gilt ab sofort als Fakt #{fact_id}.{linked(entity)}",
                                         ephemeral=True)
 

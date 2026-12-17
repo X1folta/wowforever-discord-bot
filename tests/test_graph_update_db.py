@@ -74,3 +74,9 @@ def test_db_only_one_open_run_at_a_time(conn):
         start_run(conn, "graph-2.dump", {})
     transition(conn, run, Status.REJECTED, decided_by=1)
     assert status(conn, start_run(conn, "graph-2.dump", {})) == "running"
+
+
+def test_db_confirmed_fact_keeps_the_display_name(conn):
+    conn.execute("INSERT INTO confirmed_facts (statement, embedding, author_id, author_name) "
+                 "VALUES ('Aussage', array_fill(0, ARRAY[1024])::vector, 7, 'Tank Toni')")
+    assert conn.execute("SELECT author_name FROM confirmed_facts WHERE author_id = 7").fetchone() == ("Tank Toni",)

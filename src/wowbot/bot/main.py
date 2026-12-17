@@ -34,7 +34,7 @@ from wowbot.bot.steward_flow import (
 )
 from wowbot.cards import CardBuilder
 from wowbot.config import Settings
-from wowbot.corrections import CorrectionStore
+from wowbot.corrections import CorrectionStore, backfill_owners
 from wowbot.db import apply_schema, configure_async
 from wowbot.embeddings import embed
 from wowbot.followup import rewrite_followup
@@ -78,6 +78,18 @@ DELETE_FEEDBACK = """
 """
 
 
+def member_names(guild: discord.Guild) -> Callable[[int], Awaitable[str | None]]:
+    """Anzeigename eines Mitglieds, None wenn es die Guild verlassen hat."""
+
+    async def lookup(user_id: int) -> str | None:
+        try:
+            return (await guild.fetch_member(user_id)).display_name
+        except discord.NotFound:
+            return None
+
+    return lookup
+
+
 class WowBot(discord.Client):
     def __init__(self, settings: Settings):
         # Keine Pings durch Nutzereingaben oder Modelltext.
@@ -119,6 +131,8 @@ class WowBot(discord.Client):
         # Modell vorab laden, sonst läuft die erste Frage ins Warten.
         await asyncio.to_thread(embed, ["warmup"], self.settings.embedding_model)
         corrections = CorrectionStore(self.pool, self.settings.embedding_model)
+        self.corrections = corrections
+        self.owners_filled = False
         # Scheitert beim Start, wenn für das Modell kein Preis hinterlegt ist.
         self.llm = MeteredLLM(
             AnthropicLLM(self.settings.anthropic_api_key, self.settings.llm_model), self.settings.llm_model
@@ -181,6 +195,19 @@ class WowBot(discord.Client):
 
     async def on_ready(self) -> None:
         log.info("Eingeloggt als %s", self.user)
+        await self._fill_owners()
+
+    async def _fill_owners(self) -> None:
+        # Einmal pro Start, on_ready kommt nach jedem Reconnect erneut.
+        if self.owners_filled:
+            return
+        self.owners_filled = True
+        guild = self.get_guild(self.settings.discord_guild_id or 0)
+        if guild is None:
+            return
+        filled, missing = await backfill_owners(self.corrections, member_names(guild))
+        if filled or missing:
+            log.info("Anzeigenamen nachgetragen: %d, ohne Namen geblieben: %d", filled, missing)
 
     @tasks.loop(minutes=20)
     async def rotate_status(self) -> None:

@@ -20,3 +20,6 @@ Bestätigte Aussagen liegen in `confirmed_facts`, siehe [[corrections.py]] und [
 
 ## Bezug auf eine Entität
 `/bestaetigen` und `/korrektur` haben den optionalen Parameter `entitaet`, etwa `npc:10200`. Der Bot prüft Form und Existenz im Graphen und speichert ihn in `confirmed_facts.entity_id`. Nur solche Fakten werden im [[Wissensgraph]] Knoten `fact:<id>` mit einer Kante `describes`, siehe [[ADR-020 Quellenvorrang und Herkunft pro Zeile]].
+
+## Owner
+Beim Bestätigen speichert der Bot den Anzeigenamen des Admins in `author_name`, die Discord-ID bleibt intern. Faktknoten tragen ihn als `owner`, siehe [[ADR-033 Owner bestätigter Fakten]].

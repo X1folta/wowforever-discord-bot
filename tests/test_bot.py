@@ -33,6 +33,7 @@ def _interaction(admin: bool):
     interaction = MagicMock()
     interaction.permissions = discord.Permissions(administrator=admin)
     interaction.user.id = 7
+    interaction.user.display_name = "Tank Toni"
     interaction.channel_id = 9
     interaction.response.defer = AsyncMock()
     interaction.followup.send = AsyncMock()
@@ -69,7 +70,7 @@ def test_admin_can_confirm_with_new_wording():
     store.confirm = AsyncMock(return_value=3)
     interaction = _interaction(True)
     asyncio.run(_commands(store)["bestaetigen"].callback(interaction, 1, "Neu formuliert"))
-    store.confirm.assert_awaited_once_with(1, 7, "Neu formuliert", entity_id=None)
+    store.confirm.assert_awaited_once_with(1, 7, "Neu formuliert", entity_id=None, admin_name="Tank Toni")
     assert "Fakt #3" in interaction.followup.send.await_args.args[0]
 
 
@@ -85,20 +86,20 @@ def test_confirm_with_entity_links_the_fact():
     store, interaction = _fact_store(), _interaction(True)
     asyncio.run(_commands(store)["bestaetigen"].callback(interaction, 1, None, " NPC:10200 "))
     store.node_exists.assert_awaited_once_with("npc:10200")
-    store.confirm.assert_awaited_once_with(1, 7, None, entity_id="npc:10200")
+    store.confirm.assert_awaited_once_with(1, 7, None, entity_id="npc:10200", admin_name="Tank Toni")
     assert "npc:10200" in interaction.followup.send.await_args.args[0]
 
 
 def test_correction_with_entity_links_the_fact():
     store, interaction = _fact_store(), _interaction(True)
     asyncio.run(_commands(store)["korrektur"].callback(interaction, "Rak'shiri ist eine Katze", "npc:10200"))
-    store.add_fact.assert_awaited_once_with("Rak'shiri ist eine Katze", 7, entity_id="npc:10200")
+    store.add_fact.assert_awaited_once_with("Rak'shiri ist eine Katze", 7, entity_id="npc:10200", admin_name="Tank Toni")
 
 
 def test_correction_without_entity_stays_unlinked():
     store, interaction = _fact_store(), _interaction(True)
     asyncio.run(_commands(store)["korrektur"].callback(interaction, "Allgemeine Aussage"))
-    store.add_fact.assert_awaited_once_with("Allgemeine Aussage", 7, entity_id=None)
+    store.add_fact.assert_awaited_once_with("Allgemeine Aussage", 7, entity_id=None, admin_name="Tank Toni")
     store.node_exists.assert_not_called()
 
 
@@ -206,3 +207,23 @@ def test_frag_budget_refusal_replaces_the_waiting_message(monkeypatch):
     command, interaction, posted = _frag_setup(monkeypatch, outcome_message=BUDGET_TEXT)
     asyncio.run(command.callback(interaction, "Wer ist Hogger?"))
     assert interaction.edit_original_response.await_args.kwargs["content"] == BUDGET_TEXT and not posted
+
+
+def test_owner_backfill_uses_the_guild_and_leaves_unknown_members_empty():
+    from wowbot.bot.main import member_names
+    from wowbot.corrections import backfill_owners
+
+    store = MagicMock()
+    store.facts_without_owner = AsyncMock(return_value=[(1, 11), (2, 22)])
+    store.set_owner = AsyncMock()
+    guild = MagicMock()
+    response = MagicMock(status=404, reason="Not Found")
+
+    async def fetch_member(user_id):
+        if user_id == 22:
+            raise discord.NotFound(response, "Unknown Member")
+        return MagicMock(display_name="Heil Hilde")
+
+    guild.fetch_member = fetch_member
+    assert asyncio.run(backfill_owners(store, member_names(guild))) == (1, 1)
+    store.set_owner.assert_awaited_once_with(1, "Heil Hilde")

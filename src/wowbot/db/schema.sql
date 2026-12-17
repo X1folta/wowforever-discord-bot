@@ -703,3 +703,6 @@ END
 $$;
 CREATE OR REPLACE TRIGGER ingest_runs_status BEFORE INSERT OR UPDATE OF status ON ingest_runs
     FOR EACH ROW EXECUTE FUNCTION ingest_runs_check_status();
+
+-- Anzeigename des bestätigenden Admins, wird als owner in den Faktknoten übernommen.
+ALTER TABLE confirmed_facts ADD COLUMN IF NOT EXISTS author_name text;

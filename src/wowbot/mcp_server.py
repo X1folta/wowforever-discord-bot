@@ -16,7 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from wowbot.config import Settings
 from wowbot.kg import NodeType, Relation, parse_id
@@ -42,6 +42,12 @@ Quellen nach Vorrang: confirmed, client (Forever-Client), questie, cmangos, wiki
 aus Classic, Forever kann abweichen. Dieselbe Kante kann aus mehreren Quellen vorkommen."""
 
 
+def _with_owner(data: Any) -> Any:
+    if isinstance(data, dict) and "owner" not in data:
+        return {**data, "owner": (data.get("props") or {}).get("owner")}
+    return data
+
+
 class NodeOut(BaseModel):
     id: str
     type: str
@@ -53,6 +59,13 @@ class NodeOut(BaseModel):
     source_version: str | None
     updated_at: datetime
     trust: str
+    # Bei bestätigten Fakten der Anzeigename des Admins, sonst leer.
+    owner: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _owner(cls, data: Any) -> Any:
+        return _with_owner(data)
 
 
 class EdgeOut(BaseModel):
@@ -64,6 +77,12 @@ class EdgeOut(BaseModel):
     source_version: str | None
     updated_at: datetime
     trust: str
+    owner: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _owner(cls, data: Any) -> Any:
+        return _with_owner(data)
 
 
 class RelationCount(BaseModel):

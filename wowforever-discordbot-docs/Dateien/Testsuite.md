@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-563 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+566 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -19,9 +19,9 @@ tags:
 | `test_graph_ingest.py` | stabile IDs, Idempotenz, eine Kante pro Quelle, Vorrang, Pet-Werte, Quellversion, `kg_skipped`, `attackable_by` |
 | `test_kg_queries.py` | Muster mit Attrappen, Prüfung der Werte, Farmzonen nach Stück pro 100 Kills, Gleichstand nach Spawns, Farmorte eines Gegenstands selbst, Spawnpunkte von Vorkommen |
 | `test_factions.py` | Angreifbarkeit mit echten Zeilen aus dem Forever-Client, Loader |
-| `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
+| `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft und Owner pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
 | `test_links.py`, `test_cards.py` | Verlinkung, Questbox, Fakten, Geld |
-| `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet` |
+| `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet`, Anzeigename und Nachtrag des Owners |
 | `test_graph_update.py` | Statuswechsel der Graph-Updates, gleiche Liste wie der Trigger |
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
 

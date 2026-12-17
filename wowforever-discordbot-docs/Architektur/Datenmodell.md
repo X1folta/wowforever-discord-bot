@@ -21,7 +21,7 @@ Definiert in [[schema.sql]].
 | `checkpoint*` | Zustand des Verwalter-Graphen, angelegt von `langgraph-checkpoint-postgres`, siehe [[Freigabe mit Interrupt]] |
 | `feedback` | 👍 und 👎 pro Antwort und Nutzer |
 | `reports`, `report_votes` | Meldungen und wer sie gemeldet hat, siehe [[Bestätigte Fakten]] |
-| `confirmed_facts` | Von Admins bestätigte Aussagen, optional mit `entity_id` auf einen Graph-Knoten |
+| `confirmed_facts` | Von Admins bestätigte Aussagen, optional mit `entity_id` auf einen Graph-Knoten und dem Anzeigenamen des Admins in `author_name` |
 | `kg_nodes`, `kg_edges` | [[Wissensgraph]] mit `source`, `trust`, `updated_at`, `source_version` pro Zeile, siehe [[Herkunft und Vertrauen]] |
 | `kg_skipped` | Kanten mit fehlendem Endpunkt, mit Grund und Lauf |
 | `ingest_runs` | Ein Eintrag pro Graph-Update mit Status, Quellversionen vorher und nachher, Zeilen und Differenzen, Goldset-Ergebnis, Kosten und Freigeber, siehe [[ADR-032 Graph lokal bauen und auf dem Server freigeben]] |

@@ -16,4 +16,6 @@ Speichert Meldungen und bestätigte Fakten, siehe [[Bestätigte Fakten]].
 - `confirm`, `reject`: nur offene Meldungen, doppelte Entscheidungen haben keine Wirkung
 - `relevant`: liefert die passendsten aktiven Fakten als Quelle für das Modell
 - `confirm`, `add_fact`: speichern optional `entity_id`, `node_exists` prüft sie gegen den [[Wissensgraph]]
+- `confirm`, `add_fact`: speichern den Anzeigenamen des Admins als `author_name`
+- `backfill_owners`: trägt fehlende Namen über eine Suchfunktion nach und zählt, was leer blieb, siehe [[ADR-033 Owner bestätigter Fakten]]
 - `remove_fact`: deaktiviert nur, damit nachvollziehbar bleibt, was einmal galt
