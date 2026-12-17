@@ -4,12 +4,13 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch b
 
 ## Funktionsweise
 
-Eine Frage wird per Text-to-SQL, per Hybrid-Suche oder mit beidem beantwortet:
+Eine Frage wird per Text-to-SQL, über ein festes Muster im Wissensgraphen, per Hybrid-Suche oder mit SQL und Suche zusammen beantwortet:
 
 | Beispiel | Weg |
 |---|---|
 | «Wie viele Quests gibt es im Schlingendorntal?» | SQL auf Views in Postgres |
 | «Wer ist Thrall?» | Suche über Quest-, NPC- und Wiki-Texte |
+| «Wo farme ich Leinenstoff als Horde?» | Muster `item_sources` auf `kg_nodes` und `kg_edges` |
 
 ```mermaid
 flowchart LR
@@ -22,6 +23,8 @@ flowchart LR
   U[Discord /frag] --> B[Bot]
   B --> G[LangGraph]
   G --> DB
+  G --> M[Feste Graph-Muster]
+  M --> DB
   G --> H[Claude Haiku]
   G --> B
 ```
@@ -31,10 +34,11 @@ Ingest und Abfrage sind getrennt. Der Ingest lädt die Quellen, erkennt Änderun
 1. **analyze:** Haiku bestimmt Sprache, Route, Suchanfragen und genannte Orte als strukturierte Ausgabe.
 2. **resolve_places:** Orte werden gegen die Datenbank aufgelöst. Unbekannte Orte führen auf der SQL-Route zur Absage.
 3. **run_sql:** Haiku schreibt ein SELECT, `sql_tools.py` prüft und führt es aus. Zwei Versuche.
-4. **retrieve:** Vektorsuche (bge-m3), Postgres-Volltext und Trigramme auf Namen, kombiniert per Reciprocal Rank Fusion.
-5. **generate:** Haiku antwortet aus dem Kontext. Ohne belegbare Quelle bricht der Code ab.
+4. **run_graph:** Auf der Graph-Route liefert analyze eines von sechs festen Mustern mit Parametern: `entity_details`, `quest_chain`, `material_sources`, `item_sources`, `zone_quests`, `compare_to_family`. `kg_queries.py` prüft Muster und Parameter und führt das zugehörige SQL lesend aus. Ohne Ergebnis geht die Frage an die Suche.
+5. **retrieve:** Vektorsuche (bge-m3), Postgres-Volltext und Trigramme auf Namen, kombiniert per Reciprocal Rank Fusion.
+6. **generate:** Haiku antwortet aus dem Kontext. Ohne belegbare Quelle bricht der Code ab.
 
-Antwort, Tokens und Latenz jeder Anfrage werden in `answers` gespeichert. Details: [Abfrage-Ablauf](<wowforever-discordbot-docs/Architektur/Abfrage-Ablauf.md>), [Ingest-Ablauf](<wowforever-discordbot-docs/Architektur/Ingest-Ablauf.md>), [Datenmodell](<wowforever-discordbot-docs/Architektur/Datenmodell.md>).
+Antwort, Tokens und Latenz jeder Anfrage werden in `answers` gespeichert. Route, Graph-Muster mit Parametern und jedes SQL mit Zeilenzahl stehen pro Antwort in `agent_runs.trace`, ohne Discord-IDs. Begründungen: [ADR-021](<wowforever-discordbot-docs/Entscheidungen/ADR-021 Wissensgraph in Postgres.md>), [ADR-022](<wowforever-discordbot-docs/Entscheidungen/ADR-022 Feste Graph-Muster statt freier Abfragen.md>), [ADR-027](<wowforever-discordbot-docs/Entscheidungen/ADR-027 Spur pro Frage in agent_runs.md>). Details: [Abfrage-Ablauf](<wowforever-discordbot-docs/Architektur/Abfrage-Ablauf.md>), [Ingest-Ablauf](<wowforever-discordbot-docs/Architektur/Ingest-Ablauf.md>), [Datenmodell](<wowforever-discordbot-docs/Architektur/Datenmodell.md>).
 
 ## Agent-Funktionen
 
@@ -46,7 +50,7 @@ Antwort, Tokens und Latenz jeder Anfrage werden in `answers` gespeichert. Detail
 - **Unsicherheit:** Stützen die Quellen eine Antwort nur teilweise, steht ein Hinweis in der Sprache der Frage darunter.
 - **Wiederholungen:** Bei Überlastung, Rate-Limit und Timeout bis zu drei Versuche, jeder Fehlversuch im Log und im Run. Danach eine klare Meldung.
 
-Begründungen: ADR-015 bis ADR-019 in `wowforever-discordbot-docs/Entscheidungen/`.
+Begründungen: ADR-015 bis ADR-019, für Graph-Updates ADR-032 bis ADR-036, in `wowforever-discordbot-docs/Entscheidungen/`.
 
 ## Projektstruktur
 
@@ -128,7 +132,7 @@ pytest -m "not db"    # ohne Datenbanktests
 | `find_path(from_id, to_id, max_hops)` | kürzester Weg, höchstens 4 Schritte |
 | `quest_chain(quest_id, direction?)` | Vorquests (`prev`), Folgequests (`next`) oder beides, mit den Kanten |
 
-Jeder Knoten und jede Kante trägt `source`, `source_version`, `updated_at` und `trust`. Pro Aufruf kommen höchstens 50 Ergebnisse, `truncated` zeigt, dass es mehr gibt.
+Jeder Knoten und jede Kante trägt `source`, `source_version`, `updated_at` und `trust`. Faktknoten bestätigter Fakten und ihre Kanten tragen zusätzlich `owner`, den Anzeigenamen der Person, die den Fakt eingebracht hat, siehe [ADR-033](<wowforever-discordbot-docs/Entscheidungen/ADR-033 Owner bestätigter Fakten.md>). Pro Aufruf kommen höchstens 50 Ergebnisse, `truncated` zeigt, dass es mehr gibt.
 
 Das MCP-SDK ist eine optionale Abhängigkeit, das Bot-Image enthält es nicht. Ohne SDK überspringt pytest die MCP-Tests mit einem Hinweis.
 
@@ -144,27 +148,30 @@ Startet Claude Code den Server in einem anderen Verzeichnis, `DATABASE_URL` mit 
 
 ## Evaluation
 
-`eval/goldset.jsonl` enthält 72 Fragen. Pro Frage sind erwartete Route, erwartete Treffer und erwartete Absage festgelegt, dazu Inhalte und Zählwerte, die in der Antwort stehen müssen oder nicht stehen dürfen.
+`eval/goldset.jsonl` enthält 85 Fragen (Goldset Version 4). Pro Frage sind erwartete Route, erwartete Treffer und erwartete Absage festgelegt, dazu Inhalte und Zählwerte, die in der Antwort stehen müssen oder nicht stehen dürfen. Graph-Fälle prüfen zusätzlich Muster, Fraktion und Einträge im Graph-Ergebnis.
 
 ```bash
 python eval/run_eval.py    # Lauf gegen API und Datenbank, Ergebnis in eval/results/
 python eval/compare.py     # vergleicht die zwei neuesten Läufe
 ```
 
-Ein Eintrag in `contains` darf gleichwertige Schreibweisen in DE und EN haben, offene Lore-Fragen prüfen mit `contains_any` mehrere Fakten. Jede Änderung an Fällen oder Regeln erhöht die Goldset-Version, ältere Läufe werden nicht neu bewertet. Belegläufe für Entscheidungen liegen in `eval/baselines/`.
+Ein Eintrag in `contains` darf gleichwertige Schreibweisen in DE und EN haben, offene Lore-Fragen prüfen mit `contains_any` mehrere Fakten. Jede Änderung an Fällen oder Regeln erhöht die Goldset-Version, ältere Läufe werden nicht neu bewertet. Läufe in `eval/results/` sind nicht versioniert. Baselines als Vergleichsbasis und Belegläufe für Entscheidungen liegen in `eval/baselines/`.
 
 `compare.py` vergleicht Fall für Fall und endet mit Exit-Code 1, sobald ein vorher bestandener Fall scheitert. Ein Durchschnitt allein verdeckt Rückschritte: Einmal stieg der Gesamtwert von 0.909 auf 0.915, während drei Fälle schlechter wurden.
 
-Letzter Lauf (Goldset Version 2, 14.12.2026, neue Vergleichsbasis):
+Ein einzelner Rückschritt gegenüber der Baseline zählt erst, wenn er sich in einer Nachprüfung mit je 5 Läufen auf main und auf dem Branch bestätigt. Bestätigt ist er, wenn der Branch mindestens 2 Fehlschläge mehr hat als main. Darunter gilt er als Schwankung des Modells, siehe [ADR-026](<wowforever-discordbot-docs/Entscheidungen/ADR-026 Goldset Version 3 mit Graph-Fällen.md>).
+
+Baseline (Goldset Version 4, 15.12.2026, `eval/baselines/baseline_v4_20261215T233841Z.json`):
 
 | Kennzahl | Wert |
 |---|---|
-| Alle Prüfungen bestanden | 63 von 72 (87.5 %) |
+| Alle Prüfungen bestanden | 80 von 85 (94.1 %) |
 | Route | 100 % |
 | Recall der erwarteten Entitäten | 87.5 % |
-| Absage korrekt | 100 % |
-| Latenz im Schnitt | 4.0 s |
-| Kosten für den ganzen Lauf | 0.068 USD |
+| Absage korrekt | 97.5 % |
+| Graph-Muster korrekt | 100 % |
+| Latenz im Schnitt | 3.6 s |
+| Kosten für den ganzen Lauf | 0.103 USD |
 
 Das Set ist klein und teilweise selbst geschrieben. Grenzen und offene Punkte: [Evaluation mit Goldset](<wowforever-discordbot-docs/Konzepte/Evaluation mit Goldset.md>).
 
@@ -172,9 +179,11 @@ Das Set ist klein und teilweise selbst geschrieben. Grenzen und offene Punkte: [
 
 Modellausgaben, Nutzerfragen und Spieldaten gelten als nicht vertrauenswürdig.
 
-- **Text-to-SQL:** Nur ein einzelnes SELECT auf eine Positivliste von Views, höchstens 30 Zeilen, Transaktion `READ ONLY` mit 3 s Timeout, eigene Leserolle. Mehrere Anweisungen lehnt das Extended Protocol ab. Siehe [Text-to-SQL-Absicherung](<wowforever-discordbot-docs/Konzepte/Text-to-SQL-Absicherung.md>).
+- **Text-to-SQL:** Nur ein einzelnes SELECT auf eine Positivliste von Views, höchstens 30 Zeilen, Transaktion `READ ONLY` mit 3 s Timeout, eigene Leserolle. Mehrere Anweisungen lehnt das Extended Protocol ab. Ein LIKE-Filter, der nur aus einem Gattungswort wie ore, Erz oder cloth besteht, wird abgelehnt, weil Itemnamen es meist nicht enthalten. Siehe [Text-to-SQL-Absicherung](<wowforever-discordbot-docs/Konzepte/Text-to-SQL-Absicherung.md>).
 - **Export:** Führt Lua-Code aus einem fremden Repo aus, deshalb in einem Container ohne Netzwerk und mit schreibgeschütztem Dateisystem.
 - **Verwalter:** Das Modell wählt nur eine feste Aktion, ausgeführt wird erst nach Klick der auftraggebenden Person oder eines Admins. Personen kommen nur aus echten Erwähnungen.
+- **Graph-Updates:** Ein neuer Graph landet zuerst in Schattentabellen. Getauscht wird erst nach Klick eines Admins, siehe [ADR-032](<wowforever-discordbot-docs/Entscheidungen/ADR-032 Graph lokal bauen und auf dem Server freigeben.md>) und [ADR-034](<wowforever-discordbot-docs/Entscheidungen/ADR-034 Schattentabellen und Tausch per SQL.md>).
+- **MCP-Server:** Nur lesend über die Rolle `wowbot_reader` in einer `READ ONLY`-Transaktion mit Zeitlimit, siehe [ADR-023](<wowforever-discordbot-docs/Entscheidungen/ADR-023 Knowledge-MCP-Server per stdio.md>).
 - **Kosten:** Tagesbudget pro Person, geprüft vor jedem LLM-Aufruf.
 - **Korrekturen:** Nutzer können Antworten melden. In den Prompt gelangen sie erst nach Freigabe durch einen Admin.
 
@@ -189,7 +198,7 @@ Begründung: [ADR-013](<wowforever-discordbot-docs/Entscheidungen/ADR-013 Projek
 
 ## Dokumentation
 
-`wowforever-discordbot-docs/` ist ein Obsidian-Vault mit Architektur, Konzepten und 13 ADRs. [Fehler und Lehren](<wowforever-discordbot-docs/Fehler und Lehren.md>) listet Fehler aus der Entwicklung mit Ursache und Lösung.
+`wowforever-discordbot-docs/` ist ein Obsidian-Vault mit Architektur, Konzepten und 36 ADRs. [Fehler und Lehren](<wowforever-discordbot-docs/Fehler und Lehren.md>) listet Fehler aus der Entwicklung mit Ursache und Lösung.
 
 ## Stack
 
@@ -197,7 +206,7 @@ Python 3.11, LangGraph, Anthropic API (Claude Haiku), PostgreSQL 17 mit pgvector
 
 ## Datenquellen
 
-QuestieDB (GPL), CMaNGOS-Weltdatenbank (GPL-3.0), Warcraft Wiki über die MediaWiki-API (CC BY-SA 4.0). Wowhead-Daten werden nicht verwendet. Rohdaten und Blizzard-Icons sind nicht im Repo.
+QuestieDB (GPL), CMaNGOS-Weltdatenbank (GPL-3.0), Warcraft Wiki über die MediaWiki-API (CC BY-SA 4.0). Daten des Forever-Clients (Items, Rezepte, Mounts, Namen, Karten, Gebiete, Fraktionen) kommen als CSV aus den Client-Tabellen bei wago.tools, siehe [ADR-012](<wowforever-discordbot-docs/Entscheidungen/ADR-012 Spielwerte aus Client und CMaNGOS.md>). Wowhead-Daten werden nicht verwendet. Rohdaten und Blizzard-Icons sind nicht im Repo.
 
 ## Lizenz
 
