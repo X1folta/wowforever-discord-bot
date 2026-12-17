@@ -19,6 +19,7 @@ from wowbot.graph_update import (
     apply_run,
     check_run,
     data_status,
+    fact_graph_statements,
     month_cost,
     prepare,
     record_goldset,
@@ -301,3 +302,19 @@ def test_db_data_status_shows_applied_versions_latest_run_and_open_tasks(graph):
     assert info["open_drift"] >= 1
     graph.execute(DECIDE_DRIFT_SQL, {"decision": "keep", "admin": 7, "fact": fact})
     assert data_status(graph)["open_drift"] == info["open_drift"] - 1
+
+
+def test_db_a_new_fact_enters_the_live_graph_alone(graph):
+    other = add_fact(graph, "npc:2", owner="Heil Hilde")
+    known = add_fact(graph, "npc:1", owner="Tank Toni")
+    missing = add_fact(graph, "npc:999")
+    for fact in (known, missing):
+        for statement in fact_graph_statements("t_live"):
+            graph.execute(statement, {"fact": fact})
+    nodes = {row[0]: row[1] for row in graph.execute("SELECT id, props FROM t_live.kg_nodes WHERE type = 'fact'")}
+    assert nodes[f"fact:{known}"] == {"statement": "Aussage", "owner": "Tank Toni"}
+    assert f"fact:{missing}" in nodes and f"fact:{other}" not in nodes
+    edges = graph.execute("SELECT src, dst, props FROM t_live.kg_edges WHERE rel = 'describes'").fetchall()
+    assert edges == [(f"fact:{known}", "npc:1", {"owner": "Tank Toni"})]
+    skipped = graph.execute("SELECT src, missing FROM t_live.kg_skipped").fetchall()
+    assert skipped == [(f"fact:{missing}", ["npc:999"])]

@@ -158,6 +158,12 @@ FACT_SKIPPED_SQL = """
 """
 
 
+def fact_graph_statements(schema: str = "public") -> tuple[sql.Composed, ...]:
+    """Dieselben Befehle für genau einen Fakt (Parameter fact), damit er beim Bestätigen sofort im Graphen steht."""
+    return tuple(_sql(text.rstrip() + "\n      AND f.id = %(fact)s", next=schema)
+                 for text in (FACT_NODES_SQL, FACT_EDGES_SQL, FACT_SKIPPED_SQL))
+
+
 def add_fact_nodes(conn: psycopg.Connection, s: Schemas = Schemas()) -> dict[str, int]:
     """Faktknoten aus der confirmed_facts des Servers, mit dem Anzeigenamen als owner (ADR-033)."""
     counts = {name: conn.execute(_sql(text, next=s.next)).rowcount

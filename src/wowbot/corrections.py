@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from psycopg_pool import AsyncConnectionPool
 
 from wowbot.embeddings import embed
-from wowbot.graph_update import DECIDE_DRIFT_SQL, OPEN_DRIFT_SQL
+from wowbot.graph_update import DECIDE_DRIFT_SQL, OPEN_DRIFT_SQL, fact_graph_statements
 from wowbot.retrieval import Hit
 
 # Ähnlich genug, um als dieselbe Meldung zu zählen. Von Hand gesetzt, noch nicht kalibriert.
@@ -89,6 +89,13 @@ class OpenReport:
     question: str | None
 
 
+
+async def _add_to_graph(conn, fact_id: int, entity_id: str | None) -> None:
+    # Sofort im laufenden Graphen, wie die Rücknahme. Das nächste Graph-Update baut ihn regulär mit.
+    if entity_id:
+        for statement in fact_graph_statements():
+            await conn.execute(statement, {"fact": fact_id})
+
 class CorrectionStore:
     def __init__(self, pool: AsyncConnectionPool, model_name: str):
         self.pool = pool
@@ -137,7 +144,9 @@ class CorrectionStore:
             vector = await self._vector(statement) if statement else row[1]
             created = await conn.execute(
                 INSERT_FACT_SQL, (statement or row[0], vector, admin_id, report_id, entity_id, admin_name))
-            return (await created.fetchone())[0]
+            fact_id = (await created.fetchone())[0]
+            await _add_to_graph(conn, fact_id, entity_id)
+            return fact_id
 
     async def reject(self, report_id: int, admin_id: int) -> bool:
         async with self.pool.connection() as conn:
@@ -147,9 +156,11 @@ class CorrectionStore:
     async def add_fact(self, statement: str, admin_id: int, entity_id: str | None = None,
                        admin_name: str | None = None) -> int:
         vector = await self._vector(statement)
-        async with self.pool.connection() as conn:
+        async with self.pool.connection() as conn, conn.transaction():
             created = await conn.execute(INSERT_FACT_SQL, (statement, vector, admin_id, None, entity_id, admin_name))
-            return (await created.fetchone())[0]
+            fact_id = (await created.fetchone())[0]
+            await _add_to_graph(conn, fact_id, entity_id)
+            return fact_id
 
     async def node_exists(self, entity_id: str) -> bool:
         async with self.pool.connection() as conn:

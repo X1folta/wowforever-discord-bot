@@ -23,7 +23,7 @@ tags:
 **Folgen:**
 - Während des Tauschs warten Bot-Anfragen auf die Sperre, wie beim bisherigen Skript.
 - Auf dem Server liegen bis zu drei Kopien des Graphen: live, `kg_prev` und während eines Laufs `kg_next`.
-- Ein Fakt, den ein Admin zwischen zwei Updates bestätigt, erscheint im Graphen erst beim nächsten Update. Als Quelle für Antworten gilt er sofort, siehe [[Bestätigte Fakten]].
+- Ein Fakt, den ein Admin zwischen zwei Updates bestätigt, kommt mit Kante und `owner` sofort in den laufenden Graphen, mit denselben Befehlen wie beim Update (`fact_graph_statements`). Das nächste Update baut ihn regulär mit. Eine Rücknahme wirkt ebenso sofort, siehe [[ADR-035 Drift bestätigter Fakten]].
 - Die Funktionen nehmen die Schemanamen als Parameter, die Datenbanktests arbeiten so mit eigenen Schemas und lassen den echten Graphen unberührt.
 
 Code: `src/wowbot/graph_update.py`, Tests in `tests/test_graph_update_db.py`

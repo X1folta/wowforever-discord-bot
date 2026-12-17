@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-610 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+613 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -24,6 +24,7 @@ tags:
 | `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet`, Anzeigename und Nachtrag des Owners, Prüfaufgaben aus der Drift |
 | `test_graph_update.py` | Statuswechsel der Graph-Updates, gleiche Liste wie der Trigger, Drift-Fälle |
 | `test_graph_review.py` | Bericht mit Rückschritten und Wiederholungen, Entscheidungen nur durch Admins, Knopf nach Neustart, Goldset innerhalb der Grenzen, `/datenstand`, Manifest passend zum Dump, `DB_NAME` für die CLI, feste Tabellenreihenfolge im Bericht |
+| `test_corrections_graph.py` | Bestätigter Fakt mit Bezug kommt sofort in den Graphen, allgemeiner nicht |
 | `test_goldset.py` | Graph-Fälle, Baseline derselben Version, Kostengrenze pro Lauf und Monat, Wiederholung eines Fehlschlags, Rückschritte ohne Baseline, Fehler in einem Fall |
 | `test_versions.py` | Hash der CSVs unabhängig von der Reihenfolge, jeder Client-Abruf landet im Hash |
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
