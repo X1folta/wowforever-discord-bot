@@ -6,6 +6,7 @@ import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from functools import partial
+from pathlib import Path
 
 import discord
 from discord import app_commands
@@ -24,6 +25,7 @@ from wowbot.bot.chat import (
 )
 from wowbot.bot.commands import correction_commands, protocol_command
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
+from wowbot.bot.graph_review import UpdateButton, UpdateStore, review_pending, status_command
 from wowbot.bot.messages import card_embed, split_message
 from wowbot.bot.progress import EditThrottle, StepStatus, stream_answer
 from wowbot.bot.roles import RolePanel, who_command
@@ -38,11 +40,12 @@ from wowbot.corrections import CorrectionStore, backfill_owners
 from wowbot.db import apply_schema, configure_async
 from wowbot.embeddings import embed
 from wowbot.followup import rewrite_followup
+from wowbot.goldset import GoldsetResult, graph_cases, latest_baseline, load_cases, run_cases
 from wowbot.graph import build_graph, run_trace
 from wowbot.haiku import HaikuStore, format_haiku, is_due
 from wowbot.ingest.client_items import load_items
 from wowbot.items import ItemLookup, find_mentions, without_mentions
-from wowbot.kg_queries import GraphRunner
+from wowbot.kg_queries import SHADOW_PATH, GraphRunner
 from wowbot.links import LinkResolver
 from wowbot.llm import AnthropicLLM
 from wowbot.retrieval import Retriever
@@ -151,7 +154,7 @@ class WowBot(discord.Client):
         self.add_dynamic_items(StewardButton)
         await self._load_client_items()
         await self._load_emojis()
-        self.graph = build_graph(
+        parts = (
             self.llm,
             Retriever(self.pool, self.settings.embedding_model),
             LinkResolver(self.pool),
@@ -160,20 +163,27 @@ class WowBot(discord.Client):
             PlaceResolver(self.pool),
             corrections,
             self.settings.retrieval_top_k,
-            kg=GraphRunner(self.pool),
         )
+        self.graph = build_graph(*parts, kg=GraphRunner(self.pool))
+        # Das Goldset eines Graph-Updates liest zuerst den Schattengraphen bot_next (ADR-036).
+        self.shadow_graph = build_graph(*parts, kg=GraphRunner(self.pool, search_path=SHADOW_PATH))
+        self.graph_updates = UpdateStore(self.settings.database_url)
+        # Knöpfe der Graph-Updates haben keine Frist und tragen die Lauf-ID wie beim Verwalter.
+        self.add_dynamic_items(UpdateButton)
         self.tree.add_command(ask_command(self))
         for command in correction_commands(
             corrections, self.settings.report_threshold, self.settings.report_channel_id
         ):
             self.tree.add_command(command)
-        for command in [*fun_commands(self.haikus), who_command(), protocol_command(self.runs)]:
+        for command in [*fun_commands(self.haikus), who_command(), protocol_command(self.runs),
+                        status_command(self.graph_updates)]:
             self.tree.add_command(command)
         # Der Knopf im Rollenkanal muss auch nach einem Neustart antworten.
         self.add_view(RolePanel())
         self.rotate_status.start()
         self.post_haiku.start()
         self.finish_timed_actions.start()
+        self.review_graph_updates.start()
         # Guild-Sync wirkt sofort, globale Commands brauchen deutlich länger.
         if self.settings.discord_guild_id:
             guild = discord.Object(id=self.settings.discord_guild_id)
@@ -189,6 +199,7 @@ class WowBot(discord.Client):
         self.rotate_status.cancel()
         self.post_haiku.cancel()
         self.finish_timed_actions.cancel()
+        self.review_graph_updates.cancel()
         await self.pool.close()
         await self.checkpoint_pool.close()
         await super().close()
@@ -262,6 +273,33 @@ class WowBot(discord.Client):
         log.error("Zeitaufgaben fehlgeschlagen", exc_info=error)
         await asyncio.sleep(60)
         self.finish_timed_actions.restart()
+
+    # Eingespielte Graph-Updates prüfen und melden, freigeben kann nur ein Admin per Knopf.
+    @tasks.loop(minutes=2)
+    async def review_graph_updates(self) -> None:
+        channel = self.get_channel(self.settings.report_channel_id) if self.settings.report_channel_id else None
+        if channel is None:
+            if await self.graph_updates.pending_reports():
+                log.warning("Graph-Update wartet, aber REPORT_CHANNEL_ID fehlt oder der Kanal ist nicht sichtbar")
+            return
+        await review_pending(self.graph_updates, self._run_goldset, channel,
+                             run_usd=self.settings.update_goldset_run_usd,
+                             month_usd=self.settings.update_goldset_month_usd)
+
+    @review_graph_updates.before_loop
+    async def wait_for_login_updates(self) -> None:
+        await self.wait_until_ready()
+
+    @review_graph_updates.error
+    async def review_graph_updates_failed(self, error: BaseException) -> None:
+        log.error("Prüfung der Graph-Updates fehlgeschlagen", exc_info=error)
+        await asyncio.sleep(60)
+        self.review_graph_updates.restart()
+
+    async def _run_goldset(self, limit_usd: float) -> GoldsetResult:
+        folder = Path(self.settings.goldset_dir)
+        cases = graph_cases(load_cases(folder / "goldset.jsonl"))
+        return await run_cases(self.shadow_graph, self.llm, cases, latest_baseline(folder / "baselines"), limit_usd)
 
     async def _load_emojis(self) -> None:
         try:

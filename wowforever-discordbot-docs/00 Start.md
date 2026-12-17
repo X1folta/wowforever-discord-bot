@@ -24,7 +24,7 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch a
 
 **Wissensgraph:** [[kg.py]], [[kg_queries.py]], [[factions.py]], [[mcp_server.py]]
 
-**Discord:** [[bot-main.py]], [[bot-messages.py]], [[steward_flow.py]], [[progress.py]]
+**Discord:** [[bot-main.py]], [[bot-messages.py]], [[graph_review.py]], [[steward_flow.py]], [[progress.py]]
 
 **Grundlagen:** [[config.py]], [[agent_runs.py]], [[db-init.py]], [[schema.sql]]
 

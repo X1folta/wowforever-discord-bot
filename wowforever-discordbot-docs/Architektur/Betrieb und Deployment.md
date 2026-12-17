@@ -27,14 +27,15 @@ Die Schritte stehen in `DEPLOY.md`. Die Daten wandern über vier Wege:
 |---|---|
 | `db_dump.sh voll` und `db_restore.sh` | Erster Umzug, ersetzt alles. `db_dump.sh voll` sichert auch den Server vor jedem Einspielen |
 | `db_dump.sh wissen` und `db_update_knowledge.sh` | Neue Spieldaten, Meldungen und Fakten bleiben |
-| `db_dump.sh graph` und `db_update_graph.sh` | [[Wissensgraph]] und Fraktionstabellen, nur Daten |
+| `local_update.sh` | Ganzer lokaler Lauf mit Dumps und Manifest, siehe [[local_update.sh]] |
+| `db_dump.sh graph` und `db_update_graph.sh` | [[Wissensgraph]] und Fraktionstabellen in Schattentabellen, Tausch nach Freigabe im Discord |
 | `db_dump.sh nutzer` | Tägliche Sicherung der Nutzerdaten |
 
 Eingebettet wird immer auf dem PC mit GPU, der Server bekommt nur das Ergebnis. Grund: [[ADR-010 Wissen und Nutzerdaten trennen]]. Der Graph entsteht ebenfalls auf dem PC, weil [[ingest-graph.py]] den CMaNGOS-Dump lokal liest.
 
-`db_update_graph.sh` prüft vorher, dass das Schema die Tabellen schon angelegt hat und der Dump nur diese fünf Tabellen enthält. Danach leert es sie und spielt den Dump in einer Transaktion ein, sodass der Bot nie leere Tabellen sieht. Am Ende zählt es die Zeilen mit `scripts/graph_counts.sql`, derselben Abfrage wie `db_dump.sh graph`. Damit der neue Bot erst mit Daten startet, kommt das Schema vorher über `docker compose run` mit dem neuen Image, während der alte Bot weiterläuft. Rolle und Datenbank lesen die Skripte aus der Umgebung des db-Containers.
+`db_update_graph.sh` prüft Manifest und SHA-256 des Dumps, legt über `python -m wowbot.graph_update start` einen Lauf in `ingest_runs` an und leere Schattentabellen in `kg_next`. Es prüft, dass der Dump nur die fünf Graph-Tabellen enthält, und spielt ihn in einer Transaktion nach `kg_next` ein. Dabei zeigen nur die `COPY`-Kopfzeilen auf das neue Schema. `check` ergänzt die Faktknoten, vergleicht mit dem laufenden Graphen und schreibt die Drift. Den Bericht mit Goldset und Freigabe-Knopf schickt der Bot, siehe [[graph_review.py]] und [[ADR-034 Schattentabellen und Tausch per SQL]]. Die Python-Schritte laufen mit `docker compose run` im neuen Image, der alte Bot läuft weiter. Rolle und Datenbank lesen die Skripte aus der Umgebung des db-Containers.
 
-Nach dem Einspielen führen `db_update_knowledge.sh` und `db_update_graph.sh` `VACUUM (ANALYZE)` auf den ausgetauschten Tabellen aus und geben die Dauer aus. Das setzt Statistiken, Hint-Bits und die Sichtbarkeitskarte, bevor der Bot Anfragen bekommt. VACUUM geht nicht in einer Transaktion und läuft deshalb als eigener Aufruf. Anlass: Nach dem ersten Deploy des Graphen lief die erste Frage zweimal ins Zeitlimit von 3 Sekunden, siehe [[Fehler und Lehren]].
+Nach dem Einspielen führt `db_update_knowledge.sh` `VACUUM (ANALYZE)` auf den ausgetauschten Tabellen aus und gibt die Dauer aus, beim Graphen geschieht das nach der Freigabe. Das setzt Statistiken, Hint-Bits und die Sichtbarkeitskarte, bevor der Bot Anfragen bekommt. VACUUM geht nicht in einer Transaktion und läuft deshalb als eigener Aufruf. Anlass: Nach dem ersten Deploy des Graphen lief die erste Frage zweimal ins Zeitlimit von 3 Sekunden, siehe [[Fehler und Lehren]].
 
 ## Discord-Server
 Kanäle, Rollen und Profilbild richtet `scripts/setup_discord.py` ein. Details: [[Discord-Server]].

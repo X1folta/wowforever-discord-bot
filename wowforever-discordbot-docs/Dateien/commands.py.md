@@ -15,6 +15,8 @@ Discord-Commands zu [[Bestätigte Fakten]]. `/melden` darf jeder, `/meldungen`, 
 
 `/bestaetigen` und `/korrektur` nehmen optional `entitaet` an, etwa `npc:10200`. `checked_entity` lehnt falsche Formen und unbekannte Knoten mit einem Hinweis ab, siehe [[Bestätigte Fakten]].
 
+`/datenstand` aus [[graph_review.py]] zeigt allen Quellversionen, letztes Graph-Update und offene Prüfaufgaben.
+
 `/protokoll` zeigt Admins die letzten Agent-Läufe mit Status und Kosten, siehe [[Agent-Läufe und Budget]].
 
 Antworten sind nur für die aufrufende Person sichtbar. Die Rechte stehen doppelt: Discord blendet die Commands aus, und `is_admin` prüft im Code, weil Serverbetreiber Command-Rechte umstellen können.

@@ -3,6 +3,10 @@
 Alles läuft als SQL in der Datenbank, der Graph wird nie als Ganzes in Python geladen.
 """
 
+import argparse
+import json
+import os
+import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -156,8 +160,12 @@ FACT_SKIPPED_SQL = """
 
 def add_fact_nodes(conn: psycopg.Connection, s: Schemas = Schemas()) -> dict[str, int]:
     """Faktknoten aus der confirmed_facts des Servers, mit dem Anzeigenamen als owner (ADR-033)."""
-    return {name: conn.execute(_sql(text, next=s.next)).rowcount
-            for name, text in (("nodes", FACT_NODES_SQL), ("edges", FACT_EDGES_SQL), ("skipped", FACT_SKIPPED_SQL))}
+    counts = {name: conn.execute(_sql(text, next=s.next)).rowcount
+              for name, text in (("nodes", FACT_NODES_SQL), ("edges", FACT_EDGES_SQL), ("skipped", FACT_SKIPPED_SQL))}
+    # Der Bericht nennt Fakten, deren Owner der Nachtrag nicht finden konnte.
+    counts["without_owner"] = conn.execute(_sql(
+        "SELECT count(*) FROM {next}.kg_nodes WHERE type = 'fact' AND NOT props ? 'owner'", next=s.next)).fetchone()[0]
+    return counts
 
 
 # Vergleich ohne Faktknoten, die kommen aus confirmed_facts und nicht aus dem Dump. Geändert zählt nur
@@ -248,6 +256,19 @@ FACT_STATE_SQL = f"""
     LEFT JOIN {{next}}.kg_nodes n ON n.id = f.entity_id
     WHERE f.active AND f.entity_id IS NOT NULL
     ORDER BY f.id
+"""
+# Prüfaufgaben aus kg_drift, nur aus Läufen, die zur Freigabe stehen oder angewendet sind. Pro Fakt der neueste.
+OPEN_DRIFT_SQL = """
+    SELECT DISTINCT ON (d.fact_id) d.fact_id, d.entity_id, d.kind, f.statement
+    FROM kg_drift d
+    JOIN confirmed_facts f ON f.id = d.fact_id
+    JOIN ingest_runs r ON r.id = d.run_id
+    WHERE d.decision IS NULL AND d.kind <> 'unchanged' AND f.active AND r.status IN ('held', 'applied')
+    ORDER BY d.fact_id, d.run_id DESC
+"""
+DECIDE_DRIFT_SQL = """
+    UPDATE kg_drift SET decision = %(decision)s, decided_by = %(admin)s, decided_at = now()
+    WHERE fact_id = %(fact)s AND decision IS NULL AND kind <> 'unchanged'
 """
 INSERT_DRIFT_SQL = "INSERT INTO kg_drift (run_id, fact_id, entity_id, kind, detail) VALUES (%s, %s, %s, %s, %s)"
 
@@ -347,3 +368,88 @@ def month_cost(conn: psycopg.Connection) -> float:
 def record_goldset(conn: psycopg.Connection, run_id: int, summary: dict, cost_usd: float) -> None:
     conn.execute("UPDATE ingest_runs SET goldset = %s, cost_usd = cost_usd + %s WHERE id = %s",
                  (Jsonb(summary), cost_usd, run_id))
+
+
+PENDING_SQL = """
+    SELECT id, dump, versions_before, versions_after, counts, goldset, cost_usd
+    FROM ingest_runs WHERE status = 'held' AND reported_at IS NULL ORDER BY id
+"""
+
+
+def pending_reports(conn: psycopg.Connection) -> list[dict]:
+    """Läufe, die auf Freigabe warten und noch keinen Bericht in Discord haben."""
+    cursor = conn.execute(PENDING_SQL)
+    return [dict(zip([column.name for column in cursor.description], row)) for row in cursor.fetchall()]
+
+
+def mark_reported(conn: psycopg.Connection, run_id: int) -> None:
+    conn.execute("UPDATE ingest_runs SET reported_at = now() WHERE id = %s", (run_id,))
+
+
+def data_status(conn: psycopg.Connection) -> dict:
+    """Für /datenstand: Quellversionen des angewendeten Stands, letzter Lauf, offene Prüfaufgaben."""
+    applied = conn.execute("SELECT id, finished_at, versions_after FROM ingest_runs WHERE status = 'applied' "
+                           "ORDER BY finished_at DESC LIMIT 1").fetchone()
+    latest = conn.execute("SELECT id, status, started_at, dump FROM ingest_runs ORDER BY id DESC LIMIT 1").fetchone()
+    open_drift = conn.execute(f"SELECT count(*) FROM ({OPEN_DRIFT_SQL}) AS open").fetchone()[0]
+    return {
+        "applied": None if applied is None else {"id": applied[0], "finished_at": applied[1].isoformat(),
+                                                 "versions": applied[2]},
+        "latest": None if latest is None else {"id": latest[0], "status": latest[1],
+                                               "started_at": latest[2].isoformat(), "dump": latest[3]},
+        "open_drift": open_drift,
+    }
+
+
+def versions_from_manifest(manifest: dict, dump: str, sha256: str) -> dict:
+    """Quellversionen aus dem Manifest, nur wenn es zu genau diesem Dump gehört."""
+    if manifest.get("dump") != dump:
+        raise ValueError(f"Das Manifest gehört zu {manifest.get('dump')}, nicht zu {dump}")
+    if manifest.get("sha256") != sha256:
+        raise ValueError(f"SHA-256 von {dump} passt nicht zum Manifest, Datei unvollständig oder verändert")
+    return manifest.get("sources", {})
+
+
+def with_db_name(url: str, db_name: str | None) -> str:
+    """DB_NAME wählt wie in den Shell-Skripten eine andere Datenbank auf demselben Server."""
+    return psycopg.conninfo.make_conninfo(url, dbname=db_name) if db_name else url
+
+
+def main() -> None:
+    """Für db_update_graph.sh: start liest das Manifest von stdin und gibt die Lauf-ID aus."""
+    from wowbot.config import Settings
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    start = commands.add_parser("start")
+    start.add_argument("dump")
+    start.add_argument("sha256")
+    check = commands.add_parser("check")
+    check.add_argument("run_id", type=int)
+    fail = commands.add_parser("fail")
+    fail.add_argument("run_id", type=int)
+    fail.add_argument("detail")
+    args = parser.parse_args()
+    url = with_db_name(Settings().database_url, os.environ.get("DB_NAME"))
+    with psycopg.connect(url, autocommit=True) as conn:
+        if args.command == "start":
+            try:
+                versions = versions_from_manifest(json.load(sys.stdin), args.dump, args.sha256)
+                run_id = start_run(conn, args.dump, versions)
+            except (ValueError, RunInProgress) as error:
+                sys.exit(str(error))
+            try:
+                prepare(conn)
+            except psycopg.Error as error:
+                fail_run(conn, run_id, f"Schattentabellen nicht angelegt: {error}")
+                sys.exit(f"Schattentabellen nicht angelegt, zuerst das Schema einspielen (DEPLOY.md): {error}")
+            print(run_id)
+        elif args.command == "check":
+            counts = check_run(conn, args.run_id)
+            print(json.dumps({key: counts[key] for key in ("tables", "flagged", "facts", "drift")}, indent=2))
+        else:
+            fail_run(conn, args.run_id, args.detail)
+
+
+if __name__ == "__main__":
+    main()

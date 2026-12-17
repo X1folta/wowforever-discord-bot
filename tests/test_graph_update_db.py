@@ -18,6 +18,7 @@ from wowbot.graph_update import (
     TransitionError,
     apply_run,
     check_run,
+    data_status,
     month_cost,
     prepare,
     record_goldset,
@@ -190,7 +191,7 @@ def test_db_fact_nodes_come_from_the_server_facts_with_owner(graph):
     assert not [edge for edge in edges if edge[0] == f"fact:{missing}"]
     skipped = graph.execute("SELECT missing FROM t_next.kg_skipped WHERE src = %s", (f"fact:{missing}",)).fetchone()
     assert skipped == (["npc:999"],)
-    assert counts["facts"]["edges"] >= 1 and status(graph, run) == "held"
+    assert counts["facts"]["edges"] >= 1 and counts["facts"]["without_owner"] >= 1 and status(graph, run) == "held"
 
 
 def test_db_check_flags_more_than_five_percent_removed(graph):
@@ -287,3 +288,16 @@ def test_db_goldset_cost_counts_towards_the_month(graph):
     assert month_cost(graph) == pytest.approx(before + 0.0061)
     row = graph.execute("SELECT goldset, cost_usd FROM ingest_runs WHERE id = %s", (run,)).fetchone()
     assert row[0]["regressions"] == ["graph-02"] and float(row[1]) == pytest.approx(0.0061)
+
+
+def test_db_data_status_shows_applied_versions_latest_run_and_open_tasks(graph):
+    fact = add_fact(graph, "npc:2")
+    first, _ = held_run(graph, [("npc:1", "questie"), ("npc:2", "questie")])
+    apply_run(graph, first, 7, TEST)
+    second, _ = held_run(graph, [("npc:1", "questie")])
+    info = data_status(graph)
+    assert info["applied"]["id"] == first and info["applied"]["versions"] == {"questiedb": {"version": "b"}}
+    assert info["latest"]["id"] == second and info["latest"]["status"] == "held"
+    assert info["open_drift"] >= 1
+    graph.execute(DECIDE_DRIFT_SQL, {"decision": "keep", "admin": 7, "fact": fact})
+    assert data_status(graph)["open_drift"] == info["open_drift"] - 1

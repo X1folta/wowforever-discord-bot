@@ -685,6 +685,8 @@ CREATE TABLE IF NOT EXISTS ingest_runs (
 );
 -- Discord-ID des Admins, der einen angewendeten Lauf zurückgenommen hat.
 ALTER TABLE ingest_runs ADD COLUMN IF NOT EXISTS rolled_back_by bigint;
+-- Zeitpunkt des Berichts in Discord, offene Läufe ohne Bericht meldet der Bot.
+ALTER TABLE ingest_runs ADD COLUMN IF NOT EXISTS reported_at timestamptz;
 -- Sperre gegen parallele Läufe: höchstens ein offener Lauf.
 CREATE UNIQUE INDEX IF NOT EXISTS ingest_runs_one_open ON ingest_runs ((true))
     WHERE status IN ('running', 'held', 'approved');

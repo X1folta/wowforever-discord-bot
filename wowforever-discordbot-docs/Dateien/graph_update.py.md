@@ -26,5 +26,10 @@ Protokoll und Ablauf der Graph-Updates nach [[ADR-032 Graph lokal bauen und auf 
 - `rollback_run`: nur der zuletzt angewendete Lauf, kopiert `kg_prev` zurück und speichert `rolled_back_by`
 - `vacuum`: `VACUUM (ANALYZE)` der getauschten Tabellen
 
+- `month_cost`, `record_goldset`: Goldset-Kosten im Monat und Ergebnis pro Lauf
+- `pending_reports`, `mark_reported`, `data_status`: für Bericht und `/datenstand` in [[graph_review.py]]
+- `versions_from_manifest`: Quellversionen nur, wenn Name und SHA-256 zum Dump passen
+- `main`: `start`, `check` und `fail` für `scripts/db_update_graph.sh`. `DB_NAME` wählt wie in den Shell-Skripten eine andere Datenbank (`with_db_name`)
+
 Die Funktionen erwarten eine Verbindung mit autocommit, jede Transaktion steht im Code.
 - `SCHEMA_MARKER`: Beginn des Abschnitts in [[schema.sql]], den die Datenbanktests einzeln ausführen

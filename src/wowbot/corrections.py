@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from psycopg_pool import AsyncConnectionPool
 
 from wowbot.embeddings import embed
+from wowbot.graph_update import DECIDE_DRIFT_SQL, OPEN_DRIFT_SQL
 from wowbot.retrieval import Hit
 
 # Ähnlich genug, um als dieselbe Meldung zu zählen. Von Hand gesetzt, noch nicht kalibriert.
@@ -58,19 +59,6 @@ SET_OWNER_SQL = "UPDATE confirmed_facts SET author_name = %s WHERE id = %s AND a
 NODE_EXISTS_SQL = "SELECT 1 FROM kg_nodes WHERE id = %s"
 LIST_FACTS_SQL = "SELECT id, statement FROM confirmed_facts WHERE active ORDER BY id"
 REMOVE_FACT_SQL = "UPDATE confirmed_facts SET active = false WHERE id = %s AND active RETURNING id"
-# Prüfaufgaben aus kg_drift, nur aus Läufen, die zur Freigabe stehen oder angewendet sind. Pro Fakt der neueste.
-OPEN_DRIFT_SQL = """
-    SELECT DISTINCT ON (d.fact_id) d.fact_id, d.entity_id, d.kind, f.statement
-    FROM kg_drift d
-    JOIN confirmed_facts f ON f.id = d.fact_id
-    JOIN ingest_runs r ON r.id = d.run_id
-    WHERE d.decision IS NULL AND d.kind <> 'unchanged' AND f.active AND r.status IN ('held', 'applied')
-    ORDER BY d.fact_id, d.run_id DESC
-"""
-DECIDE_DRIFT_SQL = """
-    UPDATE kg_drift SET decision = %(decision)s, decided_by = %(admin)s, decided_at = now()
-    WHERE fact_id = %(fact)s AND decision IS NULL AND kind <> 'unchanged'
-"""
 # Ein zurückgenommener Fakt verschwindet sofort aus dem Graphen, nicht erst beim nächsten Update.
 DROP_FACT_NODE_SQL = (
     "DELETE FROM kg_edges WHERE src = %(node)s",
