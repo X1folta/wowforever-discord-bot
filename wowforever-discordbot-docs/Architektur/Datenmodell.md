@@ -24,6 +24,7 @@ Definiert in [[schema.sql]].
 | `confirmed_facts` | Von Admins bestätigte Aussagen, optional mit `entity_id` auf einen Graph-Knoten und dem Anzeigenamen des Admins in `author_name` |
 | `kg_nodes`, `kg_edges` | [[Wissensgraph]] mit `source`, `trust`, `updated_at`, `source_version` pro Zeile, siehe [[Herkunft und Vertrauen]] |
 | `kg_skipped` | Kanten mit fehlendem Endpunkt, mit Grund und Lauf |
+| `kg_next`, `kg_prev`, `bot_next` | Schemas für Graph-Updates: neuer Stand, Stand vor dem letzten Tausch, Views auf den neuen Stand für die Leserolle, siehe [[ADR-034 Schattentabellen und Tausch per SQL]] |
 | `source_versions` | Lokaler Stand jeder Quelle: QuestieDB-Commit, CMaNGOS-Commit, Hash der CSVs von wago.tools mit Abrufdatum, siehe [[versions.py]] |
 | `ingest_runs` | Ein Eintrag pro Graph-Update mit Status, Quellversionen vorher und nachher, Zeilen und Differenzen, Goldset-Ergebnis, Kosten und Freigeber, siehe [[ADR-032 Graph lokal bauen und auf dem Server freigeben]] |
 | `client_faction_templates`, `client_factions` | Fraktionen des Forever-Clients für die [[Angreifbarkeit nach Fraktion]] |

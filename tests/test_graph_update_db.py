@@ -9,7 +9,21 @@ import psycopg
 import pytest
 from conftest import database_url
 
-from wowbot.graph_update import SCHEMA_MARKER, RunInProgress, Status, TransitionError, start_run, transition
+from wowbot.graph_update import (
+    GRAPH_TABLES,
+    SCHEMA_MARKER,
+    RunInProgress,
+    Schemas,
+    Status,
+    TransitionError,
+    apply_run,
+    check_run,
+    prepare,
+    reject_run,
+    rollback_run,
+    start_run,
+    transition,
+)
 from wowbot.ingest.versions import Digest, record, record_digest
 
 pytestmark = pytest.mark.db
@@ -95,3 +109,148 @@ def test_db_source_versions_end_up_in_the_dump_manifest(conn):
     assert manifest["sources"]["questiedb"]["detail"] == {"locale": "deDE"}
     wago = manifest["sources"]["wago:client_factions"]
     assert wago["version"] == digest.version and wago["detail"]["branch"] == "wowf" and wago["fetched_at"]
+
+
+# Eigene Schemas statt public, damit die Tests den echten Graphen nicht anfassen.
+TEST = Schemas(live="t_live", next="t_next", prev="t_prev", view="t_view")
+NODE = ("INSERT INTO {}.kg_nodes (id, type, name_en, props, source, trust) "
+        "VALUES (%s, %s, %s, %s::jsonb, %s, %s)")
+EDGE = "INSERT INTO {}.kg_edges (src, rel, dst, source, trust) VALUES (%s, %s, %s, %s, %s)"
+
+
+def fill(conn, schema, nodes, edges=()):
+    for node_id, source in nodes:
+        conn.execute(NODE.format(schema), (node_id, node_id.split(":")[0], node_id, "{}", source,
+                                           "confirmed" if source == "confirmed" else "game_data"))
+    for src, rel, dst in edges:
+        conn.execute(EDGE.format(schema), (src, rel, dst, "cmangos", "game_data"))
+
+
+@pytest.fixture
+def graph(conn):
+    conn.execute("CREATE SCHEMA t_live")
+    for table in GRAPH_TABLES:
+        conn.execute(f"CREATE TABLE t_live.{table} (LIKE public.{table} INCLUDING ALL)")
+    fill(conn, "t_live", [("npc:1", "questie"), ("npc:2", "questie"), ("item:3", "client"), ("fact:77", "confirmed")],
+         [("npc:1", "drops", "item:3")])
+    return conn
+
+
+def rows(conn, schema, table="kg_nodes", key="id"):
+    return {row[0] for row in conn.execute(f"SELECT {key} FROM {schema}.{table}")}
+
+
+def held_run(conn, next_nodes, next_edges=()):
+    run = start_run(conn, "wowbot-graph-1.dump", {"questiedb": {"version": "b"}})
+    prepare(conn, TEST)
+    fill(conn, "t_next", next_nodes, next_edges)
+    return run, check_run(conn, run, TEST)
+
+
+def add_fact(conn, entity, owner=None, active=True):
+    return conn.execute(
+        "INSERT INTO confirmed_facts (statement, embedding, author_id, author_name, entity_id, active) "
+        "VALUES ('Aussage', array_fill(0, ARRAY[1024])::vector, 7, %s, %s, %s) RETURNING id",
+        (owner, entity, active)).fetchone()[0]
+
+
+def test_db_prepare_creates_empty_shadow_tables_with_reader_views(graph):
+    prepare(graph, TEST)
+    for table in GRAPH_TABLES:
+        assert graph.execute(f"SELECT count(*) FROM t_next.{table}").fetchone() == (0,)
+    indexes = "SELECT count(*) FROM pg_indexes WHERE schemaname = %s AND tablename = 'kg_nodes'"
+    assert graph.execute(indexes, ("t_next",)).fetchone() == graph.execute(indexes, ("public",)).fetchone()
+    columns = ("SELECT array_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns "
+               "WHERE table_schema = %s AND table_name = %s")
+    for view in ("kg_nodes", "kg_edges"):
+        assert graph.execute(columns, ("t_view", view)).fetchone() == graph.execute(columns, ("bot_read", view)).fetchone()
+    graph.execute("SET LOCAL ROLE wowbot_reader")
+    assert graph.execute("SELECT count(*) FROM t_view.kg_nodes").fetchone() == (0,)
+    graph.execute("RESET ROLE")
+
+
+def test_db_fact_nodes_come_from_the_server_facts_with_owner(graph):
+    known = add_fact(graph, "npc:1", owner="Tank Toni")
+    missing = add_fact(graph, "npc:999")
+    inactive = add_fact(graph, "npc:2", active=False)
+    general = add_fact(graph, None)
+    run, counts = held_run(graph, [("npc:1", "questie"), ("npc:2", "questie")])
+    nodes = {row[0]: row[1:] for row in graph.execute(
+        "SELECT id, props, source, trust, name_de FROM t_next.kg_nodes WHERE type = 'fact'")}
+    assert nodes[f"fact:{known}"] == ({"statement": "Aussage", "owner": "Tank Toni"}, "confirmed", "confirmed",
+                                      f"Bestätigte Angabe #{known}")
+    # Wie zuvor im Graph-Ingest: Knoten auch ohne Ziel, nur die Kante fehlt und steht in kg_skipped.
+    assert nodes[f"fact:{missing}"][0] == {"statement": "Aussage"}
+    assert f"fact:{inactive}" not in nodes and f"fact:{general}" not in nodes
+    edges = graph.execute("SELECT src, dst, props FROM t_next.kg_edges WHERE rel = 'describes'").fetchall()
+    assert (f"fact:{known}", "npc:1", {"owner": "Tank Toni"}) in edges
+    assert not [edge for edge in edges if edge[0] == f"fact:{missing}"]
+    skipped = graph.execute("SELECT missing FROM t_next.kg_skipped WHERE src = %s", (f"fact:{missing}",)).fetchone()
+    assert skipped == (["npc:999"],)
+    assert counts["facts"]["edges"] >= 1 and status(graph, run) == "held"
+
+
+def test_db_check_flags_more_than_five_percent_removed(graph):
+    run = start_run(graph, "wowbot-graph-1.dump", {})
+    prepare(graph, TEST)
+    fill(graph, "t_next", [("npc:1", "questie"), ("item:3", "client"), ("npc:4", "questie")],
+         [("npc:1", "drops", "item:3")])
+    # Nur eine neue Version, kein neuer Inhalt.
+    graph.execute("UPDATE t_next.kg_nodes SET source_version = 'c2' WHERE id = 'npc:1'")
+    counts = check_run(graph, run, TEST)
+    nodes = counts["tables"]["kg_nodes"]
+    # fact:77 kommt aus confirmed_facts und zählt nicht als gelöscht.
+    assert (nodes["live"], nodes["next"], nodes["added"], nodes["removed"], nodes["changed"]) == (3, 3, 1, 1, 0)
+    assert counts["flagged"] == ["kg_nodes"] and counts["removed_share"]["kg_edges"] == 0
+    stored = graph.execute("SELECT status, counts FROM ingest_runs WHERE id = %s", (run,)).fetchone()
+    assert stored == ("held", counts)
+
+
+def test_db_check_fails_on_an_empty_shadow_graph(graph):
+    run, counts = held_run(graph, [])
+    assert status(graph, run) == "failed"
+    assert "leer" in graph.execute("SELECT detail FROM ingest_runs WHERE id = %s", (run,)).fetchone()[0]
+
+
+def test_db_apply_swaps_in_one_transaction_and_rollback_restores(graph):
+    run, _ = held_run(graph, [("npc:1", "questie"), ("npc:5", "questie")])
+    assert apply_run(graph, run, 7, TEST) is Status.APPLIED
+    assert rows(graph, "t_live") == {"npc:1", "npc:5"}
+    assert rows(graph, "t_prev") == {"npc:1", "npc:2", "item:3", "fact:77"}
+    assert graph.execute("SELECT to_regnamespace('t_next')").fetchone() == (None,)
+    assert graph.execute("SELECT status, decided_by FROM ingest_runs WHERE id = %s", (run,)).fetchone() == ("applied", 7)
+    rollback_run(graph, run, 8, TEST)
+    assert rows(graph, "t_live") == {"npc:1", "npc:2", "item:3", "fact:77"}
+    assert rows(graph, "t_live", "kg_edges", "src") == {"npc:1"}
+    assert graph.execute("SELECT status, rolled_back_by FROM ingest_runs WHERE id = %s", (run,)).fetchone() == (
+        "rolled_back", 8)
+
+
+def test_db_failed_swap_keeps_the_live_graph(graph):
+    run, _ = held_run(graph, [("npc:1", "questie")])
+    graph.execute("DROP TABLE t_next.client_factions")
+    assert apply_run(graph, run, 7, TEST) is Status.FAILED
+    assert rows(graph, "t_live") == {"npc:1", "npc:2", "item:3", "fact:77"}
+    row = graph.execute("SELECT status, decided_by, detail FROM ingest_runs WHERE id = %s", (run,)).fetchone()
+    assert row[:2] == ("failed", 7) and "Tausch" in row[2]
+
+
+def test_db_reject_drops_the_shadow_tables(graph):
+    run, _ = held_run(graph, [("npc:1", "questie")])
+    reject_run(graph, run, 7, TEST)
+    assert status(graph, run) == "rejected" and rows(graph, "t_live") == {"npc:1", "npc:2", "item:3", "fact:77"}
+    assert graph.execute("SELECT to_regnamespace('t_next'), to_regnamespace('t_view')").fetchone() == (None, None)
+
+
+def test_db_only_the_latest_applied_run_can_be_rolled_back(graph):
+    first, _ = held_run(graph, [("npc:1", "questie")])
+    apply_run(graph, first, 7, TEST)
+    second, _ = held_run(graph, [("npc:6", "questie")])
+    apply_run(graph, second, 7, TEST)
+    with pytest.raises(TransitionError):
+        rollback_run(graph, first, 8, TEST)
+    rollback_run(graph, second, 8, TEST)
+    # Auch danach nicht: kg_prev hält jetzt den Stand vor dem zweiten Lauf.
+    with pytest.raises(TransitionError):
+        rollback_run(graph, first, 8, TEST)
+    assert rows(graph, "t_live") == {"npc:1"}
