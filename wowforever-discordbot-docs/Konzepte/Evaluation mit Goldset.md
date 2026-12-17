@@ -28,6 +28,8 @@ tags:
 
 **Stand 2026-12-15, Version 4:** 85 Fälle, dazu Farmzonen, Vorkommen und Schmuckstücke nach Stufe. 80 von 85 Fragen bestanden, alle fünf neuen, im Schnitt rund 3,6 Sekunden, rund 10,3 Cent für den ganzen Lauf. Der Lauf ist die Baseline `eval/baselines/baseline_v4_20261215T233841Z.json`, siehe [[ADR-031 Goldset Version 4 mit Farm- und Itemfällen]].
 
+**Stand 2026-12-16, Version 4:** Lauf nach den Graph-Updates gegen die aktualisierte Datenbank. 75 von 85 Fragen bestanden, rund 4,0 Sekunden, rund 10,1 Cent. Die fünf Fälle, die gegenüber der Baseline durchfielen, waren in der Nachprüfung Schwankung: Fehlschläge main zu Branch wiki-02 4 zu 1, wiki-07 2 zu 3, pack-02 1 zu 0, graph-02 0 zu 1, item-02 0 zu 0. Die Baseline vom 15.12.2026 bleibt, Einzelheiten und die Spur von graph-02 in [[ADR-036 Goldset vor der Freigabe eines Graph-Updates]].
+
 **Rückschritte:** Ein einzelner Rückschritt gegenüber der Baseline zählt erst, wenn er sich in einer Nachprüfung mit je 5 Läufen auf main und auf dem Branch bestätigt. Bestätigt ist er, wenn der Branch in den 5 Läufen mindestens 2 Fehlschläge mehr hat als main. Darunter gilt er als Schwankung und steht mit beiden Zählungen im Bericht.
 
 **Versionen:** Jede Änderung an Fällen oder Prüfregeln erhöht `GOLDSET_VERSION`. Läufe verschiedener Versionen vergleicht `compare.py` mit Warnung. Liegt ein Rückschritt nahe, läuft derselbe Goldset mit dem vorherigen Commit in einem separaten Worktree auf derselben Datenbank, um Daten- und Codeänderung zu trennen, siehe [[ADR-014 Goldset-Prüfungen mit Alternativen]].

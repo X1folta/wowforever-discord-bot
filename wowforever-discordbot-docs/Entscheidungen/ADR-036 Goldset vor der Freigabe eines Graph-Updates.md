@@ -23,4 +23,6 @@ tags:
 - Das Image enthält `eval/` ohne `eval/results/`.
 - Fälle, die über SQL oder die Suche laufen, prüft ein Graph-Update nicht.
 
+**Nachprüfung nach den Graph-Updates:** Der volle Lauf vom 16.12.2026 auf dem Endstand, gegen die Datenbank nach dem ersten lokalen Update mit neueren Clientdaten, bestand 75 von 85 Fällen, rund 4,0 Sekunden pro Frage, 10,1 Cent. Gegenüber der Baseline v4 vom 15.12.2026 fielen wiki-02, wiki-07, pack-02, graph-02 und item-02 durch. Nachprüfung mit je 5 Läufen auf main und auf dem Branch gegen dieselbe Datenbank, Fehlschläge main zu Branch: wiki-02 4 zu 1, wiki-07 2 zu 3, pack-02 1 zu 0, graph-02 0 zu 1, item-02 0 zu 0. Kein Fall erreicht die Schwelle aus [[ADR-026 Goldset Version 3 mit Graph-Fällen]], alle gelten als Schwankung. Bei graph-02 bekam der Antwortschritt auf beiden Seiten in allen Läufen dieselben Graph-Daten: Muster `item_sources`, 7 Farmzonen, 11 Mobs, 3 einzelne NPCs, 4 Sammelzonen, gelesen mit `search_path = bot_read, public` und der Leserolle, `kg_nodes` damit die View in `bot_read`. Der eine Fehlschlag auf dem Branch ist eine Absage des Modells trotz vollständiger Daten. Die Baseline bleibt `eval/baselines/baseline_v4_20261215T233841Z.json`.
+
 Code: `src/wowbot/goldset.py`, `src/wowbot/graph_update.py`, Tests in `tests/test_goldset.py`, `tests/test_graph_update_db.py`
