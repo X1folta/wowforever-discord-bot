@@ -26,6 +26,16 @@ docker compose cp "db:/tmp/$name" "backups/$name"
 docker compose exec -T db rm "/tmp/$name"
 echo "backups/$name"
 
+# Manifest mit den Quellversionen aus source_versions und dem Hash des Dumps, siehe ADR-032.
+manifest="backups/${name%.dump}.manifest.json"
+sha=$(sha256sum "backups/$name" | cut -d' ' -f1)
+docker compose exec -T -e DB_NAME="${DB_NAME:-}" db sh -c \
+  'psql -U "$POSTGRES_USER" -d "${DB_NAME:-$POSTGRES_DB}" -tA -v ON_ERROR_STOP=1 -v dump="$0" -v sha="$1"' \
+  "$name" "$sha" > "$manifest" <<'SQL'
+SELECT jsonb_pretty(dump_manifest(:'dump', :'sha'));
+SQL
+echo "$manifest"
+
 if [ "$mode" = graph ]; then
   # Zum Vergleich mit der Ausgabe von db_update_graph.sh auf dem Server.
   docker compose exec -T -e DB_NAME="${DB_NAME:-}" db sh -c 'psql -U "$POSTGRES_USER" -d "${DB_NAME:-$POSTGRES_DB}"' \

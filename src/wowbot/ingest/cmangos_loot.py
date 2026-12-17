@@ -15,6 +15,7 @@ from pathlib import Path
 
 from wowbot.config import Settings
 from wowbot.db import apply_schema, connect
+from wowbot.ingest.versions import record
 
 log = logging.getLogger(__name__)
 
@@ -252,6 +253,7 @@ def load_drops(database_url: str, dump: Path | None = None) -> int:
         with cur.copy(COPY_SQL) as copy:
             for row in drops:
                 copy.write_row(row)
+        record(conn, "cmangos", COMMIT, {"dump": DUMP_NAME})
     return len(drops)
 
 

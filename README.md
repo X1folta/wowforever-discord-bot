@@ -41,6 +41,7 @@ Antwort, Tokens und Latenz jeder Anfrage werden in `answers` gespeichert. Detail
 - **Protokoll:** Jede Anfrage ist genau ein Run in `agent_runs` mit Art, Status, Tokens und Kosten. Die Kosten kommen pro Aufruf aus einer Preistabelle in `config.py`. Ein Modell ohne Preis startet nicht. Admins sehen die letzten Runs mit `/protokoll`.
 - **Tagesbudget:** `DAILY_BUDGET_USD` pro Person, ab Mitternacht Schweizer Zeit. Danach sagt der Bot ohne LLM-Aufruf ab. Im eigenen Thread nur einmal pro Tag, danach bleibt er still. Admins sind ausgenommen.
 - **Verwalter mit Freigabe:** Aufträge wie Event, Umfrage oder Erinnerung laufen als LangGraph-Graph `plan → await_approval → execute → record`. `interrupt()` wartet auf den Klick, ein Postgres-Checkpointer hält den Zustand über Neustarts. Freigeben darf die auftraggebende Person oder ein Admin, nach 5 Minuten läuft der Vorschlag ab. Innerhalb von 30 Minuten lässt sich die Aktion zurücknehmen.
+- **Graph-Updates mit Freigabe:** Ein lokal gebauter Graph kommt auf dem Server zuerst in Schattentabellen. Der Bot prüft ihn mit den Graph-Fällen des Goldsets innerhalb einer Kostengrenze und meldet Zeilen, Löschungen über 5 %, Drift bestätigter Fakten und Rückschritte. Ein Admin tauscht per Knopf ohne Frist, zurücknehmen geht ebenso. `/datenstand` zeigt Quellversionen und offene Prüfaufgaben.
 - **Schrittanzeige:** `/frag` streamt die Knoten des Graphen und zeigt den aktuellen Schritt, höchstens eine Bearbeitung pro Sekunde.
 - **Unsicherheit:** Stützen die Quellen eine Antwort nur teilweise, steht ein Hinweis in der Sprache der Frage darunter.
 - **Wiederholungen:** Bei Überlastung, Rate-Limit und Timeout bis zu drei Versuche, jeder Fehlversuch im Log und im Run. Danach eine klare Meldung.
@@ -91,6 +92,8 @@ Die Schritte bauen aufeinander auf und laufen in dieser Reihenfolge. Nur die Sch
 | 9. Dropchancen aus CMaNGOS | `docker compose exec bot python -m wowbot.ingest.cmangos_loot` | Drops, rund 450 MB RAM |
 | 10. Fraktionen aus dem Forever-Client | `docker compose exec bot python -m wowbot.ingest.client_factions` | `client_faction_templates`, `client_factions`, Grundlage für `attackable_by` |
 | 11. Wissensgraph | `python -m wowbot.ingest.graph` | `kg_nodes`, `kg_edges`, `kg_skipped`, liest alle Schritte davor und den CMaNGOS-Dump aus `data/cmangos/` |
+
+Alle Schritte ausser den Wiki-Schritten 4 und 6 samt Dumps mit Manifest macht `scripts/local_update.sh <questiedb_dir>`, siehe [DEPLOY.md](DEPLOY.md).
 
 Die Items aus dem Forever-Client lädt der Bot beim Start selbst, wenn `client_items` leer ist. Neu laden: `python -m wowbot.ingest.client_items`, unabhängig von den anderen Schritten.
 

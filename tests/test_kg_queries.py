@@ -347,3 +347,42 @@ def test_material_sources_reagents_get_spawn_points_too():
     result = run(GraphQuery(pattern="material_sources", entity="Heavy Linen Bandage"),
                  FakeFetch(**MATERIAL_BASE, gather_spots=rows))
     assert result.data["recipes"][0]["reagents"][0]["gather_zones"][0]["spawn_points"] == 331
+
+
+class RecordingPool:
+    """Merkt sich die Befehle einer read_only-Sitzung."""
+
+    def __init__(self):
+        self.statements = []
+
+    def connection(self):
+        pool = self
+
+        class Conn:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            def transaction(self):
+                return self
+
+            async def execute(self, statement, params=None):
+                pool.statements.append(statement.as_string(None) if hasattr(statement, "as_string") else statement)
+
+        return Conn()
+
+
+def test_read_only_can_read_the_shadow_graph_first():
+    from wowbot.kg_queries import read_only
+
+    async def session(**kwargs):
+        pool = RecordingPool()
+        async with read_only(pool, **kwargs):
+            pass
+        return [s for s in pool.statements if "search_path" in s]
+
+    assert asyncio.run(session()) == ['SET LOCAL search_path = "bot_read", "public"']
+    shadow = asyncio.run(session(search_path=("bot_next", "bot_read", "public")))
+    assert shadow == ['SET LOCAL search_path = "bot_next", "bot_read", "public"']

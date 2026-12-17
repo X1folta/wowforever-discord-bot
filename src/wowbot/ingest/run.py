@@ -14,6 +14,7 @@ from wowbot.config import Settings
 from wowbot.db import apply_schema, connect
 from wowbot.embeddings import embed
 from wowbot.ingest.documents import KINDS, Catalog, Document, build_document
+from wowbot.ingest.versions import record
 
 log = logging.getLogger(__name__)
 BATCH_SIZE = 256
@@ -133,6 +134,8 @@ def main() -> None:
                 conn, catalog, kind, manifest["source_commit"], settings.embedding_model, args.limit
             )
             log.info("%s fertig: %s", kind, stats)
+        record(conn, "questiedb", manifest["source_commit"], {"locale": manifest.get("locale")})
+        conn.commit()
 
 
 if __name__ == "__main__":

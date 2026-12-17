@@ -81,7 +81,7 @@ def sample_store():
     nodes, edges = line(3)
     nodes += [node("npc:10200", "Rak'shiri", source="questie"), node("zone:618", "Winterspring", source="client"),
               node("item:4580", "Sabertooth Fang"), node("fact:5", "Confirmed fact #5", source="confirmed",
-                                                         trust="confirmed")]
+                                                         trust="confirmed", owner="Tank Toni")]
     edges += [edge("npc:10200", "spawns_in", "zone:618", count=1),
               edge("npc:10200", "drops", "item:4580", source="cmangos", chances=[{"via": "npc"}]),
               edge("npc:10200", "starts_quest", "quest:3"),
@@ -132,7 +132,7 @@ def test_mcp_result_carries_provenance():
         elements = list(_elements(result.structured_content))
         assert elements, tool
         for element in elements:
-            assert {"source", "updated_at", "trust", "source_version"} <= element.keys(), (tool, element)
+            assert {"source", "updated_at", "trust", "source_version", "owner"} <= element.keys(), (tool, element)
             assert element["source"] and element["trust"] and element["updated_at"].startswith("2026-12-01")
 
 
@@ -210,3 +210,10 @@ def test_mcp_quest_chain_directions():
     assert [q["id"] for q in both["before"]] == ["quest:0"]
     assert [q["id"] for q in both["after"]] == ["quest:2", "quest:3"]
     assert call(store, "quest_chain", {"quest_id": "quest:1", "direction": "sideways"}).is_error
+
+
+def test_mcp_fact_names_its_owner():
+    fact = call(sample_store(), "get_entity", {"id": "fact:5"}).structured_content
+    assert fact["node"]["owner"] == "Tank Toni" and fact["node"]["trust"] == "confirmed"
+    npc = call(sample_store(), "get_entity", {"id": "npc:10200"}).structured_content
+    assert npc["node"]["owner"] is None

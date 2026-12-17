@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from statistics import mean
 from typing import Any
 
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 
 from wowbot.kg import parse_id
@@ -575,15 +575,22 @@ async def execute(query: CheckedQuery, fetch: Fetch) -> GraphResult:
     return await PATTERNS[query.pattern](fetch, query)
 
 
+# public nur für die pg_trgm-Funktionen, die Leserolle sieht dort keine Tabellen.
+READ_PATH = ("bot_read", "public")
+# Schattengraph eines Graph-Updates vor bot_read, für das Goldset vor der Freigabe (ADR-032).
+SHADOW_PATH = ("bot_next", "bot_read", "public")
+
+
 @asynccontextmanager
-async def read_only(pool: AsyncConnectionPool, role: str | None = READER_ROLE) -> AsyncIterator[AsyncConnection]:
+async def read_only(pool: AsyncConnectionPool, role: str | None = READER_ROLE,
+                    search_path: tuple[str, ...] = READ_PATH) -> AsyncIterator[AsyncConnection]:
     """Lesende Transaktion mit Leserolle und Zeitlimit wie beim Text-to-SQL."""
     async with pool.connection() as conn, conn.transaction():
         await conn.execute("SET TRANSACTION READ ONLY")
         if role:
             await conn.execute(f"SET LOCAL ROLE {role}")
-        # public nur für die pg_trgm-Funktionen, die Leserolle sieht dort keine Tabellen.
-        await conn.execute("SET LOCAL search_path = bot_read, public")
+        await conn.execute(sql.SQL("SET LOCAL search_path = {}").format(
+            sql.SQL(", ").join(sql.Identifier(schema) for schema in search_path)))
         await conn.execute(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT}'")
         yield conn
 
@@ -591,13 +598,15 @@ async def read_only(pool: AsyncConnectionPool, role: str | None = READER_ROLE) -
 class GraphRunner:
     """Führt geprüfte Muster lesend aus."""
 
-    def __init__(self, pool: AsyncConnectionPool, role: str | None = READER_ROLE):
+    def __init__(self, pool: AsyncConnectionPool, role: str | None = READER_ROLE,
+                 search_path: tuple[str, ...] = READ_PATH):
         self.pool = pool
         self.role = role
+        self.search_path = search_path
 
     async def run(self, query: GraphQuery, zones: list[str]) -> GraphResult:
         checked = check_query(query, zones)
-        async with read_only(self.pool, self.role) as conn:
+        async with read_only(self.pool, self.role, self.search_path) as conn:
 
             async def fetch(name: str, params: dict) -> list[dict]:
                 cursor = await conn.execute(SQL[name], params)

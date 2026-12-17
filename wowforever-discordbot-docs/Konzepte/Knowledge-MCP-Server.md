@@ -19,6 +19,8 @@ Stellt den [[Wissensgraph]] über das Model Context Protocol bereit, lokal per s
 | `find_path(from_id, to_id, max_hops)` | kürzester Weg, höchstens 4 Schritte |
 | `quest_chain(quest_id, direction?)` | Vor- und Folgequests mit Kanten |
 
+Jeder Knoten und jede Kante nennt die Herkunft mit `source`, `source_version`, `updated_at`, `trust` und `owner`. `owner` ist nur bei bestätigten Fakten gesetzt, siehe [[ADR-033 Owner bestätigter Fakten]].
+
 ## Sicherheit
 Die Tools sind als nur lesend markiert, verlassen sich aber nicht darauf: Jede Abfrage läuft mit der Leserolle in einer `READ ONLY`-Transaktion mit Zeitlimit. Ein Test prüft, dass ein `UPDATE` scheitert.
 

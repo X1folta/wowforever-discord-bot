@@ -176,7 +176,8 @@ def correction_commands(store: CorrectionStore, threshold: int, notify_channel_i
             entity = await checked_entity(interaction, store, entitaet)
         except EntityRejected:
             return
-        fact_id = await store.confirm(meldung, interaction.user.id, aussage, entity_id=entity)
+        fact_id = await store.confirm(meldung, interaction.user.id, aussage, entity_id=entity,
+                                      admin_name=interaction.user.display_name)
         text = (GONE.format(id=meldung) if fact_id is None
                 else f"Bestätigt, gilt ab sofort als Fakt #{fact_id}.{linked(entity)}")
         await interaction.followup.send(text, ephemeral=True)
@@ -206,7 +207,8 @@ def correction_commands(store: CorrectionStore, threshold: int, notify_channel_i
             entity = await checked_entity(interaction, store, entitaet)
         except EntityRejected:
             return
-        fact_id = await store.add_fact(aussage, interaction.user.id, entity_id=entity)
+        fact_id = await store.add_fact(aussage, interaction.user.id, entity_id=entity,
+                                       admin_name=interaction.user.display_name)
         await interaction.followup.send(f"Eingetragen, gilt ab sofort als Fakt #{fact_id}.{linked(entity)}",
                                         ephemeral=True)
 
@@ -227,7 +229,37 @@ def correction_commands(store: CorrectionStore, threshold: int, notify_channel_i
         if not is_admin(interaction):
             await interaction.followup.send(NOT_ALLOWED, ephemeral=True)
             return
-        done = await store.remove_fact(fakt)
+        done = await store.remove_fact(fakt, interaction.user.id)
         await interaction.followup.send(f"Fakt #{fakt} entfernt." if done else f"Fakt #{fakt} gibt es nicht.", ephemeral=True)
 
-    return [melden, meldungen, bestaetigen, ablehnen, korrektur, fakten, fakt_entfernen]
+    @admin_command("drift", "Fakten, deren Daten sich beim Graph-Update geändert haben (Admin)")
+    async def drift(interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        if not is_admin(interaction):
+            await interaction.followup.send(NOT_ALLOWED, ephemeral=True)
+            return
+        await _send(interaction, format_drift(await store.open_drift()))
+
+    @admin_command("fakt_behalten", "Fakt nach einer Prüfung beibehalten (Admin)")
+    @app_commands.describe(fakt="Nummer des Fakts")
+    async def fakt_behalten(interaction: discord.Interaction, fakt: int) -> None:
+        await interaction.response.defer(ephemeral=True)
+        if not is_admin(interaction):
+            await interaction.followup.send(NOT_ALLOWED, ephemeral=True)
+            return
+        done = await store.keep_fact(fakt, interaction.user.id)
+        text = f"Fakt #{fakt} bleibt, Prüfung erledigt." if done else f"Für Fakt #{fakt} gibt es keine offene Prüfaufgabe."
+        await interaction.followup.send(text, ephemeral=True)
+
+    return [melden, meldungen, bestaetigen, ablehnen, korrektur, fakten, fakt_entfernen, drift, fakt_behalten]
+
+
+DRIFT_LABELS = {"changed": "Daten geändert, möglicher Widerspruch", "missing": "Ziel fehlt in den neuen Daten"}
+
+
+def format_drift(rows: list[tuple[int, str, str, str]]) -> str:
+    if not rows:
+        return "Keine offenen Prüfaufgaben."
+    lines = [f"**#{fact_id}** `{entity}`: {DRIFT_LABELS[kind]}\n> {discord.utils.escape_markdown(statement)}"
+             for fact_id, entity, kind, statement in rows]
+    return "\n".join(lines) + "\n-# Behalten mit `/fakt_behalten <fakt>`, zurücknehmen mit `/fakt_entfernen <fakt>`."

@@ -34,4 +34,4 @@ Jede Zeile trägt Quelle, Vertrauen, Zeitpunkt und Version, siehe [[Herkunft und
 - Werkzeuge: [[Knowledge-MCP-Server]].
 
 ## Aufbau
-[[ingest-graph.py]] liest `entities`, Client- und CMaNGOS-Tabellen sowie `confirmed_facts`, baut den Graphen im Speicher und schreibt nur Unterschiede. Typen und IDs: [[kg.py]].
+[[ingest-graph.py]] liest `entities`, Client- und CMaNGOS-Tabellen und baut den Graphen im Speicher und schreibt nur Unterschiede. Faktknoten kommen erst auf dem Server dazu, siehe [[ADR-032 Graph lokal bauen und auf dem Server freigeben]]. Typen und IDs: [[kg.py]].

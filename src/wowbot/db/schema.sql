@@ -661,3 +661,83 @@ SELECT id, type, name_en, name_de, props, source, source_ref, updated_at, trust,
 CREATE OR REPLACE VIEW bot_read.kg_edges AS
 SELECT src, rel, dst, props, source, updated_at, trust, source_version FROM kg_edges;
 GRANT SELECT ON bot_read.kg_nodes, bot_read.kg_edges TO wowbot_reader;
+
+-- Graph-Updates (ADR-032)
+-- Ein Lauf pro eingespieltem Graph-Dump: geprüft in Schattentabellen, angewendet erst nach Freigabe durch einen Admin.
+CREATE TABLE IF NOT EXISTS ingest_runs (
+    id              bigserial PRIMARY KEY,
+    status          text NOT NULL DEFAULT 'running'
+                    CHECK (status IN ('running', 'held', 'approved', 'applied', 'rejected', 'rolled_back', 'failed')),
+    started_at      timestamptz NOT NULL DEFAULT now(),
+    finished_at     timestamptz,
+    dump            text,
+    -- Quellversionen aus dem Manifest des Dumps, vorher aus dem zuletzt angewendeten Lauf.
+    versions_before jsonb NOT NULL DEFAULT '{}',
+    versions_after  jsonb NOT NULL DEFAULT '{}',
+    -- Zeilen und Differenzen pro Tabelle, Ergebnis der Goldset-Prüfung.
+    counts          jsonb NOT NULL DEFAULT '{}',
+    goldset         jsonb,
+    cost_usd        numeric(12, 6) NOT NULL DEFAULT 0,
+    -- Discord-ID des Admins, bleibt intern.
+    decided_by      bigint,
+    decided_at      timestamptz,
+    detail          text
+);
+-- Discord-ID des Admins, der einen angewendeten Lauf zurückgenommen hat.
+ALTER TABLE ingest_runs ADD COLUMN IF NOT EXISTS rolled_back_by bigint;
+-- Zeitpunkt des Berichts in Discord, offene Läufe ohne Bericht meldet der Bot.
+ALTER TABLE ingest_runs ADD COLUMN IF NOT EXISTS reported_at timestamptz;
+-- Sperre gegen parallele Läufe: höchstens ein offener Lauf.
+CREATE UNIQUE INDEX IF NOT EXISTS ingest_runs_one_open ON ingest_runs ((true))
+    WHERE status IN ('running', 'held', 'approved');
+
+CREATE OR REPLACE FUNCTION ingest_runs_check_status() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.status <> 'running' THEN
+            RAISE EXCEPTION 'Ein Lauf beginnt mit running, nicht mit %', NEW.status;
+        END IF;
+    ELSIF NEW.status IS DISTINCT FROM OLD.status AND (OLD.status, NEW.status) NOT IN (
+            ('running', 'held'), ('running', 'failed'), ('held', 'approved'), ('held', 'rejected'),
+            ('approved', 'applied'), ('approved', 'failed'), ('applied', 'rolled_back')) THEN
+        RAISE EXCEPTION 'Statuswechsel % -> % nicht erlaubt', OLD.status, NEW.status;
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE OR REPLACE TRIGGER ingest_runs_status BEFORE INSERT OR UPDATE OF status ON ingest_runs
+    FOR EACH ROW EXECUTE FUNCTION ingest_runs_check_status();
+
+-- Anzeigename des bestätigenden Admins, wird als owner in den Faktknoten übernommen.
+ALTER TABLE confirmed_facts ADD COLUMN IF NOT EXISTS author_name text;
+
+-- Quellversionen der lokalen Ingests, eine Zeile pro Quelle. wago.tools ohne Versionen: Hash der CSVs.
+CREATE TABLE IF NOT EXISTS source_versions (
+    source     text PRIMARY KEY,
+    version    text NOT NULL,
+    fetched_at timestamptz NOT NULL DEFAULT now(),
+    detail     jsonb NOT NULL DEFAULT '{}'
+);
+
+-- Manifest neben jedem Dump (db_dump.sh), der Server übernimmt daraus versions_after.
+CREATE OR REPLACE FUNCTION dump_manifest(dump text, sha256 text) RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT jsonb_build_object(
+        'dump', dump, 'sha256', sha256, 'created_at', now(),
+        'sources', coalesce((SELECT jsonb_object_agg(source, jsonb_build_object(
+            'version', version, 'fetched_at', fetched_at, 'detail', detail)) FROM source_versions), '{}'::jsonb))
+$$;
+
+-- Drift: bestätigte Fakten gegen die neuen Daten eines Laufs. Offen bis ein Admin behält oder zurücknimmt.
+CREATE TABLE IF NOT EXISTS kg_drift (
+    id         bigserial PRIMARY KEY,
+    run_id     bigint NOT NULL REFERENCES ingest_runs (id),
+    fact_id    bigint NOT NULL REFERENCES confirmed_facts (id),
+    entity_id  text NOT NULL,
+    kind       text NOT NULL CHECK (kind IN ('changed', 'missing', 'unchanged')),
+    detail     jsonb NOT NULL DEFAULT '{}',
+    decision   text CHECK (decision IN ('keep', 'withdraw')),
+    decided_by bigint,
+    decided_at timestamptz,
+    UNIQUE (run_id, fact_id)
+);
+CREATE INDEX IF NOT EXISTS kg_drift_open ON kg_drift (fact_id) WHERE decision IS NULL AND kind <> 'unchanged';

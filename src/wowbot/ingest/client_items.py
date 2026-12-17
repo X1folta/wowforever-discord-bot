@@ -8,6 +8,7 @@ import urllib.request
 
 from wowbot.config import Settings
 from wowbot.db import apply_schema, connect
+from wowbot.ingest.versions import Digest, record_digest
 
 log = logging.getLogger(__name__)
 
@@ -57,8 +58,15 @@ def _download(locale: str) -> str:
         return response.read().decode("utf-8")
 
 
-def load_items(database_url: str) -> int:
-    items = parse_items(_download("enUS"), _download("deDE"))
+def _fetch(locale: str, digest: Digest | None) -> str:
+    text = _download(locale)
+    if digest is not None:
+        digest.add(f"ItemSparse {locale}", text)
+    return text
+
+
+def load_items(database_url: str, digest: Digest | None = None) -> int:
+    items = parse_items(_fetch("enUS", digest), _fetch("deDE", digest))
     with connect(database_url) as conn, conn.transaction(), conn.cursor() as cur:
         cur.executemany(UPSERT, items)
     return len(items)
@@ -68,7 +76,11 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = Settings()
     apply_schema(settings.database_url)
-    log.info("%d Items geschrieben", load_items(settings.database_url))
+    # Nur der lokale Aufruf hält die Version fest, der Bot lädt beim Start ohne.
+    digest = Digest()
+    log.info("%d Items geschrieben", load_items(settings.database_url, digest))
+    with connect(settings.database_url) as conn:
+        record_digest(conn, "wago:client_items", digest, branch=BRANCH)
 
 
 if __name__ == "__main__":
