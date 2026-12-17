@@ -13,8 +13,8 @@ code: "src/wowbot/ingest/graph.py"
 Baut den [[Wissensgraph]] aus den vorhandenen Tabellen und schreibt nur, was sich geändert hat. Nicht zu verwechseln mit [[graph.py]], dem Abfragegraphen.
 
 ## Ablauf
-1. `read_sources`: liest `entities`, Client-Tabellen inklusive Fraktionen, CMaNGOS-Tabellen, `confirmed_facts` und aus dem CMaNGOS-Dump die Werte zähmbarer Tiere und die `UnitFlags` aller NPCs.
-2. `build`: leitet Knoten und Kanten ab. Namen nach `SOURCE_PRIORITY`, Pet-Werte mit Classic-Hinweis, `attackable_by` über [[factions.py]], Quellversion pro Zeile.
+1. `read_sources`: liest `entities`, Client-Tabellen inklusive Fraktionen, CMaNGOS-Tabellen und aus dem CMaNGOS-Dump die Werte zähmbarer Tiere und die `UnitFlags` aller NPCs.
+2. `build`: leitet Knoten und Kanten ab. Namen nach `SOURCE_PRIORITY`, Pet-Werte mit Classic-Hinweis, `attackable_by` über [[factions.py]], Quellversion pro Zeile. Faktknoten baut der Ingest nicht, sie entstehen auf dem Server, siehe [[ADR-032 Graph lokal bauen und auf dem Server freigeben]].
 3. `plan_changes`: vergleicht mit dem Bestand aus `read_graph` und erzeugt nur Einfügen, Ändern und Löschen.
 4. `write_plan`: schreibt alles in einer Transaktion, `kg_skipped` mit dem Zeitpunkt des Laufs.
 

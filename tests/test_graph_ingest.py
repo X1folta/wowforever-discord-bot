@@ -1,8 +1,8 @@
-from dataclasses import replace
+from dataclasses import fields, replace
 
 from wowbot.factions import Faction, Template
-from wowbot.ingest.graph import PET_NOTE, SourceData, build, plan_changes, rows_of
-from wowbot.kg import Relation, Source, Trust
+from wowbot.ingest.graph import PET_NOTE, READ_SQL, SourceData, build, plan_changes, rows_of
+from wowbot.kg import NodeType, Relation, Source, Trust
 
 
 def data(**changes) -> SourceData:
@@ -46,7 +46,6 @@ def data(**changes) -> SourceData:
                            57: Template(47, 3, 2, 12, (), ()), 189: Template(7, 0, 0, 0, (), ())},
         factions={47: Faction(20, (73, 1309324210, 4, 0), (0, 0, 0, 0), (17, 6, 17, 17))},
         cmangos_version="cm1",
-        facts=[(5, "Rak'shiri ist in Forever eine Katze.", "npc:10200"), (6, "Gibt es nicht.", "npc:424242")],
     )
     return replace(base, **changes)
 
@@ -136,8 +135,8 @@ def test_source_version_from_each_source():
     assert edges[("npc:10200", "spawns_in", "zone:618", "questie")].source_version == "c1"
     assert edges[("npc:10200", "drops", "item:4580", "cmangos")].source_version == "cm1"
     assert edges[("npc:7", "teaches", "spell:3000", "cmangos")].source_version == "cm1"
-    # Client, bestätigte Fakten und Questie-Zonen liefern keine Version, das Feld bleibt leer.
-    assert nodes["zone:618"].source_version is None and nodes["fact:5"].source_version is None
+    # Client und Questie-Zonen liefern keine Version, das Feld bleibt leer.
+    assert nodes["zone:618"].source_version is None
     assert edges[("item:4581", "reagent_of", "spell:3000", "client")].source_version is None
     assert edges[("quest:101", "rewards_item", "item:4580", "questie")].source_version is None
 
@@ -145,8 +144,8 @@ def test_source_version_from_each_source():
 def test_unversioned_rows_counted_per_source():
     counts = build(data()).unversioned()
     assert counts["nodes"]["client"] >= 1 and counts["edges"]["client"] == 3
-    # Questie ohne Version: nur die Belohnung aus entities.facts. Beide Fakten werden Knoten.
-    assert counts["edges"]["questie"] == 1 and counts["nodes"]["confirmed"] == 2
+    # Questie ohne Version: nur die Belohnung aus entities.facts.
+    assert counts["edges"]["questie"] == 1 and "confirmed" not in counts["nodes"]
     assert "cmangos" not in counts["edges"]
 
 
@@ -189,22 +188,19 @@ def test_skipped_edges_recorded():
     skipped = {entry.key: entry for entry in graph.skipped}
     drop = skipped[("npc:55555", "drops", "item:4580", "cmangos")]
     assert (drop.reason, drop.missing) == ("missing_node", ("npc:55555",))
-    assert skipped[("fact:6", "describes", "npc:424242", "confirmed")].missing == ("npc:424242",)
-    assert graph.skipped_by_reason() == {"missing_node": 2}
+    assert graph.skipped_by_reason() == {"missing_node": 1}
     nodes, edges, recorded = rows_of(graph)
     assert plan_changes({}, {}, graph).skipped_inserts
     assert plan_changes(nodes, edges, build(data()), recorded).empty
 
 
-def test_confirmed_fact_has_trust_confirmed():
+def test_graph_ingest_builds_no_fact_nodes():
+    # Faktknoten entstehen auf dem Server aus dessen confirmed_facts, siehe ADR-032.
     graph = build(data())
-    node = {n.id: n for n in graph.nodes}["fact:5"]
-    assert node.trust is Trust.CONFIRMED and node.props == {"statement": "Rak'shiri ist in Forever eine Katze."}
-    edge = by_key(graph.edges)[("fact:5", "describes", "npc:10200", "confirmed")]
-    assert edge.trust is Trust.CONFIRMED
-    # Ohne Bezug auf eine Entität bleibt ein Fakt ausserhalb des Graphen.
-    without = build(data(facts=[(7, "Allgemein.", None)]))
-    assert "fact:7" not in {n.id for n in without.nodes}
+    assert not [n for n in graph.nodes if n.type is NodeType.FACT or n.source is Source.CONFIRMED]
+    assert not [e for e in graph.edges if e.rel is Relation.DESCRIBES or e.source is Source.CONFIRMED]
+    assert "facts" not in {f.name for f in fields(SourceData)}
+    assert not [sql for sql in READ_SQL.values() if "confirmed_facts" in sql]
 
 
 def test_trust_comes_from_source():

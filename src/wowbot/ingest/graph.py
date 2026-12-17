@@ -45,7 +45,6 @@ class SourceData:
     recipes: list[tuple]         # spell_id, creates_item, count
     trainer_spells: list[tuple]  # npc_id, spell_id, spell_name, cost, req_level
     item_teaches: list[tuple]    # item_id, spell_id
-    facts: list[tuple] = field(default_factory=list)  # id, statement, entity_id
     unit_flags: dict[int, int] = field(default_factory=dict)  # npc_id -> creature_template.UnitFlags
     faction_templates: dict[int, Template] = field(default_factory=dict)  # Forever-Client
     factions: dict[int, Faction] = field(default_factory=dict)
@@ -274,13 +273,7 @@ def build(data: SourceData) -> Graph:
             name_en, name_de = data.spell_names[spell]
             b.node(NodeType.SPELL, spell, name_en, name_de, C, "SpellName")
 
-    # Nur Fakten mit Bezug auf eine Entität, siehe ADR-020.
-    for fact, statement, entity in data.facts:
-        if not entity:
-            continue
-        b.node(NodeType.FACT, fact, f"Confirmed fact #{fact}", f"Bestätigte Angabe #{fact}", Source.CONFIRMED,
-               "confirmed_facts", statement=statement)
-        b.edge(node_id(NodeType.FACT, fact), Relation.DESCRIBES, entity, Source.CONFIRMED)
+    # Faktknoten entstehen auf dem Server aus dessen confirmed_facts, siehe ADR-032.
     return b.finish()
 
 
@@ -355,7 +348,6 @@ READ_SQL = {
     "recipes": "SELECT spell_id, creates_item, creates_count FROM client_recipes",
     "trainer_spells": "SELECT npc_id, spell_id, spell_name, cost_copper, req_level FROM cm_trainer_spells",
     "item_teaches": "SELECT item_id, teaches_spell FROM cm_items WHERE teaches_spell IS NOT NULL",
-    "facts": "SELECT id, statement, entity_id FROM confirmed_facts WHERE active AND entity_id IS NOT NULL",
 }
 PET_FIELDS = ("Entry", "MinMeleeDmg", "MaxMeleeDmg", "Armor", "MeleeBaseAttackTime", "MinLevelHealth")
 

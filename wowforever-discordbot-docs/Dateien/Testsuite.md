@@ -16,7 +16,7 @@ tags:
 | `test_sql_tools.py` | Angriffe, erlaubte Abfragen, Limit, `NULLS LAST`, gesperrte Graph-Views |
 | `test_names.py` | Apostroph-Varianten, gleiche Regel in Python und SQL, Umschreiben von `ILIKE` inklusive `NOT`, `ESCAPE` und Platzhaltern |
 | `test_kg.py` | IDs, Beziehungen, Vertrauen, Vorrang, CHECK-Regeln gleich mit dem Code, `source_version` |
-| `test_graph_ingest.py` | stabile IDs, Idempotenz, eine Kante pro Quelle, Vorrang, Pet-Werte, Quellversion, `kg_skipped`, `attackable_by` |
+| `test_graph_ingest.py` | stabile IDs, Idempotenz, eine Kante pro Quelle, Vorrang, Pet-Werte, Quellversion, `kg_skipped`, `attackable_by`, keine Faktknoten |
 | `test_kg_queries.py` | Muster mit Attrappen, Prüfung der Werte, Farmzonen nach Stück pro 100 Kills, Gleichstand nach Spawns, Farmorte eines Gegenstands selbst, Spawnpunkte von Vorkommen |
 | `test_factions.py` | Angreifbarkeit mit echten Zeilen aus dem Forever-Client, Loader |
 | `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft und Owner pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
