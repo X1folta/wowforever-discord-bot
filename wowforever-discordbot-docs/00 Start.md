@@ -18,7 +18,7 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch a
 - [[Tag-System]]: Wie die Notizen getaggt sind
 
 ## Dateien
-**Ingest:** [[questiedb_export.lua]], [[export_questiedb.sh]], [[documents.py]], [[run.py]], [[facts.py]], [[wiki_links.py]], [[areas.py]], [[wiki_text.py]], [[client_world.py]], [[client_factions.py]], [[ingest-graph.py]]
+**Ingest:** [[questiedb_export.lua]], [[export_questiedb.sh]], [[documents.py]], [[run.py]], [[facts.py]], [[wiki_links.py]], [[areas.py]], [[wiki_text.py]], [[client_world.py]], [[client_factions.py]], [[ingest-graph.py]], [[versions.py]], [[local_update.sh]]
 
 **Abfrage:** [[graph.py]], [[corrections.py]], [[commands.py]], [[places.py]], [[retrieval.py]], [[sql_tools.py]], [[llm.py]], [[links.py]], [[cards.py]], [[provenance.py]], [[embeddings.py]], [[names.py]]
 

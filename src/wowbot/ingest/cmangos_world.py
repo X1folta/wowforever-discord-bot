@@ -10,7 +10,8 @@ from pathlib import Path
 
 from wowbot.config import Settings
 from wowbot.db import apply_schema, connect
-from wowbot.ingest.cmangos_loot import DUMP_NAME, as_dicts, download, read_dump
+from wowbot.ingest.cmangos_loot import COMMIT, DUMP_NAME, as_dicts, download, read_dump
+from wowbot.ingest.versions import record
 
 log = logging.getLogger(__name__)
 
@@ -168,6 +169,7 @@ def store(database_url: str, tables: dict[str, list[tuple]]) -> None:
                 for row in rows:
                     copy.write_row(row)
             log.info("%s: %d Zeilen", name, len(rows))
+        record(conn, "cmangos", COMMIT, {"dump": DUMP_NAME})
 
 
 def main() -> None:

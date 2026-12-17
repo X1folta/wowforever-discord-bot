@@ -106,18 +106,16 @@ Meldungen und Fakten bleiben dabei erhalten. Solange der Index neu gebaut wird, 
 
 **Wissensgraph mit Code-Update:** Graph und Fraktionen entstehen auf dem PC (`python -m wowbot.ingest.client_factions`, danach `python -m wowbot.ingest.graph`) und kommen als Dump auf den Server. Die Reihenfolge sorgt dafür, dass der neue Bot erst startet, wenn die Daten liegen. `<server>` steht für deinen SSH-Zugang, etwa einen Eintrag in `~/.ssh/config`.
 
-Auf dem PC, in Git Bash im Projektordner. Beide Befehle geben den Dateinamen aus, der Graph-Dump zusätzlich die Zeilen pro Tabelle:
+Auf dem PC, in Git Bash im Projektordner. Ein Befehl macht den ganzen lokalen Lauf: QuestieDB holen und exportieren, Ingest mit Embeddings, Client- und CMaNGOS-Daten, Graph und beide Dumps. Die Wiki-Schritte laufen wie bisher getrennt.
 
 ```bash
-scripts/db_dump.sh wissen
+scripts/local_update.sh <questiedb_dir>
 ```
 
-```bash
-scripts/db_dump.sh graph
-```
+Einzeln geht es mit `scripts/db_dump.sh wissen` und `scripts/db_dump.sh graph`. Jeder Dump bekommt ein Manifest `backups/wowbot-MODUS-DATUM.manifest.json` mit den Quellversionen aus `source_versions` und dem SHA-256 des Dumps. Der Graph-Dump gibt zusätzlich die Zeilen pro Tabelle aus.
 
 ```bash
-scp backups/wowbot-wissen-DATUM.dump backups/wowbot-graph-DATUM.dump <server>:/opt/wowbot/
+scp backups/wowbot-wissen-DATUM.* backups/wowbot-graph-DATUM.* <server>:/opt/wowbot/
 ```
 
 Auf dem Server, in `/opt/wowbot`:

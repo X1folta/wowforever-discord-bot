@@ -706,3 +706,19 @@ CREATE OR REPLACE TRIGGER ingest_runs_status BEFORE INSERT OR UPDATE OF status O
 
 -- Anzeigename des bestätigenden Admins, wird als owner in den Faktknoten übernommen.
 ALTER TABLE confirmed_facts ADD COLUMN IF NOT EXISTS author_name text;
+
+-- Quellversionen der lokalen Ingests, eine Zeile pro Quelle. wago.tools ohne Versionen: Hash der CSVs.
+CREATE TABLE IF NOT EXISTS source_versions (
+    source     text PRIMARY KEY,
+    version    text NOT NULL,
+    fetched_at timestamptz NOT NULL DEFAULT now(),
+    detail     jsonb NOT NULL DEFAULT '{}'
+);
+
+-- Manifest neben jedem Dump (db_dump.sh), der Server übernimmt daraus versions_after.
+CREATE OR REPLACE FUNCTION dump_manifest(dump text, sha256 text) RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT jsonb_build_object(
+        'dump', dump, 'sha256', sha256, 'created_at', now(),
+        'sources', coalesce((SELECT jsonb_object_agg(source, jsonb_build_object(
+            'version', version, 'fetched_at', fetched_at, 'detail', detail)) FROM source_versions), '{}'::jsonb))
+$$;

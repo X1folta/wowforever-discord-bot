@@ -21,6 +21,8 @@ tags:
 
 Der Graph-Ingest liest die Ergebnisse der übrigen Schritte, dazu Client-Tabellen aus [[client_world.py]] und CMaNGOS aus [[cmangos_world.py]] und [[cmangos_loot.py]]. Er läuft deshalb zuletzt und schreibt nur, was sich geändert hat, siehe [[ADR-021 Wissensgraph in Postgres]].
 
+Für ein Graph-Update macht [[local_update.sh]] alle Schritte ausser den Wiki-Schritten in einem Lauf und legt neben jeden Dump ein Manifest mit den Quellversionen aus [[versions.py]].
+
 Nur Schritt 2 embeddet. Das folgt aus [[ADR-003 Suchtext und Fakten trennen]]. Durch [[Hash-basierter Ingest]] verarbeitet er nur Geändertes.
 
 ## Figuren auf dem Stand von Classic

@@ -9,9 +9,11 @@ import logging
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from functools import partial
 
 from wowbot.config import Settings
 from wowbot.db import apply_schema, connect
+from wowbot.ingest.versions import Digest, record_digest
 
 log = logging.getLogger(__name__)
 
@@ -36,11 +38,18 @@ Rows = list[dict[str, str]]
 Fetch = Callable[[str, str], Rows]
 
 
-def fetch(table: str, locale: str = "enUS") -> Rows:
+def download(table: str, locale: str) -> str:
     query = urllib.parse.urlencode({"locale": locale, "branch": BRANCH})
     request = urllib.request.Request(f"{SOURCE_URL.format(table=table)}?{query}", headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=180) as response:
-        return list(csv.DictReader(io.StringIO(response.read().decode("utf-8"))))
+        return response.read().decode("utf-8")
+
+
+def fetch(table: str, locale: str = "enUS", digest: Digest | None = None) -> Rows:
+    text = download(table, locale)
+    if digest is not None:
+        digest.add(f"{table} {locale}", text)
+    return list(csv.DictReader(io.StringIO(text)))
 
 
 def names(english: Rows, german: Rows, column: str, kind: str) -> list[tuple]:
@@ -131,11 +140,19 @@ def store(database_url: str, tables: dict[str, list[tuple]]) -> None:
             log.info("%s: %d Zeilen", table, len(rows))
 
 
+def store_versioned(database_url: str, build_tables: Callable[[Fetch], dict[str, list[tuple]]], source: str) -> None:
+    """Lädt, schreibt und hält den Hash der CSVs in source_versions fest."""
+    digest = Digest()
+    store(database_url, build_tables(partial(fetch, digest=digest)))
+    with connect(database_url) as conn:
+        record_digest(conn, source, digest, branch=BRANCH)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = Settings()
     apply_schema(settings.database_url)
-    store(settings.database_url, build())
+    store_versioned(settings.database_url, build, "wago:client_world")
 
 
 if __name__ == "__main__":

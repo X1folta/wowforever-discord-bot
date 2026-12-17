@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-566 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+569 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -23,6 +23,7 @@ tags:
 | `test_links.py`, `test_cards.py` | Verlinkung, Questbox, Fakten, Geld |
 | `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet`, Anzeigename und Nachtrag des Owners |
 | `test_graph_update.py` | Statuswechsel der Graph-Updates, gleiche Liste wie der Trigger |
+| `test_versions.py` | Hash der CSVs unabhängig von der Reihenfolge, jeder Client-Abruf landet im Hash |
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
 
 ## Datenbanktests

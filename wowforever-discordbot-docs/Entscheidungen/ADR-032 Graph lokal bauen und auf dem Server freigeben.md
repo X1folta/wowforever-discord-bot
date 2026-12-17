@@ -16,7 +16,7 @@ tags:
 - Faktknoten: Der Graph entstand lokal aus der lokalen `confirmed_facts`. Beim Einspielen auf dem Server fielen dessen Faktknoten weg.
 
 **Entscheidung:**
-- Lokal baut ein Befehl alles: QuestieDB aktualisieren und exportieren, Ingest mit Embeddings, Client-Daten, CMaNGOS, Graph und Dumps. Jeder Dump bekommt ein Manifest mit den Quellversionen.
+- Lokal baut ein Befehl alles: QuestieDB aktualisieren und exportieren, Ingest mit Embeddings, Client-Daten, CMaNGOS, Graph und Dumps. Jeder Dump bekommt ein Manifest mit den Quellversionen: QuestieDB-Commit, CMaNGOS-Commit, für wago.tools Abrufdatum und Hash der CSVs. Umgesetzt in [[local_update.sh]] und [[versions.py]].
 - Der Graph-Ingest schreibt keine Faktknoten mehr. Sie entstehen auf dem Server aus dessen `confirmed_facts`.
 - CMaNGOS bleibt auf dem festen Commit, neue Versionen werden nicht erkannt.
 - Auf dem Server laufen Prüfung und Tausch als SQL, ohne Graph im Python-Speicher. Ein Admin gibt im Discord frei, erst dann wird getauscht.

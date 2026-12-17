@@ -9,6 +9,7 @@ import urllib.request
 
 from wowbot.config import Settings
 from wowbot.db import apply_schema, connect
+from wowbot.ingest.versions import Digest, record_digest
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +45,10 @@ def _download(locale: str, branch: str) -> str:
         return response.read().decode("utf-8")
 
 
+def _fetch(locale: str, branch: str, digest: Digest) -> str:
+    return digest.add(f"AreaTable {locale} {branch}", _download(locale, branch))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--branch", default="wow_classic_era")
@@ -54,8 +59,10 @@ def main() -> None:
 
     settings = Settings()
     apply_schema(settings.database_url)
+    digest = Digest()
     areas = parse_areas(
-        _download("enUS", args.branch), _download("deDE", args.branch), _download("deDE", args.newer_branch)
+        _fetch("enUS", args.branch, digest), _fetch("deDE", args.branch, digest),
+        _fetch("deDE", args.newer_branch, digest),
     )
     with connect(settings.database_url) as conn, conn.transaction(), conn.cursor() as cur:
         cur.executemany(
@@ -66,6 +73,7 @@ def main() -> None:
             """,
             areas,
         )
+        record_digest(conn, "wago:areas", digest, branch=args.branch, newer_branch=args.newer_branch)
     log.info("%d Gebiete aus %s geschrieben", len(areas), args.branch)
 
 

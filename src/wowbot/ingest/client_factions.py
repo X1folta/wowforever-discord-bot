@@ -7,7 +7,7 @@ import logging
 
 from wowbot.config import Settings
 from wowbot.db import apply_schema
-from wowbot.ingest.client_world import Fetch, fetch, store
+from wowbot.ingest.client_world import Fetch, fetch, store_versioned
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = Settings()
     apply_schema(settings.database_url)
-    store(settings.database_url, build())
+    store_versioned(settings.database_url, build, "wago:client_factions")
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import pytest
 from conftest import database_url
 
 from wowbot.graph_update import SCHEMA_MARKER, RunInProgress, Status, TransitionError, start_run, transition
+from wowbot.ingest.versions import Digest, record, record_digest
 
 pytestmark = pytest.mark.db
 
@@ -80,3 +81,17 @@ def test_db_confirmed_fact_keeps_the_display_name(conn):
     conn.execute("INSERT INTO confirmed_facts (statement, embedding, author_id, author_name) "
                  "VALUES ('Aussage', array_fill(0, ARRAY[1024])::vector, 7, 'Tank Toni')")
     assert conn.execute("SELECT author_name FROM confirmed_facts WHERE author_id = 7").fetchone() == ("Tank Toni",)
+
+
+def test_db_source_versions_end_up_in_the_dump_manifest(conn):
+    record(conn, "questiedb", "31cc4af")
+    record(conn, "questiedb", "4f2e9b1", {"locale": "deDE"})
+    digest = Digest()
+    digest.add("Faction enUS", "ID\n1\n")
+    record_digest(conn, "wago:client_factions", digest, branch="wowf")
+    manifest = conn.execute("SELECT dump_manifest('wowbot-graph-1.dump', 'abc')").fetchone()[0]
+    assert (manifest["dump"], manifest["sha256"]) == ("wowbot-graph-1.dump", "abc")
+    assert manifest["sources"]["questiedb"]["version"] == "4f2e9b1"
+    assert manifest["sources"]["questiedb"]["detail"] == {"locale": "deDE"}
+    wago = manifest["sources"]["wago:client_factions"]
+    assert wago["version"] == digest.version and wago["detail"]["branch"] == "wowf" and wago["fetched_at"]
