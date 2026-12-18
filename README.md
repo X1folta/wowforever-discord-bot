@@ -1,5 +1,7 @@
 # WoW-Forever-Wissensbot
 
+[![CI](https://github.com/X1folta/wowforever-discord-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/X1folta/wowforever-discord-bot/actions/workflows/ci.yml)
+
 Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch beantwortet. Antworten stammen nur aus den eingelesenen Daten und nennen ihre Quelle, ohne Quelle sagt der Bot ab. Er läuft auf einem VPS und wird von einer Gilde genutzt.
 
 ## Funktionsweise

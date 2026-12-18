@@ -43,6 +43,7 @@ async def _run_raw(sql):
             await conn.execute(sql)
 
 
+@pytest.mark.gamedata
 def test_object_spawns_view_counts_spawn_points_per_zone():
     # Die View aus schema.sql als temporäre View, die echte Datenbank bleibt unberührt.
     import re
@@ -61,6 +62,7 @@ def test_object_spawns_view_counts_spawn_points_per_zone():
     assert rows[0][0] == "Arathi Highlands" and zones["The Hinterlands"] > 100
 
 
+@pytest.mark.gamedata
 def test_items_view_takes_the_lowest_quest_level_and_the_higher_item_level():
     # Wie oben als temporäre View aus schema.sql.
     import re

@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-616 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+623 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -26,6 +26,7 @@ tags:
 | `test_graph_review.py` | Bericht mit Rückschritten und Wiederholungen, Entscheidungen nur durch Admins, Knopf nach Neustart, Goldset innerhalb der Grenzen, `/datenstand`, Manifest passend zum Dump, `DB_NAME` für die CLI, feste Tabellenreihenfolge im Bericht |
 | `test_corrections_graph.py` | Bestätigter Fakt mit Bezug kommt sofort in den Graphen, allgemeiner nicht |
 | `test_goldset.py` | Graph-Fälle, Baseline derselben Version, Kostengrenze pro Lauf und Monat, Wiederholung eines Fehlschlags, Rückschritte ohne Baseline, Fehler in einem Fall |
+| `test_workflows.py` | Actions auf Commit-SHA, `permissions` nur lesend, CI ohne Secrets und Goldset, gleiches Datenbank-Image wie Compose und gleiches CPU-Torch wie im Dockerfile |
 | `test_versions.py` | Hash der CSVs unabhängig von der Reihenfolge, jeder Client-Abruf landet im Hash |
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
 
@@ -38,5 +39,7 @@ pytest -m "not db"    # ohne
 ```
 
 Ohne MCP-SDK überspringen sich die beiden MCP-Testdateien ebenfalls mit Hinweis.
+
+Zwei DB-Tests in `test_sql_tools_db.py` prüfen Views gegen echte Spieldaten und tragen zusätzlich `@pytest.mark.gamedata`. Die [[ci.yml]] lässt sie aus und spielt vorher `tests/ci_seed.sql` ein, siehe [[ADR-038 CI und manuelles Deployment mit GitHub Actions]].
 
 Grenze: Keine Tests gegen das echte Discord. Das ergänzt [[run_eval.py]] für den echten Graphen.
