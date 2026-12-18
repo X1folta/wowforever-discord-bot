@@ -28,7 +28,7 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch a
 
 **Grundlagen:** [[config.py]], [[agent_runs.py]], [[db-init.py]], [[schema.sql]]
 
-**Betrieb und Tests:** [[Dockerfile]], [[docker-compose.yml]], [[deploy.sh]], [[ci.yml]], [[recent_runs.sh]], [[run_eval.py]], [[goldset.py]], [[goldset.jsonl]], [[Testsuite]]
+**Betrieb und Tests:** [[Dockerfile]], [[docker-compose.yml]], [[deploy.sh]], [[ci_deploy.sh]], [[ci.yml]], [[recent_runs.sh]], [[run_eval.py]], [[goldset.py]], [[goldset.jsonl]], [[Testsuite]]
 
 ## Konzepte
 [[Hybrid-Suche]], [[Reciprocal Rank Fusion]], [[Text-to-SQL-Absicherung]], [[Hash-basierter Ingest]], [[Strukturierte Ausgaben]], [[LangGraph-Zustandsgraph]], [[Prompt Injection]], [[Discord-Interaktionen]], [[Quellenstatus]], [[Ortsprüfung]], [[Bestätigte Fakten]], [[Evaluation mit Goldset]], [[Embeddings mit bge-m3]], [[Agent-Läufe und Budget]], [[Freigabe mit Interrupt]], [[Wissensgraph]], [[Herkunft und Vertrauen]], [[Knowledge-MCP-Server]], [[Angreifbarkeit nach Fraktion]]

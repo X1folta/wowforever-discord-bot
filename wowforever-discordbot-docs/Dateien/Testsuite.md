@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-623 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+633 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -27,6 +27,7 @@ tags:
 | `test_corrections_graph.py` | Bestätigter Fakt mit Bezug kommt sofort in den Graphen, allgemeiner nicht |
 | `test_goldset.py` | Graph-Fälle, Baseline derselben Version, Kostengrenze pro Lauf und Monat, Wiederholung eines Fehlschlags, Rückschritte ohne Baseline, Fehler in einem Fall |
 | `test_workflows.py` | Actions auf Commit-SHA, `permissions` nur lesend, CI ohne Secrets und Goldset, gleiches Datenbank-Image wie Compose und gleiches CPU-Torch wie im Dockerfile |
+| `test_ci_deploy.py` | Deploy-Skript für den CI-Schlüssel: nur 40 Hex-Zeichen, auch über `SSH_ORIGINAL_COMMAND`, kein Deploy, wenn `HEAD` nach dem Pull nicht passt. Braucht GNU bash und git, sonst übersprungen |
 | `test_versions.py` | Hash der CSVs unabhängig von der Reihenfolge, jeder Client-Abruf landet im Hash |
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
 
