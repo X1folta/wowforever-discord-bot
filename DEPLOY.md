@@ -88,6 +88,8 @@ Der Server führt ab jetzt Antworten, Feedback, Meldungen und Fakten. Einen voll
 cd /opt/wowbot && git pull && bash scripts/deploy.sh
 ```
 
+Oder ohne Anmeldung auf dem Server über GitHub Actions, siehe [Deployment über GitHub Actions](#deployment-über-github-actions).
+
 **Wissens-Update:** Das Einbetten braucht die GPU und läuft auf dem PC. Danach:
 
 ```bash
@@ -197,6 +199,111 @@ docker compose logs --tail 50 bot
 ```bash
 cd /opt/wowbot && bash scripts/recent_runs.sh 20
 ```
+
+## Deployment über GitHub Actions
+
+Der Workflow `Deploy` startet nur von Hand, nur von `main` und nur, wenn der neueste CI-Lauf auf genau diesem Commit grün ist. Danach fragt GitHub über das Environment `production` nach einer Bestätigung. Erst dann meldet sich der Runner per SSH am Server an. Der Schlüssel darf dort nur `scripts/ci_deploy.sh` mit der Commit-SHA starten: `git pull --ff-only`, Prüfung, dass `HEAD` genau diese SHA ist, dann `deploy.sh`. Begründung: ADR-038 im Vault.
+
+`<benutzer>` steht für den Deploy-Benutzer, `<server>` für die Adresse des Servers und `<port>` für den SSH-Port.
+
+### 1. Deploy-Benutzer anlegen
+
+Auf dem Server als root. Wer in der Gruppe `docker` ist, hat faktisch Root-Rechte auf dem Host. Der Benutzer trennt deshalb vor allem Dateien und Anmeldung von root, die eigentliche Grenze ist der eingeschränkte Schlüssel aus Schritt 3.
+
+```bash
+adduser --disabled-password --gecos "" <benutzer>
+```
+
+```bash
+usermod -aG docker <benutzer> && chown -R <benutzer>:<benutzer> /opt/wowbot
+```
+
+Der Klon nutzte bisher den Deploy-Key von root. Ist das Repo öffentlich, holt der neue Benutzer per HTTPS ohne Schlüssel:
+
+```bash
+sudo -u <benutzer> git -C /opt/wowbot remote set-url origin https://github.com/X1folta/wowforever-discord-bot.git
+```
+
+```bash
+sudo -u <benutzer> git -C /opt/wowbot pull --ff-only
+```
+
+Ist das Repo privat, legt der Benutzer wie in Schritt 2 des Umzugs einen eigenen Deploy-Key unter `/home/<benutzer>/.ssh/` an. Die tägliche Sicherung gehört danach in seine Crontab (`crontab -u <benutzer> -e`), sonst schreibt root Dateien nach `backups/`, die dem Benutzer nicht gehören.
+
+### 2. Schlüssel für GitHub erzeugen
+
+Auf dem PC in Git Bash, ohne Passphrase, weil der Runner ihn ohne Eingabe nutzt:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "github-deploy" -f ~/.ssh/wowbot_github_deploy
+```
+
+### 3. Schlüssel auf dem Server eintragen
+
+Als root, mit dem Inhalt von `~/.ssh/wowbot_github_deploy.pub` statt `ssh-ed25519 AAAA...`. `restrict` sperrt Shell, Weiterleitungen und Terminal, `command=` erzwingt das Skript:
+
+```bash
+install -d -m 700 -o <benutzer> -g <benutzer> /home/<benutzer>/.ssh
+```
+
+```bash
+echo 'restrict,command="bash /opt/wowbot/scripts/ci_deploy.sh" ssh-ed25519 AAAA... github-deploy' >> /home/<benutzer>/.ssh/authorized_keys
+```
+
+```bash
+chown <benutzer>:<benutzer> /home/<benutzer>/.ssh/authorized_keys && chmod 600 /home/<benutzer>/.ssh/authorized_keys
+```
+
+Probe vom PC, ohne etwas zu ändern. Erwartet ist die Meldung, dass genau eine Commit-SHA aus 40 Hex-Zeichen fehlt:
+
+```bash
+ssh -i ~/.ssh/wowbot_github_deploy -p <port> <benutzer>@<server> probe
+```
+
+### 4. Hostschlüssel festhalten
+
+Auf dem PC:
+
+```bash
+ssh-keyscan -p <port> <server> > wowbot_known_hosts && ssh-keygen -lf wowbot_known_hosts
+```
+
+Die Fingerabdrücke mit denen auf dem Server vergleichen, dort mit `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Nur wenn sie übereinstimmen, kommt der Inhalt der Datei in die Secrets.
+
+### 5. Environment und Secrets in GitHub
+
+Im Repo unter Settings, Environments ein Environment `production` anlegen:
+- Required reviewers: dich selbst eintragen. Jeder Lauf wartet dann auf deine Bestätigung.
+- Deployment branches and tags: nur `main`.
+- Environment secrets:
+
+| Secret | Inhalt |
+|---|---|
+| `DEPLOY_HOST` | Adresse des Servers |
+| `DEPLOY_USER` | `<benutzer>` |
+| `DEPLOY_SSH_KEY` | Inhalt von `~/.ssh/wowbot_github_deploy`, der private Schlüssel |
+| `DEPLOY_KNOWN_HOSTS` | Inhalt von `wowbot_known_hosts` aus Schritt 4 |
+| `DEPLOY_PORT` | nur nötig, wenn SSH nicht auf Port 22 läuft |
+
+Danach `wowbot_known_hosts` auf dem PC löschen. Den privaten Schlüssel kann man ebenfalls löschen, für einen neuen genügt es, die Schritte 2 und 3 zu wiederholen.
+
+### 6. Deploy starten
+
+Unter Actions den Workflow `Deploy` wählen, Run workflow auf `main`. Nach den Prüfungen erscheint Review deployments, dort bestätigen. Im Log stehen die Ausgaben von `git pull` und `deploy.sh`.
+
+### 7. Empfehlung: Passwort-Login abschalten
+
+Nicht automatisch, erst wenn die Anmeldung mit deinem eigenen Schlüssel sicher funktioniert. Eine zweite SSH-Sitzung offen lassen, bis die neue Einstellung geprüft ist. Als root:
+
+```bash
+printf '%s\n' "PasswordAuthentication no" "KbdInteractiveAuthentication no" "PermitRootLogin prohibit-password" > /etc/ssh/sshd_config.d/10-wowbot.conf
+```
+
+```bash
+sshd -t && systemctl reload ssh && sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
+```
+
+Der Name beginnt mit `10-`, weil sshd bei doppelten Einträgen den ersten nimmt und Dateien wie `50-cloud-init.conf` sonst Vorrang hätten. `prohibit-password` lässt root nur noch mit Schlüssel herein.
 
 ## Discord-Rechte im Developer Portal
 

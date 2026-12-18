@@ -1,0 +1,81 @@
+# Tests, DB-Tests und Image-Build bei jedem Push und Pull Request (ADR-038). Ohne Secrets und ohne Goldset.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Abhängigkeiten
+        # CPU-Torch wie im Dockerfile, die Standardvariante zieht mehrere GB CUDA-Pakete.
+        run: |
+          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev,mcp]"
+      - name: Tests ohne Datenbank
+        run: pytest -m "not db"
+
+  db-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      db:
+        # Gleiches Image wie in docker-compose.yml, zusätzlich auf den Digest gepinnt.
+        image: pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+        env:
+          POSTGRES_DB: wowbot
+          POSTGRES_USER: wowbot
+          # Nur im Job erreichbar, deshalb ohne Passwort.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wowbot -d wowbot"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://wowbot@localhost:5432/wowbot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Abhängigkeiten
+        run: |
+          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev,mcp]"
+      - name: Schema und Mindestdaten
+        run: |
+          python -c "from wowbot.config import Settings; from wowbot.db import apply_schema; apply_schema(Settings().database_url)"
+          python -c "import os, pathlib, psycopg; psycopg.connect(os.environ['DATABASE_URL'], autocommit=True).execute(pathlib.Path('tests/ci_seed.sql').read_text())"
+      - name: DB-Tests ohne Spieldaten
+        run: pytest -m "db and not gamedata"
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image bauen, ohne Push
+        run: docker build --tag wowbot:ci .
