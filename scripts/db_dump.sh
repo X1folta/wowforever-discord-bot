@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Sichert die Datenbank nach backups/. Modi: voll, wissen (Spieldaten), graph (Wissensgraph und Fraktionen),
+# Sichert die Datenbank nach backups/. Modi: voll, wissen (Spieldaten), graph (Wissensgraph, Fraktionen und
+# Client-Tabellen, ADR-037),
 # nutzer (Antworten, Meldungen, Fakten).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -7,7 +8,8 @@ cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 
 mode=${1:-voll}
-graph_tables=(public.kg_nodes public.kg_edges public.kg_skipped public.client_faction_templates public.client_factions)
+# Gleiche Liste wie GRAPH_TABLES in graph_update.py, ein Test prüft das.
+graph_tables=(public.kg_nodes public.kg_edges public.kg_skipped public.client_faction_templates public.client_factions public.client_items public.client_names public.client_recipes public.client_recipe_reagents public.client_mounts public.client_maps)
 case "$mode" in
   voll) args=() ;;
   wissen) args=(--data-only -t entities -t chunks -t wiki_links -t zones -t areas) ;;

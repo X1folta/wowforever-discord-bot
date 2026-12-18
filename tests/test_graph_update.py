@@ -1,8 +1,12 @@
+import re
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
-from wowbot.graph_update import TRANSITIONS, Drift, FactState, Status, allowed, drift_kind
+from wowbot.graph_update import CLIENT_TABLES, GRAPH_TABLES, TRANSITIONS, Drift, FactState, Status, allowed, drift_kind
+
+SCRIPTS = Path(__file__).parent.parent / "scripts"
 
 
 def test_only_listed_status_changes_are_allowed():
@@ -26,6 +30,15 @@ def test_transitions_match_the_database_trigger():
     schema = resources.files("wowbot.db").joinpath("schema.sql").read_text(encoding="utf-8")
     pairs = {f"('{old}', '{new}')" for old, targets in TRANSITIONS.items() for new in targets}
     assert all(pair in schema for pair in pairs)
+
+
+def test_dump_and_update_scripts_list_the_graph_tables():
+    # Die Shell-Skripte führen die Liste selbst, sie muss zu GRAPH_TABLES passen.
+    dump = re.search(r"^graph_tables=\((.*)\)$", (SCRIPTS / "db_dump.sh").read_text(encoding="utf-8"), re.M)
+    update = re.search(r'^tables="(.*)"$', (SCRIPTS / "db_update_graph.sh").read_text(encoding="utf-8"), re.M)
+    expected = [f"public.{table}" for table in GRAPH_TABLES]
+    assert dump.group(1).split() == expected and update.group(1).split() == expected
+    assert set(CLIENT_TABLES) <= set(GRAPH_TABLES)
 
 
 def test_drift_kinds_for_a_fact():

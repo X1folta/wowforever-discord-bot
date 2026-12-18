@@ -86,8 +86,13 @@ def transition(conn: psycopg.Connection, run_id: int, new: Status, *, decided_by
         raise TransitionError(f"Lauf {run_id} lässt sich nicht auf {new.value} setzen")
 
 
+# Der Graph entsteht aus diesen Tabellen. Kommen sie nicht mit, sieht SQL einen anderen Stand (ADR-037).
+CLIENT_TABLES = ("client_items", "client_names", "client_recipes", "client_recipe_reagents", "client_mounts",
+                 "client_maps")
 # Diese Tabellen enthält der Graph-Dump, sie werden gemeinsam getauscht.
-GRAPH_TABLES = ("kg_nodes", "kg_edges", "kg_skipped", "client_faction_templates", "client_factions")
+GRAPH_TABLES = ("kg_nodes", "kg_edges", "kg_skipped", "client_faction_templates", "client_factions", *CLIENT_TABLES)
+# Leer im Schattengraphen hiesse, der Tausch leert sie auf dem Server. Kanten und kg_skipped dürfen fehlen.
+REQUIRED_TABLES = ("kg_nodes", "client_faction_templates", "client_factions", *CLIENT_TABLES)
 # Gleiche Spalten wie bot_read.kg_nodes und bot_read.kg_edges in schema.sql.
 VIEW_COLUMNS = {
     "kg_nodes": "id, type, name_en, name_de, props, source, source_ref, updated_at, trust, source_version",
@@ -202,7 +207,7 @@ COMPARE_SQL = {
 
 
 def compare(conn: psycopg.Connection, s: Schemas = Schemas()) -> dict:
-    """Zeilen und Differenzen pro Tabelle, Anteil gelöschter Knoten und Kanten."""
+    """Zeilen und Differenzen pro Tabelle. Anteil gelöscht: bei Knoten und Kanten pro Zeile, sonst aus der Zahl."""
     tables: dict[str, dict] = {}
     for table, text in COMPARE_SQL.items():
         live, next_, added, removed, changed = conn.execute(_sql(text, live=s.live, next=s.next)).fetchone()
@@ -212,8 +217,10 @@ def compare(conn: psycopg.Connection, s: Schemas = Schemas()) -> dict:
             name: conn.execute(_sql("SELECT count(*) FROM {schema}.{t}", schema=schema, t=table)).fetchone()[0]
             for name, schema in (("live", s.live), ("next", s.next))
         }
-    share = {table: round(tables[table]["removed"] / tables[table]["live"], 4) if tables[table]["live"] else 0.0
-             for table in COMPARE_SQL}
+    share = {}
+    for table, values in tables.items():
+        removed = values.get("removed", max(values["live"] - values["next"], 0))
+        share[table] = round(removed / values["live"], 4) if values["live"] else 0.0
     return {"tables": tables, "removed_share": share,
             "flagged": [table for table, value in share.items() if value > MAX_REMOVED_SHARE]}
 
@@ -296,9 +303,12 @@ def check_run(conn: psycopg.Connection, run_id: int, s: Schemas = Schemas()) -> 
     with conn.transaction():
         facts = add_fact_nodes(conn, s)
         counts = {**compare(conn, s), "facts": facts, "drift": record_drift(conn, run_id, s)}
+        counts["empty"] = [table for table in REQUIRED_TABLES if counts["tables"][table]["next"] == 0]
         conn.execute("UPDATE ingest_runs SET counts = %s WHERE id = %s", (Jsonb(counts), run_id))
-        if counts["tables"]["kg_nodes"]["next"] == 0:
-            transition(conn, run_id, Status.FAILED, detail="Der Schattengraph ist leer, Dump prüfen")
+        if counts["empty"]:
+            transition(conn, run_id, Status.FAILED, detail=(
+                f"Im Schattengraphen leer: {', '.join(counts['empty'])}. Dump prüfen, "
+                "Dumps von vor ADR-037 enthalten die Client-Tabellen nicht"))
         else:
             transition(conn, run_id, Status.HELD)
     return counts
@@ -452,7 +462,9 @@ def main() -> None:
             print(run_id)
         elif args.command == "check":
             counts = check_run(conn, args.run_id)
-            print(json.dumps({key: counts[key] for key in ("tables", "flagged", "facts", "drift")}, indent=2))
+            print(json.dumps({key: counts[key] for key in ("tables", "flagged", "empty", "facts", "drift")}, indent=2))
+            if counts["empty"]:
+                sys.exit(f"Lauf {args.run_id} fehlgeschlagen, leer: {', '.join(counts['empty'])}")
         else:
             fail_run(conn, args.run_id, args.detail)
 

@@ -14,7 +14,7 @@ tags:
 **Entscheidung:**
 - Drei Schemas neben `public`: `kg_next` nimmt den Dump auf, `kg_prev` hält den Stand vor dem letzten Tausch, `bot_next` zeigt `kg_next` über dieselben Views wie `bot_read` für die Leserolle.
 - `kg_next` wird pro Lauf neu angelegt, jede Tabelle mit `LIKE public.<tabelle> INCLUDING ALL`, also mit denselben Spalten, Prüfungen und Indizes.
-- Getauscht werden `kg_nodes`, `kg_edges`, `kg_skipped`, `client_faction_templates` und `client_factions` gemeinsam.
+- Getauscht werden `kg_nodes`, `kg_edges`, `kg_skipped`, `client_faction_templates` und `client_factions` gemeinsam, seit [[ADR-037 Client-Tabellen im Graph-Dump]] auch die Client-Tabellen.
 - Die Faktknoten entstehen in `kg_next` aus der `confirmed_facts` des Servers mit dem Anzeigenamen als `owner`, siehe [[ADR-033 Owner bestätigter Fakten]]. Wie zuvor im Graph-Ingest bekommt jeder aktive Fakt mit Bezug einen Knoten, die Kante `describes` nur bei vorhandenem Ziel, sonst eine Zeile in `kg_skipped`.
 - Vergleich alt gegen neu als SQL, ohne Faktknoten: Zeilen, neu, gelöscht und inhaltlich geändert pro Tabelle, eine neue `source_version` allein zählt nicht. Mehr als 5 % gelöschte Knoten oder Kanten werden im Bericht markiert, die Entscheidung bleibt beim Admin. Ein leerer Schattengraph beendet den Lauf mit `failed`.
 - Freigabe: `held` wird `approved`, dann in einer Transaktion `public` nach `kg_prev` kopieren, `public` leeren und aus `kg_next` füllen, Status `applied`. Scheitert der Tausch, bleibt `public` unverändert und der Lauf wird `failed`. Danach `VACUUM (ANALYZE)` ausserhalb der Transaktion und `kg_next` wird gelöscht.

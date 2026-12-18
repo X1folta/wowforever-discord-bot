@@ -104,7 +104,7 @@ cd /opt/wowbot && bash scripts/db_update_knowledge.sh wowbot-wissen-DATUM.dump
 
 Meldungen und Fakten bleiben dabei erhalten. Solange der Index neu gebaut wird, warten Anfragen an den Bot. Danach läuft `VACUUM (ANALYZE)` auf den ausgetauschten Tabellen, das Skript gibt die Dauer aus.
 
-**Wissensgraph mit Code-Update:** Graph und Fraktionen entstehen auf dem PC und kommen als Dump mit Manifest auf den Server. Dort landen sie zuerst in Schattentabellen, getauscht wird erst nach der Freigabe eines Admins im Discord, siehe ADR-032 und ADR-034 im Vault. `<server>` steht für deinen SSH-Zugang, etwa einen Eintrag in `~/.ssh/config`.
+**Wissensgraph mit Code-Update:** Graph, Fraktionen und Client-Tabellen entstehen auf dem PC und kommen als Dump mit Manifest auf den Server. Dort landen sie zuerst in Schattentabellen, getauscht wird erst nach der Freigabe eines Admins im Discord, siehe ADR-032 und ADR-034 im Vault. `<server>` steht für deinen SSH-Zugang, etwa einen Eintrag in `~/.ssh/config`.
 
 Auf dem PC, in Git Bash im Projektordner. Ein Befehl macht den ganzen lokalen Lauf: QuestieDB holen und exportieren, Ingest mit Embeddings, Client- und CMaNGOS-Daten, Graph und beide Dumps. Die Wiki-Schritte laufen wie bisher getrennt.
 
@@ -142,7 +142,7 @@ Auf dem Server, in `/opt/wowbot`:
    ```bash
    docker compose logs bot | grep Anzeigenamen
    ```
-4. Graph-Dump in die Schattentabellen `kg_next` einspielen und prüfen. Das Manifest muss neben dem Dump liegen. Das Skript bricht ab, wenn es fehlt, der SHA-256 nicht passt, schon ein Lauf offen ist, das Schema fehlt oder der Dump andere Tabellen enthält. Der laufende Graph bleibt unberührt:
+4. Graph-Dump in die Schattentabellen `kg_next` einspielen und prüfen. Das Manifest muss neben dem Dump liegen. Das Skript bricht ab, wenn es fehlt, der SHA-256 nicht passt, schon ein Lauf offen ist, das Schema fehlt oder der Dump andere Tabellen enthält. Fehlt eine Client- oder Fraktionstabelle im Dump, etwa bei einem Dump von vor ADR-037, endet der Lauf als `failed`. Der laufende Graph bleibt unberührt:
    ```bash
    bash scripts/db_update_graph.sh wowbot-graph-DATUM.dump
    ```
@@ -162,11 +162,7 @@ Schritt 2 führt nach dem Einspielen `VACUUM (ANALYZE)` aus und gibt die Dauer a
 
 **Spielwerte und Dropchancen:** Ohne Embedding, deshalb direkt auf dem Server im laufenden Bot-Container. Ein erneuter Lauf ersetzt die alten Werte. In dieser Reihenfolge ausführen:
 
-Rezepte, Mounts und Namen aus dem Forever-Client (wago.tools), unter einer Minute:
-
-```bash
-cd /opt/wowbot && docker compose exec bot python -m wowbot.ingest.client_world
-```
+Rezepte, Mounts, Namen und Items aus dem Forever-Client kommen mit dem Graph-Dump, siehe ADR-037 im Vault. Ein Lauf von `client_world` oder `client_items` auf dem Server würde beim nächsten Graph-Update überschrieben.
 
 Zähmbarkeit, Ruf, Lehrer, Itemwerte und Instanzen aus CMaNGOS, rund eine Minute:
 

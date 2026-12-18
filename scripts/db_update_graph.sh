@@ -11,7 +11,8 @@ if [ ! -f "$manifest" ]; then
   echo "Manifest $manifest fehlt, es entsteht mit scripts/db_dump.sh graph." >&2
   exit 1
 fi
-tables="public.kg_nodes public.kg_edges public.kg_skipped public.client_faction_templates public.client_factions"
+# Gleiche Liste wie GRAPH_TABLES in graph_update.py, ein Test prüft das.
+tables="public.kg_nodes public.kg_edges public.kg_skipped public.client_faction_templates public.client_factions public.client_items public.client_names public.client_recipes public.client_recipe_reagents public.client_mounts public.client_maps"
 name=$(basename "$file")
 sha=$(sha256sum "$file" | cut -d' ' -f1)
 # Mit dem gebauten Image, der laufende Bot muss dafür nicht neu starten. DB_NAME gilt auch hier.
@@ -50,5 +51,6 @@ docker compose exec -T db rm /tmp/graph.dump
 trap - ERR
 
 # Faktknoten aus confirmed_facts, Vergleich mit dem laufenden Graphen, Drift. Danach wartet der Lauf.
+# Ist eine Pflichttabelle leer, steht der Lauf auf failed und das Skript endet mit Fehler.
 update check "$run"
 echo "Lauf $run ist eingespielt. Der Bot meldet ihn mit Goldset im Admin-Kanal, freigeben dort per Knopf."
