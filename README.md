@@ -103,7 +103,7 @@ Alle Schritte ausser den Wiki-Schritten 4 und 6 samt Dumps mit Manifest macht `s
 
 Die Items aus dem Forever-Client lädt der Bot beim Start selbst, wenn `client_items` leer ist. Neu laden: `python -m wowbot.ingest.client_items`, unabhängig von den anderen Schritten.
 
-Schritt 1 braucht Git Bash unter Windows. Die Schritte 6 und 11 laufen ausserhalb von Docker in einer lokalen Umgebung mit `pip install -e .`. Hintergrund zu den Schritten: [Ingest-Ablauf](<wowforever-discordbot-docs/Architektur/Ingest-Ablauf.md>). Betrieb auf einem Server und Übertragen der Daten per Dump: [DEPLOY.md](DEPLOY.md).
+Schritt 1 braucht Git Bash unter Windows. Die Schritte 6 und 11 laufen ausserhalb von Docker in einer lokalen Umgebung mit `pip install -e .`. Hintergrund zu den Schritten: [Ingest-Ablauf](<wowforever-discordbot-docs/Architektur/Ingest-Ablauf.md>). Betrieb auf einem Server und Übertragen der Daten per Dump: [DEPLOY.md](DEPLOY.md). Deployt wird von Hand über den Workflow `Deploy`: nur `main`, nur nach grüner CI auf demselben Commit und nach Bestätigung im Environment `production`.
 
 ## Tests
 

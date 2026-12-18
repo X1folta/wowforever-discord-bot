@@ -59,3 +59,44 @@ def test_ci_installs_the_same_cpu_torch_as_the_dockerfile():
     docker = re.search(pattern, (ROOT / "Dockerfile").read_text(encoding="utf-8"))
     ci = re.search(pattern, CI.read_text(encoding="utf-8"))
     assert docker and ci and ci.group(1) == docker.group(1)
+
+
+DEPLOY = WORKFLOWS / "deploy.yml"
+DEPLOY_SECRETS = {"DEPLOY_HOST", "DEPLOY_USER", "DEPLOY_SSH_KEY", "DEPLOY_KNOWN_HOSTS", "DEPLOY_PORT"}
+
+
+def jobs(text: str) -> dict[str, str]:
+    """Text jedes Jobs unter jobs:, für Prüfungen pro Job."""
+    body = text[text.index("\njobs:\n") + 7:]
+    parts = re.split(r"^  ([\w-]+):\n", body, flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
+def test_deploy_runs_only_by_hand():
+    text = DEPLOY.read_text(encoding="utf-8")
+    trigger = re.search(r"^on:\n((?:  .*\n)+)", text, re.M).group(1)
+    assert trigger.strip() == "workflow_dispatch:"
+
+
+def test_deploy_checks_branch_and_ci_before_asking_for_approval():
+    deploy_jobs = jobs(DEPLOY.read_text(encoding="utf-8"))
+    check, deploy = deploy_jobs["check"], deploy_jobs["deploy"]
+    assert "refs/heads/main" in check and "workflows/ci.yml/runs?head_sha=$GITHUB_SHA" in check
+    assert '"completed success"' in check and "secrets." not in check and "environment:" not in check
+    assert "needs: check" in deploy and "environment: production" in deploy
+
+
+def test_deploy_uses_only_its_secrets_and_a_known_host():
+    text = DEPLOY.read_text(encoding="utf-8")
+    assert set(re.findall(r"secrets\.(\w+)", text)) == DEPLOY_SECRETS
+    deploy = jobs(text)["deploy"]
+    assert "StrictHostKeyChecking=yes" in deploy and "BatchMode=yes" in deploy
+    # Auf dem Server startet der Schlüssel nur ci_deploy.sh, die SHA ist das einzige Argument.
+    assert re.search(r'"\$DEPLOY_USER@\$DEPLOY_HOST" "\$GITHUB_SHA"\n', deploy)
+
+
+@pytest.mark.parametrize("path", workflow_files(), ids=lambda path: path.name)
+def test_no_hosts_or_addresses_in_workflows(path):
+    text = path.read_text(encoding="utf-8")
+    assert not re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text)
+    assert not re.search(r"[\w-]+@[\w-]+\.[a-z]{2,}", text.replace("@sha256", ""))
