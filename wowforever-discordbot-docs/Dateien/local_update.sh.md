@@ -20,4 +20,4 @@ Der ganze lokale Lauf für ein Graph-Update in einem Befehl, siehe [[ADR-032 Gra
 
 Python kommt aus `.venv`, `PYTHON` setzt einen anderen Interpreter. CMaNGOS bleibt auf dem festen Commit, fehlt der Dump unter `data/cmangos/`, bricht das Skript vor dem ersten Schritt ab. Die Wiki-Schritte laufen getrennt, weil sie lange dauern und selten Neues bringen.
 
-Aufruf: `scripts/local_update.sh <questiedb_dir>` in Git Bash im Projektordner.
+Aufruf: `scripts/local_update.sh` in Git Bash im Projektordner. Den Pfad zu QuestieDB liest das Skript aus `QUESTIEDB_DIR` in der `.env`, nur diese Zeile, die Datei wird nicht gesourct. Ein Pfad als Argument hat Vorrang und gilt relativ zum Aufrufort.

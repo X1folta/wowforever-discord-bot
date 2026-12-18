@@ -109,8 +109,10 @@ Meldungen und Fakten bleiben dabei erhalten. Solange der Index neu gebaut wird, 
 Auf dem PC, in Git Bash im Projektordner. Ein Befehl macht den ganzen lokalen Lauf: QuestieDB holen und exportieren, Ingest mit Embeddings, Client- und CMaNGOS-Daten, Graph und beide Dumps. Die Wiki-Schritte laufen wie bisher getrennt.
 
 ```bash
-scripts/local_update.sh <questiedb_dir>
+scripts/local_update.sh
 ```
+
+Den Pfad zur QuestieDB-Kopie liest das Skript aus `QUESTIEDB_DIR` in der `.env`. Ein Pfad als Argument hat Vorrang, etwa `scripts/local_update.sh ../QuestieDB`.
 
 Einzeln geht es mit `scripts/db_dump.sh wissen` und `scripts/db_dump.sh graph`. Jeder Dump bekommt ein Manifest `backups/wowbot-MODUS-DATUM.manifest.json` mit den Quellversionen aus `source_versions` und dem SHA-256 des Dumps. Der Graph-Dump gibt zusätzlich die Zeilen pro Tabelle aus.
 
