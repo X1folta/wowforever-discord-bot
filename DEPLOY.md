@@ -104,13 +104,15 @@ cd /opt/wowbot && bash scripts/db_update_knowledge.sh wowbot-wissen-DATUM.dump
 
 Meldungen und Fakten bleiben dabei erhalten. Solange der Index neu gebaut wird, warten Anfragen an den Bot. Danach läuft `VACUUM (ANALYZE)` auf den ausgetauschten Tabellen, das Skript gibt die Dauer aus.
 
-**Wissensgraph mit Code-Update:** Graph und Fraktionen entstehen auf dem PC und kommen als Dump mit Manifest auf den Server. Dort landen sie zuerst in Schattentabellen, getauscht wird erst nach der Freigabe eines Admins im Discord, siehe ADR-032 und ADR-034 im Vault. `<server>` steht für deinen SSH-Zugang, etwa einen Eintrag in `~/.ssh/config`.
+**Wissensgraph mit Code-Update:** Graph, Fraktionen und Client-Tabellen entstehen auf dem PC und kommen als Dump mit Manifest auf den Server. Dort landen sie zuerst in Schattentabellen, getauscht wird erst nach der Freigabe eines Admins im Discord, siehe ADR-032 und ADR-034 im Vault. `<server>` steht für deinen SSH-Zugang, etwa einen Eintrag in `~/.ssh/config`.
 
 Auf dem PC, in Git Bash im Projektordner. Ein Befehl macht den ganzen lokalen Lauf: QuestieDB holen und exportieren, Ingest mit Embeddings, Client- und CMaNGOS-Daten, Graph und beide Dumps. Die Wiki-Schritte laufen wie bisher getrennt.
 
 ```bash
-scripts/local_update.sh <questiedb_dir>
+scripts/local_update.sh
 ```
+
+Den Pfad zur QuestieDB-Kopie liest das Skript aus `QUESTIEDB_DIR` in der `.env`. Ein Pfad als Argument hat Vorrang, etwa `scripts/local_update.sh ../QuestieDB`.
 
 Einzeln geht es mit `scripts/db_dump.sh wissen` und `scripts/db_dump.sh graph`. Jeder Dump bekommt ein Manifest `backups/wowbot-MODUS-DATUM.manifest.json` mit den Quellversionen aus `source_versions` und dem SHA-256 des Dumps. Der Graph-Dump gibt zusätzlich die Zeilen pro Tabelle aus.
 
@@ -128,47 +130,39 @@ Auf dem Server, in `/opt/wowbot`:
    ```bash
    git pull
    ```
-2. Image bauen, ohne Neustart:
-   ```bash
-   docker compose build bot
-   ```
-3. Schema einspielen. Der alte Bot läuft weiter, die Änderungen kommen nur hinzu:
-   ```bash
-   docker compose run --rm --no-deps bot python -c "from wowbot.config import Settings; from wowbot.db import apply_schema; apply_schema(Settings().database_url)"
-   ```
-4. Wiki-Texte und Embeddings austauschen:
+2. Wiki-Texte und Embeddings austauschen. Der alte Bot läuft weiter, Anfragen warten, solange der Index neu gebaut wird:
    ```bash
    bash scripts/db_update_knowledge.sh wowbot-wissen-DATUM.dump
    ```
-5. Graph-Dump in die Schattentabellen `kg_next` einspielen und prüfen. Das Manifest muss neben dem Dump liegen. Das Skript bricht ab, wenn es fehlt, der SHA-256 nicht passt, schon ein Lauf offen ist, das Schema fehlt oder der Dump andere Tabellen enthält. Der laufende Graph bleibt unberührt:
+3. Bot mit dem neuen Stand starten. `deploy.sh` baut das Image, der Bot spielt beim Start das Schema ein und trägt bei älteren Fakten den Anzeigenamen als Owner nach:
+   ```bash
+   bash scripts/deploy.sh
+   ```
+   Das muss vor Schritt 4 geschehen. Die Faktknoten im Schattengraphen übernehmen den Owner beim Einspielen aus `confirmed_facts`, ein späterer Nachtrag erreicht sie erst beim nächsten Update. Im Log steht danach, wie viele Namen nachgetragen wurden:
+   ```bash
+   docker compose logs bot | grep Anzeigenamen
+   ```
+4. Graph-Dump in die Schattentabellen `kg_next` einspielen und prüfen. Das Manifest muss neben dem Dump liegen. Das Skript bricht ab, wenn es fehlt, der SHA-256 nicht passt, schon ein Lauf offen ist, das Schema fehlt oder der Dump andere Tabellen enthält. Fehlt eine Client- oder Fraktionstabelle im Dump, etwa bei einem Dump von vor ADR-037, endet der Lauf als `failed`. Der laufende Graph bleibt unberührt:
    ```bash
    bash scripts/db_update_graph.sh wowbot-graph-DATUM.dump
    ```
    Die Ausgabe zeigt Zeilen, neue, gelöschte und geänderte Knoten und Kanten, Faktknoten und Drift.
-6. Bot mit dem neuen Stand starten:
-   ```bash
-   bash scripts/deploy.sh
-   ```
-7. Der Bot lässt das Goldset mit den Graph-Fällen gegen `kg_next` laufen und meldet den Lauf im Kanal aus `REPORT_CHANNEL_ID`: Quellversionen vorher und nachher, Zeilen, eine Warnung bei mehr als 5 % gelöschten Knoten oder Kanten, Fakten ohne Owner, Drift und Goldset mit Rückschritten. Ein Admin gibt per Knopf frei oder lehnt ab, eine Frist gibt es nicht. Die Freigabe tauscht in einer Transaktion und führt danach `VACUUM (ANALYZE)` aus. Unter der Meldung steht dann ein Knopf zum Zurücknehmen, er wirkt nur für den zuletzt angewendeten Lauf.
-8. `/datenstand` zeigt Quellversionen, letzten Lauf und offene Prüfaufgaben. `/drift` listet Fakten, deren Daten sich geändert haben, entschieden wird mit `/fakt_behalten` oder `/fakt_entfernen`.
+5. Der Bot lässt das Goldset mit den Graph-Fällen gegen `kg_next` laufen und meldet den Lauf im Kanal aus `REPORT_CHANNEL_ID`: Quellversionen vorher und nachher, Zeilen, eine Warnung bei mehr als 5 % gelöschten Knoten oder Kanten, Fakten ohne Owner, Drift und Goldset mit Rückschritten. Ein Admin gibt per Knopf frei oder lehnt ab, eine Frist gibt es nicht. Die Freigabe tauscht in einer Transaktion und führt danach `VACUUM (ANALYZE)` aus. Unter der Meldung steht dann ein Knopf zum Zurücknehmen, er wirkt nur für den zuletzt angewendeten Lauf.
+6. `/datenstand` zeigt Quellversionen, letzten Lauf und offene Prüfaufgaben. `/drift` listet Fakten, deren Daten sich geändert haben, entschieden wird mit `/fakt_behalten` oder `/fakt_entfernen`.
 
 Die Kosten des Goldsets begrenzen `UPDATE_GOLDSET_RUN_USD` pro Lauf und `UPDATE_GOLDSET_MONTH_USD` pro Monat in der `.env`, ohne Eintrag gelten 0,02 und 0,20 USD. Ist die Monatsgrenze erreicht, kommt der Bericht ohne Goldset.
 
-Bricht Schritt 5 ab, steht der Lauf auf `failed` und der laufende Graph ist unverändert. Bleibt ein Lauf auf `running` stehen, etwa nach einem abgebrochenen Skript, sperrt er weitere Läufe. Beenden mit:
+Bricht Schritt 4 ab, steht der Lauf auf `failed` und der laufende Graph ist unverändert. Bleibt ein Lauf auf `running` stehen, etwa nach einem abgebrochenen Skript, sperrt er weitere Läufe. Beenden mit:
 
 ```bash
 docker compose run --rm --no-deps -T bot python -m wowbot.graph_update fail LAUF-ID "Abgebrochen"
 ```
 
-Schritt 4 führt nach dem Einspielen `VACUUM (ANALYZE)` aus und gibt die Dauer aus, damit die erste Frage nicht auf kalte Seiten ohne Statistik trifft. Schlägt Schritt 4 fehl, bleibt der alte Stand stehen, er läuft in einer Transaktion. Zurück auf den Stand von Schritt 0 geht es mit `bash scripts/db_restore.sh backups/wowbot-voll-DATUM.dump --ersetzen`. Das ersetzt auch alles, was Nutzer seit der Sicherung geschrieben haben.
+Schritt 2 führt nach dem Einspielen `VACUUM (ANALYZE)` aus und gibt die Dauer aus, damit die erste Frage nicht auf kalte Seiten ohne Statistik trifft. Schlägt Schritt 2 fehl, bleibt der alte Stand stehen, er läuft in einer Transaktion. Zurück auf den Stand von Schritt 0 geht es mit `bash scripts/db_restore.sh backups/wowbot-voll-DATUM.dump --ersetzen`. Das ersetzt auch alles, was Nutzer seit der Sicherung geschrieben haben.
 
 **Spielwerte und Dropchancen:** Ohne Embedding, deshalb direkt auf dem Server im laufenden Bot-Container. Ein erneuter Lauf ersetzt die alten Werte. In dieser Reihenfolge ausführen:
 
-Rezepte, Mounts und Namen aus dem Forever-Client (wago.tools), unter einer Minute:
-
-```bash
-cd /opt/wowbot && docker compose exec bot python -m wowbot.ingest.client_world
-```
+Rezepte, Mounts, Namen und Items aus dem Forever-Client kommen mit dem Graph-Dump, siehe ADR-037 im Vault. Ein Lauf von `client_world` oder `client_items` auf dem Server würde beim nächsten Graph-Update überschrieben.
 
 Zähmbarkeit, Ruf, Lehrer, Itemwerte und Instanzen aus CMaNGOS, rund eine Minute:
 

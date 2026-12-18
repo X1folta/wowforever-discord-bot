@@ -21,7 +21,8 @@ RUN = {
     "counts": {
         "tables": {"kg_nodes": {"live": 53011, "next": 53200, "added": 250, "removed": 61, "changed": 12},
                    "kg_edges": {"live": 882068, "next": 830000, "added": 2000, "removed": 54068, "changed": 40},
-                   "kg_skipped": {"live": 10, "next": 12}},
+                   "kg_skipped": {"live": 10, "next": 12},
+                   "client_items": {"live": 19307, "next": 19466}},
         "removed_share": {"kg_nodes": 0.0012, "kg_edges": 0.0613}, "flagged": ["kg_edges"],
         "facts": {"nodes": 3, "edges": 2, "skipped": 1, "without_owner": 1},
         "drift": {"changed": 1, "missing": 0, "unchanged": 2},
@@ -37,6 +38,7 @@ def test_report_names_versions_counts_warning_drift_and_goldset():
     assert "53.011 → 53.200" in text and "+250" in text and "−61" in text
     assert "5 %" in text and "Kanten" in text and "6,1 %" in text
     assert "1 ohne Owner" in text and "/drift" in text
+    assert "client_items: 19.307 → 19.466" in text
     assert "5/6" in text and "Rückschritt, auch in der Wiederholung gescheitert: graph-02" in text
 
 

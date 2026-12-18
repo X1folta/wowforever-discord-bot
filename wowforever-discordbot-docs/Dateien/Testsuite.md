@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-613 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+616 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -22,7 +22,7 @@ tags:
 | `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft und Owner pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
 | `test_links.py`, `test_cards.py` | Verlinkung, Questbox, Fakten, Geld |
 | `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet`, Anzeigename und Nachtrag des Owners, Prüfaufgaben aus der Drift |
-| `test_graph_update.py` | Statuswechsel der Graph-Updates, gleiche Liste wie der Trigger, Drift-Fälle |
+| `test_graph_update.py` | Statuswechsel der Graph-Updates, gleiche Liste wie der Trigger, Drift-Fälle, gleiche Tabellenliste in `db_dump.sh` und `db_update_graph.sh` |
 | `test_graph_review.py` | Bericht mit Rückschritten und Wiederholungen, Entscheidungen nur durch Admins, Knopf nach Neustart, Goldset innerhalb der Grenzen, `/datenstand`, Manifest passend zum Dump, `DB_NAME` für die CLI, feste Tabellenreihenfolge im Bericht |
 | `test_corrections_graph.py` | Bestätigter Fakt mit Bezug kommt sofort in den Graphen, allgemeiner nicht |
 | `test_goldset.py` | Graph-Fälle, Baseline derselben Version, Kostengrenze pro Lauf und Monat, Wiederholung eines Fehlschlags, Rückschritte ohne Baseline, Fehler in einem Fall |

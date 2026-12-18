@@ -10,6 +10,7 @@ import pytest
 from conftest import database_url
 
 from wowbot.graph_update import (
+    CLIENT_TABLES,
     GRAPH_TABLES,
     SCHEMA_MARKER,
     RunInProgress,
@@ -131,6 +132,29 @@ def fill(conn, schema, nodes, edges=()):
         conn.execute(EDGE.format(schema), (src, rel, dst, "cmangos", "game_data"))
 
 
+# Eine Zeile pro Client- und Fraktionstabelle, item_ids legt die Zeilen in client_items fest.
+CLIENT_ROWS = {
+    "client_names": "INSERT INTO {}.client_names (kind, id, name_en) VALUES ('spell', 1, 'Spell')",
+    "client_recipes": "INSERT INTO {}.client_recipes (spell_id, skill_id, skill_yellow, skill_grey) VALUES (1, 2, 3, 4)",
+    "client_recipe_reagents": "INSERT INTO {}.client_recipe_reagents (spell_id, item_id, count) VALUES (1, 3, 2)",
+    "client_mounts": "INSERT INTO {}.client_mounts (spell_id, name_en) VALUES (5, 'Mount')",
+    "client_maps": "INSERT INTO {}.client_maps (id, max_players, is_raid) VALUES (0, 40, false)",
+    "client_faction_templates": "INSERT INTO {}.client_faction_templates VALUES (1, 2, 3, 4, 5, '{{}}', '{{}}')",
+    "client_factions": "INSERT INTO {}.client_factions VALUES (2, 0, '{{}}', '{{}}', '{{}}')",
+}
+ITEM = ("INSERT INTO {}.client_items (id, name_en, quality, item_level, required_level, inventory_type, delay_ms, "
+        "sell_price, bonding) VALUES (%s, %s, 1, 1, 0, 0, 0, 0, 0)")
+
+
+def fill_client(conn, schema, item_ids=(3,), skip=()):
+    for table, text in CLIENT_ROWS.items():
+        if table not in skip:
+            conn.execute(text.format(schema))
+    if "client_items" not in skip:
+        for item_id in item_ids:
+            conn.execute(ITEM.format(schema), (item_id, f"Item {item_id}"))
+
+
 @pytest.fixture
 def graph(conn):
     conn.execute("CREATE SCHEMA t_live")
@@ -138,6 +162,7 @@ def graph(conn):
         conn.execute(f"CREATE TABLE t_live.{table} (LIKE public.{table} INCLUDING ALL)")
     fill(conn, "t_live", [("npc:1", "questie"), ("npc:2", "questie"), ("item:3", "client"), ("fact:77", "confirmed")],
          [("npc:1", "drops", "item:3")])
+    fill_client(conn, "t_live")
     return conn
 
 
@@ -145,10 +170,11 @@ def rows(conn, schema, table="kg_nodes", key="id"):
     return {row[0] for row in conn.execute(f"SELECT {key} FROM {schema}.{table}")}
 
 
-def held_run(conn, next_nodes, next_edges=()):
+def held_run(conn, next_nodes, next_edges=(), item_ids=(3,), skip=()):
     run = start_run(conn, "wowbot-graph-1.dump", {"questiedb": {"version": "b"}})
     prepare(conn, TEST)
     fill(conn, "t_next", next_nodes, next_edges)
+    fill_client(conn, "t_next", item_ids, skip)
     return run, check_run(conn, run, TEST)
 
 
@@ -200,6 +226,7 @@ def test_db_check_flags_more_than_five_percent_removed(graph):
     prepare(graph, TEST)
     fill(graph, "t_next", [("npc:1", "questie"), ("item:3", "client"), ("npc:4", "questie")],
          [("npc:1", "drops", "item:3")])
+    fill_client(graph, "t_next")
     # Nur eine neue Version, kein neuer Inhalt.
     graph.execute("UPDATE t_next.kg_nodes SET source_version = 'c2' WHERE id = 'npc:1'")
     counts = check_run(graph, run, TEST)
@@ -213,20 +240,39 @@ def test_db_check_flags_more_than_five_percent_removed(graph):
 
 def test_db_check_fails_on_an_empty_shadow_graph(graph):
     run, counts = held_run(graph, [])
-    assert status(graph, run) == "failed"
+    assert status(graph, run) == "failed" and counts["empty"] == ["kg_nodes"]
     assert "leer" in graph.execute("SELECT detail FROM ingest_runs WHERE id = %s", (run,)).fetchone()[0]
 
 
+def test_db_check_fails_when_the_dump_lacks_client_tables(graph):
+    # Ein Dump von vor ADR-037 enthält sie nicht, der Tausch würde sie auf dem Server leeren.
+    run, counts = held_run(graph, [("npc:1", "questie")], skip=CLIENT_TABLES)
+    assert status(graph, run) == "failed" and counts["empty"] == list(CLIENT_TABLES)
+    detail = graph.execute("SELECT detail FROM ingest_runs WHERE id = %s", (run,)).fetchone()[0]
+    assert "client_items" in detail and "client_maps" in detail
+
+
+def test_db_check_counts_client_tables_and_flags_a_drop(graph):
+    graph.execute(ITEM.format("t_live"), (4, "Item 4"))
+    run, counts = held_run(graph, [("npc:1", "questie"), ("npc:2", "questie"), ("item:3", "client")])
+    assert counts["tables"]["client_items"] == {"live": 2, "next": 1}
+    assert counts["tables"]["client_names"] == {"live": 1, "next": 1}
+    assert counts["removed_share"]["client_items"] == 0.5 and "client_items" in counts["flagged"]
+    assert status(graph, run) == "held"
+
+
 def test_db_apply_swaps_in_one_transaction_and_rollback_restores(graph):
-    run, _ = held_run(graph, [("npc:1", "questie"), ("npc:5", "questie")])
+    run, _ = held_run(graph, [("npc:1", "questie"), ("npc:5", "questie")], item_ids=(3, 8))
     assert apply_run(graph, run, 7, TEST) is Status.APPLIED
     assert rows(graph, "t_live") == {"npc:1", "npc:5"}
+    assert rows(graph, "t_live", "client_items") == {3, 8} and rows(graph, "t_prev", "client_items") == {3}
     assert rows(graph, "t_prev") == {"npc:1", "npc:2", "item:3", "fact:77"}
     assert graph.execute("SELECT to_regnamespace('t_next')").fetchone() == (None,)
     assert graph.execute("SELECT status, decided_by FROM ingest_runs WHERE id = %s", (run,)).fetchone() == ("applied", 7)
     rollback_run(graph, run, 8, TEST)
     assert rows(graph, "t_live") == {"npc:1", "npc:2", "item:3", "fact:77"}
     assert rows(graph, "t_live", "kg_edges", "src") == {"npc:1"}
+    assert rows(graph, "t_live", "client_items") == {3}
     assert graph.execute("SELECT status, rolled_back_by FROM ingest_runs WHERE id = %s", (run,)).fetchone() == (
         "rolled_back", 8)
 
@@ -266,6 +312,7 @@ def test_db_drift_marks_changed_missing_and_unchanged_facts(graph):
     run = start_run(graph, "wowbot-graph-1.dump", {})
     prepare(graph, TEST)
     fill(graph, "t_next", [("npc:1", "questie"), ("item:3", "client")], [("npc:1", "drops", "item:3")])
+    fill_client(graph, "t_next")
     graph.execute("UPDATE t_next.kg_nodes SET name_en = 'Neuer Name' WHERE id = 'item:3'")
     counts = check_run(graph, run, TEST)
     drift = {row[0]: row[1:] for row in graph.execute(
