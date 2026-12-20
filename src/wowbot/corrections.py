@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from psycopg_pool import AsyncConnectionPool
 
-from wowbot.embeddings import embed
+from wowbot.encoder import embed
 from wowbot.graph_update import DECIDE_DRIFT_SQL, OPEN_DRIFT_SQL, fact_graph_statements
 from wowbot.retrieval import Hit
 
@@ -97,12 +97,11 @@ async def _add_to_graph(conn, fact_id: int, entity_id: str | None) -> None:
             await conn.execute(statement, {"fact": fact_id})
 
 class CorrectionStore:
-    def __init__(self, pool: AsyncConnectionPool, model_name: str):
+    def __init__(self, pool: AsyncConnectionPool):
         self.pool = pool
-        self.model_name = model_name
 
     async def _vector(self, text: str) -> list[float]:
-        vectors = await asyncio.to_thread(embed, [text], self.model_name)
+        vectors = await asyncio.to_thread(embed, [text])
         return vectors[0].tolist()
 
     async def report(self, text: str, user_id: int, channel_id: int | None) -> ReportResult:

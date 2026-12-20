@@ -6,7 +6,8 @@ export MSYS_NO_PATHCONV=1
 
 file=${1:?Aufruf: scripts/db_update_knowledge.sh backups/wowbot-wissen-....dump}
 # chunks leert TRUNCATE über den Fremdschlüssel auf entities mit.
-tables="public.entities public.chunks public.wiki_links public.zones public.areas"
+# source_versions kommt mit, der Bot vergleicht daraus die Modellrevision (ADR-039).
+tables="public.entities public.chunks public.wiki_links public.zones public.areas public.source_versions"
 # Rolle und Datenbank aus der Umgebung des db-Containers, DB_NAME wählt eine andere Datenbank.
 psql_db() {
   docker compose exec -T -e DB_NAME="${DB_NAME:-}" db sh -c 'psql -U "$POSTGRES_USER" -d "${DB_NAME:-$POSTGRES_DB}" "$@"' psql "$@"
@@ -17,7 +18,7 @@ docker compose cp "$file" db:/tmp/knowledge.dump
 # gebaut, einzelnes Einfügen wäre viel langsamer. Bis zum Ende warten Bot-Anfragen auf die Sperre.
 docker compose exec -T -e DB_NAME="${DB_NAME:-}" db sh -c '{
   echo "DROP INDEX IF EXISTS chunks_embedding;"
-  echo "TRUNCATE entities, wiki_links, zones, areas CASCADE;"
+  echo "TRUNCATE entities, wiki_links, zones, areas, source_versions CASCADE;"
   pg_restore -f - /tmp/knowledge.dump
   # Der Dump leert den search_path, deshalb stehen hier volle Namen.
   echo "CREATE INDEX chunks_embedding ON public.chunks USING hnsw (embedding public.vector_cosine_ops);"

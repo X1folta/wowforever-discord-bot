@@ -72,11 +72,17 @@ docker compose stop bot
 cd /opt/wowbot && bash scripts/db_restore.sh wowbot-voll-DATUM.dump --ersetzen
 ```
 
+Das Modell bge-m3 (rund 2.3 GB) ins Volume `model_cache` laden. Der Bot lädt beim Start nur aus diesem Cache:
+
+```bash
+bash scripts/fetch_model.sh
+```
+
 ```bash
 bash scripts/deploy.sh
 ```
 
-Beim ersten Start lädt der Bot das Modell (rund 4 GB), das dauert einige Minuten. Das Skript wartet auf den Login.
+Das Skript prüft vor dem Neustart, ob das Modell im Volume liegt, und wartet danach auf den Login.
 
 ## Nach dem Umzug
 
@@ -89,6 +95,16 @@ cd /opt/wowbot && git pull && bash scripts/deploy.sh
 ```
 
 Oder ohne Anmeldung auf dem Server über GitHub Actions, siehe [Deployment über GitHub Actions](#deployment-über-github-actions).
+
+Fehlt bge-m3 in der Revision des neuen Codes im Volume, bricht `deploy.sh` vor dem Neustart ab und der alte Bot läuft weiter. Dann zuerst `bash scripts/fetch_model.sh`.
+
+**Umgebung auf dem PC:** Eine venv `.venv` für alles. Unter Windows bringt `onnxruntime-directml` die GPU mit, eine zweite venv ist nicht nötig:
+
+```bash
+.venv/Scripts/python.exe -m pip install -e ".[dev,mcp]"
+```
+
+`local_update.sh` nimmt `PYTHON`, sonst das aktive venv aus `VIRTUAL_ENV`, sonst `.venv`.
 
 **Wissens-Update:** Das Einbetten braucht die GPU und läuft auf dem PC. Danach:
 
@@ -198,6 +214,65 @@ docker compose logs --tail 50 bot
 
 ```bash
 cd /opt/wowbot && bash scripts/recent_runs.sh 20
+```
+
+## Wechsel auf den ONNX-Encoder
+
+Einmalig beim Wechsel von sentence-transformers auf ONNX (ADR-039 im Vault), und genauso nach jeder neuen Modellrevision in `src/wowbot/encoder.py`. Index und Fragen müssen aus demselben Modell kommen. Wissens-Dump und Code deshalb direkt nacheinander einspielen.
+
+Auf dem PC, in Git Bash im Projektordner:
+
+1. `.venv` aktualisieren wie unter Umgebung auf dem PC beschrieben.
+2. Alle Vektoren neu einbetten. Das läuft in einer Transaktion, bricht es ab, bleibt der alte Stand:
+   ```bash
+   .venv/Scripts/python.exe -m wowbot.ingest.reembed
+   ```
+3. Wissens-Dump erzeugen und hochladen:
+   ```bash
+   scripts/db_dump.sh wissen
+   scp backups/wowbot-wissen-DATUM.* <server>:/opt/wowbot/
+   ```
+
+Auf dem Server, in `/opt/wowbot`. Der alte Bot läuft bis Schritt 5 weiter:
+
+1. Ganze Datenbank sichern:
+   ```bash
+   bash scripts/db_dump.sh voll
+   ```
+2. Code holen:
+   ```bash
+   git pull
+   ```
+3. Modell ins Volume laden:
+   ```bash
+   bash scripts/fetch_model.sh
+   ```
+4. Wissens-Dump einspielen. Er bringt `source_versions` mit, daraus liest der Bot die Modellrevision des Index:
+   ```bash
+   bash scripts/db_update_knowledge.sh wowbot-wissen-DATUM.dump
+   ```
+5. Direkt danach den neuen Code starten:
+   ```bash
+   bash scripts/deploy.sh
+   ```
+6. Meldungen und Fakten neu einbetten. Sie entstehen auf dem Server und sind nicht im Wissens-Dump:
+   ```bash
+   docker compose run --rm --no-deps -T bot python -m wowbot.ingest.reembed --tables reports,confirmed_facts
+   ```
+
+Passen Revision im Code und Revision im Index nicht zusammen, schreibt der Bot beim Start eine Warnung ins Log und in den Kanal aus `REPORT_CHANNEL_ID`. Er läuft trotzdem weiter.
+
+**Alte Modelldateien entfernen:** Das Volume enthält nach dem Wechsel noch die Torch-Gewichte, lokal waren es `pytorch_model.bin` und die safetensors aus `refs/pr/130`. Sie werden nicht automatisch gelöscht. Belegung ansehen:
+
+```bash
+docker compose run --rm --no-deps -T bot du -sh /models/hub/models--BAAI--bge-m3
+```
+
+Zum Entfernen den Cache des Modells ganz löschen und nur die ONNX-Dateien neu laden. Das lädt rund 2.3 GB erneut. Der laufende Bot hat das Modell im Speicher, darf aber bis zum Ende von `fetch_model.sh` nicht neu starten:
+
+```bash
+docker compose run --rm --no-deps -T bot rm -rf /models/hub/models--BAAI--bge-m3
+bash scripts/fetch_model.sh
 ```
 
 ## Deployment über GitHub Actions

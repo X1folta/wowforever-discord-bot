@@ -37,12 +37,12 @@ async def main() -> None:
     llm = MeteredLLM(AnthropicLLM(settings.anthropic_api_key, settings.llm_model), settings.llm_model)
     graph = build_graph(
         llm,
-        Retriever(pool, settings.embedding_model),
+        Retriever(pool),
         LinkResolver(pool),
         CardBuilder(pool),
         SqlRunner(pool),
         PlaceResolver(pool),
-        CorrectionStore(pool, settings.embedding_model),
+        CorrectionStore(pool),
         settings.retrieval_top_k,
         kg=GraphRunner(pool),
     )

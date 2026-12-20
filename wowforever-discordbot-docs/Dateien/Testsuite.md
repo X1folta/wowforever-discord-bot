@@ -7,7 +7,7 @@ tags:
 
 # Testsuite
 
-640 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
+669 Tests unter `tests/`. Ausführen mit `.venv/Scripts/python -m pytest -q`. Ohne API-Key, LLM und Suche laufen über Attrappen.
 
 | Datei | Prüft |
 |---|---|
@@ -21,13 +21,16 @@ tags:
 | `test_factions.py` | Angreifbarkeit mit echten Zeilen aus dem Forever-Client, Loader |
 | `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft und Owner pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
 | `test_links.py`, `test_cards.py` | Verlinkung, Questbox, Fakten, Geld |
-| `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet`, Anzeigename und Nachtrag des Owners, Prüfaufgaben aus der Drift |
+| `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet`, Anzeigename und Nachtrag des Owners, Prüfaufgaben aus der Drift, Modellwarnung einmal im Report-Kanal |
 | `test_graph_update.py` | Statuswechsel der Graph-Updates, gleiche Liste wie der Trigger, Drift-Fälle, gleiche Tabellenliste in `db_dump.sh` und `db_update_graph.sh` |
 | `test_graph_review.py` | Bericht mit Rückschritten und Wiederholungen, Entscheidungen nur durch Admins, Knopf nach Neustart, Goldset innerhalb der Grenzen, `/datenstand`, Manifest passend zum Dump, `DB_NAME` für die CLI, feste Tabellenreihenfolge im Bericht |
 | `test_corrections_graph.py` | Bestätigter Fakt mit Bezug kommt sofort in den Graphen, allgemeiner nicht |
 | `test_goldset.py` | Graph-Fälle, Baseline derselben Version, Kostengrenze pro Lauf und Monat, Wiederholung eines Fehlschlags, Rückschritte ohne Baseline, Fehler in einem Fall |
-| `test_workflows.py` | Actions auf Commit-SHA, `permissions` nur lesend, CI ohne Secrets und Goldset, gleiches Datenbank-Image wie Compose und gleiches CPU-Torch wie im Dockerfile, Deploy nur von Hand mit Prüfung vor der Bestätigung, nur die eigenen Secrets, keine Hosts oder Adressen |
+| `test_workflows.py` | Actions auf Commit-SHA, `permissions` nur lesend, CI ohne Secrets und Goldset, gleiches Datenbank-Image wie Compose, kein torch in Image und CI, Deploy nur von Hand mit Prüfung vor der Bestätigung, nur die eigenen Secrets, keine Hosts oder Adressen |
 | `test_ci_deploy.py` | Deploy-Skript für den CI-Schlüssel: nur 40 Hex-Zeichen, auch über `SSH_ORIGINAL_COMMAND`, kein Deploy, wenn `HEAD` nach dem Pull nicht passt. Braucht GNU bash und git, sonst übersprungen |
+| `test_encoder.py` | Pooling, Normalisierung, Reihenfolge, Auffüllen und Token-Budget mit einer Attrappe, Wahl von DirectML oder CPU, Hashprüfung, Revisionswarnung. Mit `@pytest.mark.model` Tokenizer-IDs und Vektoren gegen das Fixture aus dem Torch-Weg, auch auf der CPU |
+| `test_reembed.py` | Revisionsprüfung vor dem Ingest, Neueinbettung pro Schlüssel, alle Tabellen mit Vektoren, Entitäten-Ingest über den Encoder |
+| `test_deploy_scripts.py` | Modellprüfung vor dem Neustart in `deploy.sh`, `fetch_model.sh` ohne Eingriff in den laufenden Bot, gleiche Tabellen in Wissens-Dump und Einspielen, Wahl des Interpreters in `local_update.sh` |
 | `test_versions.py` | Hash der CSVs unabhängig von der Reihenfolge, jeder Client-Abruf landet im Hash |
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
 

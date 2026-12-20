@@ -12,7 +12,8 @@ mode=${1:-voll}
 graph_tables=(public.kg_nodes public.kg_edges public.kg_skipped public.client_faction_templates public.client_factions public.client_items public.client_names public.client_recipes public.client_recipe_reagents public.client_mounts public.client_maps)
 case "$mode" in
   voll) args=() ;;
-  wissen) args=(--data-only -t entities -t chunks -t wiki_links -t zones -t areas) ;;
+  # source_versions nennt dem Bot auf dem Server die Modellrevision der Vektoren (ADR-039).
+  wissen) args=(--data-only -t entities -t chunks -t wiki_links -t zones -t areas -t source_versions) ;;
   # Mit Schema qualifiziert, weil bot_read gleichnamige Views hat. Die Tabellen legt schema.sql an.
   graph) args=(--data-only); for table in "${graph_tables[@]}"; do args+=(-t "$table"); done ;;
   nutzer) args=(--data-only -t answers -t feedback -t reports -t report_votes -t confirmed_facts) ;;

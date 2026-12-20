@@ -54,11 +54,13 @@ def test_ci_database_matches_docker_compose_and_is_pinned():
     assert compose and ci and ci.group(1) == compose.group(1)
 
 
-def test_ci_installs_the_same_cpu_torch_as_the_dockerfile():
-    pattern = r"pip install torch==(\S+) --index-url https://download\.pytorch\.org/whl/cpu"
-    docker = re.search(pattern, (ROOT / "Dockerfile").read_text(encoding="utf-8"))
-    ci = re.search(pattern, CI.read_text(encoding="utf-8"))
-    assert docker and ci and ci.group(1) == docker.group(1)
+def test_ci_and_image_install_only_the_project_dependencies_without_torch():
+    # Seit ADR-039 bettet ONNX Runtime ein, torch und sentence-transformers sind weg.
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "torch" not in pyproject and "sentence-transformers" not in pyproject
+    for text in ((ROOT / "Dockerfile").read_text(encoding="utf-8"), CI.read_text(encoding="utf-8")):
+        assert "torch" not in text
+    assert CI.read_text(encoding="utf-8").count('pip install -e ".[dev,mcp]"') == 2
 
 
 DEPLOY = WORKFLOWS / "deploy.yml"

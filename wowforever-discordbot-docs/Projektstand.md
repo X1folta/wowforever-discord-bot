@@ -18,7 +18,6 @@ tags:
 
 ## Offen, aber bewusst verschoben
 - VPS-Wahl nach M2. Bis dahin läuft der Bot nur, wenn der PC an ist.
-- GPU-Ingest auf der AMD 7900 XTX, vor dem nächsten grossen Embedding-Lauf.
 - Fester Ort für die QuestieDB-Kopie, sie liegt noch in einem temporären Ordner.
 - Neuer QuestieDB-Export: Der aktuelle stammt aus Commit `31cc4af` vom 2026-11-02, seither gab es 509 Commits, 327 davon in den Forever-Korrekturen.
 - Build-Nummer des Clients mitspeichern, damit auch Client-Zeilen eine `source_version` bekommen.

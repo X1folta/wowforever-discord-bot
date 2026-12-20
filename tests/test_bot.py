@@ -259,3 +259,29 @@ def test_withdrawing_a_fact_names_the_admin():
     store.remove_fact = AsyncMock(return_value=True)
     asyncio.run(_commands(store)["fakt_entfernen"].callback(interaction, 5))
     store.remove_fact.assert_awaited_once_with(5, 7)
+
+
+def test_model_warning_goes_once_to_the_report_channel():
+    from types import SimpleNamespace
+
+    from wowbot.bot.main import WowBot
+
+    channel = SimpleNamespace(send=AsyncMock())
+    bot = SimpleNamespace(model_warning="Index alt", settings=SimpleNamespace(report_channel_id=5),
+                          get_channel=MagicMock(return_value=channel))
+    asyncio.run(WowBot._report_model_warning(bot))
+    asyncio.run(WowBot._report_model_warning(bot))
+    channel.send.assert_awaited_once_with("⚠️ Index alt")
+    bot.get_channel.assert_called_once_with(5)
+
+
+def test_model_warning_without_report_channel_stays_in_the_log(caplog):
+    from types import SimpleNamespace
+
+    from wowbot.bot.main import WowBot
+
+    bot = SimpleNamespace(model_warning="Index alt", settings=SimpleNamespace(report_channel_id=None),
+                          get_channel=MagicMock())
+    asyncio.run(WowBot._report_model_warning(bot))
+    assert "REPORT_CHANNEL_ID fehlt" in caplog.text and bot.model_warning is None
+    bot.get_channel.assert_not_called()

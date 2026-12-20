@@ -16,10 +16,16 @@ if [ -z "${questiedb:-}" ]; then
   questiedb=$(cd "$dir" && pwd)
 fi
 
-if [ -n "${PYTHON:-}" ]; then python=$PYTHON
-elif [ -x .venv/Scripts/python.exe ]; then python=.venv/Scripts/python.exe
-else python=.venv/bin/python
-fi
+# PYTHON vor einem aktiven venv vor .venv. Seit ADR-039 reicht .venv, unter Windows mit DirectML für die GPU.
+pick_python() {
+  if [ -n "${PYTHON:-}" ]; then echo "$PYTHON"
+  elif [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/Scripts/python.exe" ]; then echo "$VIRTUAL_ENV/Scripts/python.exe"
+  elif [ -n "${VIRTUAL_ENV:-}" ]; then echo "$VIRTUAL_ENV/bin/python"
+  elif [ -x .venv/Scripts/python.exe ]; then echo .venv/Scripts/python.exe
+  else echo .venv/bin/python
+  fi
+}
+python=$(pick_python)
 
 # CMaNGOS bleibt auf dem festen Commit aus cmangos_loot.COMMIT, der Graph liest den Dump von hier.
 cmangos=$("$python" -c "from wowbot.ingest.cmangos_loot import DUMP_NAME; print(DUMP_NAME)")

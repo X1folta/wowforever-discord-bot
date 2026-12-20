@@ -22,10 +22,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Abhängigkeiten
-        # CPU-Torch wie im Dockerfile, die Standardvariante zieht mehrere GB CUDA-Pakete.
-        run: |
-          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[dev,mcp]"
+        run: pip install -e ".[dev,mcp]"
       - name: Tests ohne Datenbank
         run: pytest -m "not db"
 
@@ -60,9 +57,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Abhängigkeiten
-        run: |
-          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[dev,mcp]"
+        run: pip install -e ".[dev,mcp]"
       - name: Schema und Mindestdaten
         run: |
           python -c "from wowbot.config import Settings; from wowbot.db import apply_schema; apply_schema(Settings().database_url)"

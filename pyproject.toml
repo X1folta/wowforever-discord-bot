@@ -6,13 +6,18 @@ requires-python = ">=3.11"
 dependencies = [
   "anthropic==2.4.0",
   "discord.py==2.7.1",
+  "huggingface_hub==2.4.0",
   "langgraph==1.2.19",
   "langgraph-checkpoint-postgres==3.3.0",
+  "numpy==2.4.6",
+  # Gleiche Version, unter Windows mit DirectML für den Ingest auf der GPU (ADR-039).
+  "onnxruntime==1.24.4; sys_platform != 'win32'",
+  "onnxruntime-directml==1.24.4; sys_platform == 'win32'",
   "pgvector==0.5.1",
   "psycopg[binary,pool]==3.3.7",
   "pydantic-settings==2.16.2",
-  "sentence-transformers==6.2.0",
   "sqlglot==30.29.0",
+  "tokenizers==0.23.3",
   "tzdata==2026.6",
 ]
 
@@ -37,4 +42,5 @@ pythonpath = ["src"]
 markers = [
   "db: braucht die lokale Datenbank aus DATABASE_URL, ohne sie übersprungen",
   "gamedata: braucht eingespielte Spieldaten, die CI lässt sie aus",
+  "model: braucht bge-m3 im Hugging-Face-Cache, ohne es übersprungen",
 ]

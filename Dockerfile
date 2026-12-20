@@ -6,9 +6,7 @@ WORKDIR /app
 COPY pyproject.toml ./
 
 # Abhängigkeiten in eigener Schicht, damit Code-Änderungen in Sekunden deployt sind.
-# CPU-Torch hält das Image deutlich kleiner als die Standardvariante mit CUDA.
 RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > requirements.txt \
-    && pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu \
     && pip install -r requirements.txt \
     && mkdir /models && chown nobody /models
 
