@@ -83,7 +83,7 @@ docker compose up -d db bot
 
 ### Ingest
 
-Die Schritte bauen aufeinander auf und laufen in dieser Reihenfolge. Nur die Schritte 2 und 6 embedden.
+Die Schritte bauen aufeinander auf und laufen in dieser Reihenfolge. Nur die Schritte 2 und 6 embedden, beide mit bge-m3 als ONNX-Modell in fester Revision. Sie schreiben nur in einen Index derselben Revision, nach einem Modellwechsel bettet `python -m wowbot.ingest.reembed` alles neu ein.
 
 | Schritt | Befehl | Ergebnis |
 |---|---|---|
@@ -204,7 +204,7 @@ Begründung: [ADR-013](<wowforever-discordbot-docs/Entscheidungen/ADR-013 Projek
 
 ## Stack
 
-Python 3.11, LangGraph, Anthropic API (Claude Haiku), PostgreSQL 17 mit pgvector, sentence-transformers (bge-m3), sqlglot, discord.py, Docker Compose, pytest.
+Python 3.11, LangGraph, Anthropic API (Claude Haiku), PostgreSQL 17 mit pgvector, ONNX Runtime (bge-m3, lokal mit DirectML), sqlglot, discord.py, Docker Compose, pytest.
 
 ## Datenquellen
 
