@@ -43,4 +43,5 @@ pythonpath = ["src"]
 markers = [
   "db: braucht die lokale Datenbank aus DATABASE_URL, ohne sie übersprungen",
   "gamedata: braucht eingespielte Spieldaten, die CI lässt sie aus",
+  "model: braucht bge-m3 im Hugging-Face-Cache, ohne es übersprungen",
 ]

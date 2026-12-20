@@ -1,4 +1,4 @@
-"""Gemeinsame Fixtures. Tests mit @pytest.mark.db laufen nur, wenn die Datenbank erreichbar ist."""
+"""Gemeinsame Fixtures. Tests mit @pytest.mark.db laufen nur mit erreichbarer Datenbank, model nur mit bge-m3."""
 
 import asyncio
 
@@ -6,6 +6,7 @@ import psycopg
 import pytest
 
 SKIP_REASON = "Datenbank nicht erreichbar: DATABASE_URL (.env) zeigt auf keine laufende Postgres, siehe README"
+MODEL_SKIP_REASON = "bge-m3 nicht im Hugging-Face-Cache, siehe python -m wowbot.encoder"
 
 
 def _reachable_database_url() -> str | None:
@@ -28,11 +29,24 @@ def database_url() -> str | None:
     return _URL[0]
 
 
+def _model_cached() -> bool:
+    try:
+        from wowbot.encoder import model_dir
+        model_dir(local_only=True)
+        return True
+    except Exception:
+        return False
+
+
 def pytest_collection_modifyitems(config, items):
     marked = [item for item in items if item.get_closest_marker("db")]
     if marked and database_url() is None:
         for item in marked:
             item.add_marker(pytest.mark.skip(reason=SKIP_REASON))
+    needs_model = [item for item in items if item.get_closest_marker("model")]
+    if needs_model and not _model_cached():
+        for item in needs_model:
+            item.add_marker(pytest.mark.skip(reason=MODEL_SKIP_REASON))
 
 
 @pytest.fixture
