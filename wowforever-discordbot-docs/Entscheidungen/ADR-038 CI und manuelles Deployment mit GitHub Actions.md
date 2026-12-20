@@ -12,7 +12,7 @@ tags:
 
 **Entscheidung CI:**
 - [[ci.yml]] läuft bei jedem Push und Pull Request mit drei Jobs: Tests ohne Datenbank, DB-Tests gegen einen Service-Container und ein Image-Build ohne Push.
-- Python 3.11 wie lokal, Torch als CPU-Variante aus derselben Quelle und Version wie im [[Dockerfile]]. Die Standardvariante zieht mehrere GB CUDA-Pakete.
+- Python 3.11 wie lokal, Torch als CPU-Variante aus derselben Quelle und Version wie im [[Dockerfile]]. Die Standardvariante zieht mehrere GB CUDA-Pakete. Seit [[ADR-039 bge-m3 als ONNX-Modell für Ingest und Suche]] entfällt Torch in CI und Image.
 - Datenbank ist `pgvector/pgvector:0.8.7-pg17` wie in [[docker-compose.yml]], zusätzlich auf den Digest gepinnt. Die CI spielt das Schema mit `apply_schema` ein und danach `tests/ci_seed.sql` mit einem NPC für die Funktionsprüfung der Leserolle.
 - Zwei DB-Tests prüfen Views gegen echte Spieldaten (Vorkommen von Mithril, Stufen bestimmter Items). Sie tragen die Markierung `gamedata` und laufen nur lokal, die CI wählt `db and not gamedata`.
 - Keine Secrets, kein API-Key, kein Goldset in der CI. Das Goldset kostet Geld und bleibt eine Entscheidung mit Freigabe, siehe [[Evaluation mit Goldset]].

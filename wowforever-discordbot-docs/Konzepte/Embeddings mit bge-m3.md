@@ -9,6 +9,6 @@ tags:
 
 Mehrsprachiges Modell mit 1024 Dimensionen, MIT-Lizenz, Dateien rund 2.3 GB. Deutsche und englische Fragen treffen dieselben Inhalte, daher ein Chunk pro Sprache.
 
-Der Ingest läuft auf der CPU, weil das Image CPU-Torch nutzt. Für künftige grosse Läufe ist die AMD 7900 XTX geplant. Für einzelne Fragen reicht die CPU.
+Ein ONNX-Modell in fester Revision für Ingest und Suche. Der Ingest läuft lokal mit DirectML auf der AMD 7900 XTX, der Bot auf dem Server mit der CPU, beide liefern dieselben Vektoren. Für einzelne Fragen reicht die CPU. Grund: [[ADR-039 bge-m3 als ONNX-Modell für Ingest und Suche]].
 
-Code: [[embeddings.py]]
+Code: [[encoder.py]]

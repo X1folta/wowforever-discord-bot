@@ -34,6 +34,7 @@ Echte Fehler aus der Entwicklung. Jeweils nach dem Muster Situation, Ursache, L�
 | Nackte Zahl im Kontext | Das Modell sah nur `quest_count: 86` und lehnte ab | Abfrage steht jetzt mit im Kontext | Ein Ergebnis ohne Frage hat keine Bedeutung |
 | 13 Klassen in einem Spiel mit Stufe 60 | Neutrale Wiki-Seiten beschreiben Retail, das Modell übernahm sie trotz Prompt-Regel | Versionsgewicht in der Suche, weiter offen: bestätigte Grundfakten | Eine Prompt-Regel ersetzt keine passende Quelle |
 | GPU langsamer als CPU gemessen | Ungleiche Textmengen im Test, vermutlich auch die Grafik im Prozessor statt der 7900 XTX | Gleiche Texte, `device_id` fest | Benchmarks nur mit gleicher Last vergleichen |
+| DirectML brach mit „The parameter is incorrect“ ab | Vier Texte mit je 8192 Token in einem Batch, die Aufmerksamkeit allein braucht rund 17 GB | Höchstens 16.384 aufgefüllte Token pro Batch, siehe [[encoder.py]] | Grenzen am teuersten Fall messen, nicht an der Stichprobe |
 | Ingest brach scheinbar ein | Nicht die GPU, sondern die ersten Schreibvorgänge in die Datenbank | Zeiten getrennt protokolliert | Erst messen, dann die Ursache benennen |
 | Interne Klammern in Antworten | Suchtext-Format wurde wörtlich übernommen | Umformatieren beim Kontextaufbau, kein Neu-Embedding | Trenne Speicherformat und Anzeige |
 | „Rakshiri“ nicht gefunden | Namen mit Apostroph passten nur mit genau demselben Zeichen, betroffen waren Text-to-SQL, Orte, Items und Volltext | `name_key` in Python und SQL, siehe [[names.py]] | Schreibweisen sind Daten, keine Tippfehler |

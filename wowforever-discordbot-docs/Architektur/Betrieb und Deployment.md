@@ -12,7 +12,7 @@ Deploy aus dem Projektordner in PowerShell:
 & "C:\Program Files\Git\bin\bash.exe" scripts/deploy.sh
 ```
 
-Ablauf in [[deploy.sh]]: Pflichtwerte in `.env` prüfen, Datenbank starten, Image bauen, Bot neu erstellen, auf den Login warten.
+Ablauf in [[deploy.sh]]: Pflichtwerte in `.env` prüfen, Datenbank starten, Image bauen, Modell im Volume prüfen, Bot neu erstellen, auf den Login warten. Das Modell lädt vorher [[fetch_model.sh]].
 
 - **Lokal:** [[docker-compose.yml]] startet `db` und `bot`, `ingest` nur im Profil `tools`.
 - **Schnelle Deploys:** [[Dockerfile]] hält Abhängigkeiten in einer eigenen Schicht. Eine reine Code-Änderung dauerte im Test 23 Sekunden.
@@ -31,7 +31,7 @@ Die Schritte stehen in `DEPLOY.md`. Die Daten wandern über vier Wege:
 | `db_dump.sh graph` und `db_update_graph.sh` | [[Wissensgraph]], Fraktions- und Client-Tabellen in Schattentabellen, Tausch nach Freigabe im Discord, siehe [[ADR-037 Client-Tabellen im Graph-Dump]] |
 | `db_dump.sh nutzer` | Tägliche Sicherung der Nutzerdaten |
 
-Eingebettet wird immer auf dem PC mit GPU, der Server bekommt nur das Ergebnis. Grund: [[ADR-010 Wissen und Nutzerdaten trennen]]. Der Graph entsteht ebenfalls auf dem PC, weil [[ingest-graph.py]] den CMaNGOS-Dump lokal liest.
+Eingebettet wird immer auf dem PC mit GPU, der Server bekommt nur das Ergebnis. Fragen bettet der Bot mit demselben ONNX-Modell auf der CPU ein, siehe [[ADR-039 bge-m3 als ONNX-Modell für Ingest und Suche]]. Grund: [[ADR-010 Wissen und Nutzerdaten trennen]]. Der Graph entsteht ebenfalls auf dem PC, weil [[ingest-graph.py]] den CMaNGOS-Dump lokal liest.
 
 `db_update_graph.sh` prüft Manifest und SHA-256 des Dumps, legt über `python -m wowbot.graph_update start` einen Lauf in `ingest_runs` an und leere Schattentabellen in `kg_next`. Es prüft, dass der Dump nur die Tabellen aus `GRAPH_TABLES` enthält, und spielt ihn in einer Transaktion nach `kg_next` ein. Dabei zeigen nur die `COPY`-Kopfzeilen auf das neue Schema. `check` ergänzt die Faktknoten, vergleicht mit dem laufenden Graphen und schreibt die Drift. Den Bericht mit Goldset und Freigabe-Knopf schickt der Bot, siehe [[graph_review.py]] und [[ADR-034 Schattentabellen und Tausch per SQL]]. Die Python-Schritte laufen mit `docker compose run` im gebauten Image. Der neue Bot läuft dabei schon: Er trägt beim Start die Owner älterer Fakten nach, und die Faktknoten in `kg_next` übernehmen sie beim Einspielen, siehe [[ADR-033 Owner bestätigter Fakten]]. Ein eigener Schritt für das Schema entfällt, der Bot spielt es beim Start ein. Rolle und Datenbank lesen die Skripte aus der Umgebung des db-Containers.
 
