@@ -1,6 +1,12 @@
 """Reihenfolge in deploy.sh und fetch_model.sh, die Skripte laufen nur auf dem Server (ADR-039)."""
 
+import os
+import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 SCRIPTS = Path(__file__).parent.parent / "scripts"
 
@@ -19,8 +25,6 @@ def test_fetch_model_downloads_without_touching_the_running_bot():
 
 
 def test_knowledge_dump_and_update_carry_the_same_tables_with_source_versions():
-    import re
-
     dump = (SCRIPTS / "db_dump.sh").read_text(encoding="utf-8")
     dumped = set(re.findall(r"-t (\w+)", re.search(r"^  wissen\) args=\((.*)\) ;;$", dump, re.M).group(1)))
     update = (SCRIPTS / "db_update_knowledge.sh").read_text(encoding="utf-8")
@@ -29,3 +33,31 @@ def test_knowledge_dump_and_update_carry_the_same_tables_with_source_versions():
     assert dumped == restored and "source_versions" in dumped
     # chunks leert TRUNCATE über den Fremdschlüssel auf entities mit.
     assert truncated | {"chunks"} == dumped
+
+
+def _pick_python(tmp_path, **env):
+    bash = shutil.which("bash")
+    if not bash or "GNU bash" not in subprocess.run([bash, "--version"], capture_output=True, text=True).stdout:
+        pytest.skip("braucht GNU bash")
+    text = (SCRIPTS / "local_update.sh").read_text(encoding="utf-8")
+    function = re.search(r"^pick_python\(\) \{\n.*?^\}\n", text, re.M | re.S).group(0)
+    clean = {k: v for k, v in os.environ.items() if k not in ("PYTHON", "VIRTUAL_ENV")}
+    result = subprocess.run([bash, "-c", function + "pick_python"], cwd=tmp_path, env={**clean, **env},
+                            capture_output=True, text=True, check=True)
+    return result.stdout.strip()
+
+
+def test_local_update_prefers_python_then_the_active_venv_then_dot_venv(tmp_path):
+    windows = tmp_path / "aktiv" / "Scripts"
+    windows.mkdir(parents=True)
+    (windows / "python.exe").write_bytes(b"")
+    (windows / "python.exe").chmod(0o755)
+    venv = str(tmp_path / "aktiv").replace("\\", "/")
+    assert _pick_python(tmp_path, PYTHON="/opt/py", VIRTUAL_ENV=venv) == "/opt/py"
+    assert _pick_python(tmp_path, VIRTUAL_ENV=venv) == f"{venv}/Scripts/python.exe"
+    assert _pick_python(tmp_path, VIRTUAL_ENV="/srv/venv") == "/srv/venv/bin/python"
+    assert _pick_python(tmp_path) == ".venv/bin/python"
+    (tmp_path / ".venv" / "Scripts").mkdir(parents=True)
+    (tmp_path / ".venv" / "Scripts" / "python.exe").write_bytes(b"")
+    (tmp_path / ".venv" / "Scripts" / "python.exe").chmod(0o755)
+    assert _pick_python(tmp_path) == ".venv/Scripts/python.exe"
