@@ -12,11 +12,16 @@ done
 
 docker compose up -d --build --wait db
 docker compose build bot
+# Ohne Modell im Volume käme der neue Bot nicht hoch, so läuft der alte weiter (ADR-039).
+if ! docker compose run --rm --no-deps -T bot python -m wowbot.encoder --check; then
+  echo "bge-m3 fehlt im Volume model_cache, zuerst scripts/fetch_model.sh ausführen." >&2
+  exit 1
+fi
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 # Immer neu starten, damit der Login unten sicher vom aktuellen Stand stammt.
 docker compose up -d --force-recreate --no-deps bot
 
-echo "Warte auf den Login, das erste Mal lädt der Bot das Modell (etwa 2.3 GB)."
+echo "Warte auf den Login."
 for _ in $(seq 1 180); do
   if docker compose logs --since "$started" bot 2>&1 | grep -q "Eingeloggt als"; then
     docker compose logs --no-log-prefix --since "$started" bot 2>&1 | grep -E "Slash-Commands|Eingeloggt als"

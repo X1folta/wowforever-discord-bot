@@ -143,3 +143,40 @@ def test_revision_warning_only_when_the_index_comes_from_another_or_unknown_mode
     other = encoder.revision_warning("0123456789" * 4)
     assert "bge-m3 0123456" in other and encoder.REVISION[:7] in other
     assert "keine Modellrevision" in encoder.revision_warning(None)
+
+
+def test_verify_accepts_matching_files_and_names_a_changed_one(tmp_path, monkeypatch):
+    import hashlib
+
+    (tmp_path / "onnx").mkdir()
+    (tmp_path / "onnx" / "model.onnx").write_bytes(b"graph")
+    (tmp_path / "tokenizer.json").write_bytes(b"{}")
+    files = {name: hashlib.sha256((tmp_path / name).read_bytes()).hexdigest()
+             for name in ("onnx/model.onnx", "tokenizer.json")}
+    monkeypatch.setattr(encoder, "FILES", files)
+    encoder.verify(tmp_path)
+    (tmp_path / "tokenizer.json").write_bytes(b"{ }")
+    with pytest.raises(SystemExit, match="tokenizer.json"):
+        encoder.verify(tmp_path)
+
+
+def test_check_looks_only_into_the_cache_and_fetch_verifies(monkeypatch, tmp_path, capsys):
+    calls = []
+    monkeypatch.setattr(encoder, "model_dir", lambda local_only=False: calls.append(local_only) or tmp_path)
+    monkeypatch.setattr(encoder, "verify", lambda folder: calls.append("verify"))
+    monkeypatch.setattr("sys.argv", ["encoder", "--check"])
+    encoder.main()
+    monkeypatch.setattr("sys.argv", ["encoder"])
+    encoder.main()
+    assert calls == [True, False, "verify"]
+    assert encoder.REVISION[:7] in capsys.readouterr().out
+
+
+def test_missing_model_ends_with_a_clear_message(monkeypatch):
+    def missing(local_only=False):
+        raise FileNotFoundError("kein Snapshot")
+
+    monkeypatch.setattr(encoder, "model_dir", missing)
+    monkeypatch.setattr("sys.argv", ["encoder", "--check"])
+    with pytest.raises(SystemExit, match="fehlt im Cache"):
+        encoder.main()
