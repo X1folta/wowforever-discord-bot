@@ -129,3 +129,20 @@ def test_db_index_revision_query_reads_source_versions():
         assert conn.execute(encoder.INDEX_REVISION_SQL).fetchone() is None
         reembed.record_model(conn)
         assert conn.execute(encoder.INDEX_REVISION_SQL).fetchone() == (encoder.REVISION,)
+
+
+def test_entity_ingest_embeds_both_languages_with_the_shared_encoder(monkeypatch):
+    from contextlib import nullcontext
+
+    from wowbot.ingest import run
+    from wowbot.ingest.documents import Document
+
+    texts = []
+    monkeypatch.setattr(run.encoder, "embed", lambda batch: texts.extend(batch) or FakeModel().encode(batch))
+    conn = FakeConn()
+    conn.transaction = nullcontext
+    doc = Document("npc", 1, "Hogger", "Hogger", "Hogger, a gnoll", "Hogger, ein Gnoll", False, {})
+    run.store_batch(conn, [(doc, "hash")], "commit")
+    assert texts == ["Hogger, a gnoll", "Hogger, ein Gnoll"]
+    chunks = next(rows for sql, rows in conn.many if "INSERT INTO chunks" in sql)
+    assert [row[:4] for row in chunks] == [("npc", 1, "en", "Hogger, a gnoll"), ("npc", 1, "de", "Hogger, ein Gnoll")]

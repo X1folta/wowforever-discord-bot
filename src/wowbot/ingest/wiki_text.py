@@ -1,4 +1,4 @@
-"""Lädt Fliesstext aus dem Warcraft Wiki, zerlegt ihn in Abschnitte und bettet sie per GPU ein."""
+"""Lädt Fliesstext aus dem Warcraft Wiki, zerlegt ihn in Abschnitte und bettet sie mit dem ONNX-Encoder ein."""
 
 import argparse
 import hashlib
@@ -13,14 +13,15 @@ from pathlib import Path
 import numpy as np
 from psycopg.types.json import Jsonb
 
+from wowbot import encoder
 from wowbot.config import Settings
 from wowbot.db import apply_schema, connect
+from wowbot.ingest.reembed import check_index
 from wowbot.ingest.wiki_links import API_URL, USER_AGENT
 
 log = logging.getLogger(__name__)
 
 KIND = "wiki"
-MODEL = "BAAI/bge-m3"
 ROOT_CATEGORY = "Category:Forever"
 # Enthalten Bildwünsche und Personen, aber kein Spielwissen.
 SKIP_CATEGORIES = {"Category:Forever image requests", "Category:Forever beta testers"}
@@ -248,40 +249,6 @@ def build_rows(page: dict) -> list[dict]:
     return rows
 
 
-class GpuEncoder:
-    """Direkt über ONNX Runtime, optimum-onnx verträgt sich nicht mit sentence-transformers 6."""
-
-    def __init__(self, device_id: int):
-        import onnxruntime
-        from huggingface_hub import snapshot_download
-        from transformers import AutoTokenizer
-
-        folder = Path(snapshot_download(MODEL, allow_patterns=["onnx/*", "*.json", "*.model", "*.txt"]))
-        self.tokenizer = AutoTokenizer.from_pretrained(folder)
-        self.session = onnxruntime.InferenceSession(
-            str(folder / "onnx" / "model.onnx"),
-            providers=[("DmlExecutionProvider", {"device_id": device_id}), "CPUExecutionProvider"],
-        )
-        active = self.session.get_providers()[0]
-        if active != "DmlExecutionProvider":
-            raise SystemExit(f"GPU nicht aktiv, Provider: {active}")
-        self.inputs = {item.name for item in self.session.get_inputs()}
-
-    def encode(self, texts: list[str]) -> np.ndarray:
-        # Nach Länge sortiert, sonst bläst ein langer Text den ganzen Batch auf.
-        order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
-        vectors = np.zeros((len(texts), 1024), dtype=np.float32)
-        for start in range(0, len(order), EMBED_BATCH):
-            positions = order[start : start + EMBED_BATCH]
-            batch = self.tokenizer(
-                [texts[i] for i in positions], padding=True, truncation=True, max_length=8192, return_tensors="np"
-            )
-            feed = {name: value.astype(np.int64) for name, value in batch.items() if name in self.inputs}
-            output = self.session.run(None, feed)[0]
-            vectors[positions] = output[:, 0]
-        return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
-
-
 def write_pages(conn, pages: list[list[dict]], vectors: np.ndarray) -> None:
     flat = [row for rows in pages for row in rows]
     with conn.transaction(), conn.cursor() as cur:
@@ -322,7 +289,9 @@ def embed_and_store(database_url: str, pages: list[dict], device_id: int) -> Non
         if not todo:
             return
 
-        encoder = GpuEncoder(device_id)
+        check_index(conn)
+        conn.commit()
+        model = encoder.load(device_id)
         pending: list[list[dict]] = []
         count, total, started = 0, 0, time.monotonic()
 
@@ -330,12 +299,12 @@ def embed_and_store(database_url: str, pages: list[dict], device_id: int) -> Non
             nonlocal count, total
             texts = [row["content"] for rows_ in pending for row in rows_]
             encode_started = time.monotonic()
-            vectors = encoder.encode(texts)
+            vectors = model.encode(texts)
             write_started = time.monotonic()
             write_pages(conn, pending, vectors)
             total += len(texts)
             log.info(
-                "%d Abschnitte, GPU %.1fs, Schreiben %.1fs, gesamt %.1f pro Sekunde", total,
+                "%d Abschnitte, %s %.1fs, Schreiben %.1fs, gesamt %.1f pro Sekunde", total, model.provider,
                 write_started - encode_started, time.monotonic() - write_started,
                 total / (time.monotonic() - started),
             )
