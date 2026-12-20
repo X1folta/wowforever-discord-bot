@@ -16,3 +16,16 @@ def test_fetch_model_downloads_without_touching_the_running_bot():
     text = (SCRIPTS / "fetch_model.sh").read_text(encoding="utf-8")
     assert "docker compose run --rm --no-deps -T bot python -m wowbot.encoder\n" in text
     assert "--check" not in text and "up -d" not in text and "restart" not in text
+
+
+def test_knowledge_dump_and_update_carry_the_same_tables_with_source_versions():
+    import re
+
+    dump = (SCRIPTS / "db_dump.sh").read_text(encoding="utf-8")
+    dumped = set(re.findall(r"-t (\w+)", re.search(r"^  wissen\) args=\((.*)\) ;;$", dump, re.M).group(1)))
+    update = (SCRIPTS / "db_update_knowledge.sh").read_text(encoding="utf-8")
+    restored = {name.removeprefix("public.") for name in re.search(r'^tables="(.*)"$', update, re.M).group(1).split()}
+    truncated = set(re.search(r'TRUNCATE (.*) CASCADE', update).group(1).replace(",", "").split())
+    assert dumped == restored and "source_versions" in dumped
+    # chunks leert TRUNCATE über den Fremdschlüssel auf entities mit.
+    assert truncated | {"chunks"} == dumped
