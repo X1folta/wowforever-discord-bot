@@ -17,6 +17,9 @@ log = logging.getLogger(__name__)
 MODEL = "BAAI/bge-m3"
 # Fester Stand des Hugging-Face-Repos. Ein anderer Stand braucht eine Neueinbettung aller Vektoren.
 REVISION = "5617a9f61b028005a4858fdac845db406aefb181"
+# Eintrag in source_versions: mit welchem Stand die Vektoren im Index entstanden sind.
+SOURCE = "model:bge-m3"
+INDEX_REVISION_SQL = f"SELECT version FROM source_versions WHERE source = '{SOURCE}'"
 DIM = 1024
 MAX_TOKENS = 8192
 BATCH = 32
