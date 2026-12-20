@@ -46,14 +46,14 @@ def graph_calls(pool):
 
 def test_confirmed_fact_with_entity_enters_the_live_graph_at_once():
     pool = FakePool()
-    store = CorrectionStore(pool, "model")
+    store = CorrectionStore(pool)
     assert asyncio.run(store.confirm(1, 7, None, entity_id="npc:10200", admin_name="Tank Toni")) == 42
     assert graph_calls(pool) == [{"fact": 42}] * len(fact_graph_statements())
 
 
 def test_correction_with_entity_enters_the_live_graph_and_general_facts_do_not():
     pool = FakePool()
-    store = CorrectionStore(pool, "model")
+    store = CorrectionStore(pool)
 
     async def vector(text):
         return "[0]"

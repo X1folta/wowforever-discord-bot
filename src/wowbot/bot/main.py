@@ -16,6 +16,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from wowbot import encoder
 from wowbot.agent_runs import (
     ERROR_TEXT, LLM_DOWN_TEXT, LLMUnavailable, Meter, MeteredLLM, PostgresRunStore, QuestionOutcome, run_question,
 )
@@ -38,7 +39,6 @@ from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore, backfill_owners
 from wowbot.db import apply_schema, configure_async
-from wowbot.embeddings import embed
 from wowbot.followup import rewrite_followup
 from wowbot.goldset import GoldsetResult, graph_cases, latest_baseline, load_cases, run_cases
 from wowbot.graph import build_graph, run_trace
@@ -131,9 +131,11 @@ class WowBot(discord.Client):
     async def setup_hook(self) -> None:
         await asyncio.to_thread(apply_schema, self.settings.database_url)
         await self.pool.open(wait=True)
-        # Modell vorab laden, sonst läuft die erste Frage ins Warten.
-        await asyncio.to_thread(embed, ["warmup"], self.settings.embedding_model)
-        corrections = CorrectionStore(self.pool, self.settings.embedding_model)
+        # Modell vorab laden, sonst läuft die erste Frage ins Warten. Nur aus dem Cache: Der Bot soll beim
+        # Start keine 2.3 GB laden, das Modell kommt vor dem Deploy ins Volume.
+        await asyncio.to_thread(encoder.load, 0, True)
+        await asyncio.to_thread(encoder.embed, ["warmup"])
+        corrections = CorrectionStore(self.pool)
         self.corrections = corrections
         self.owners_filled = False
         # Scheitert beim Start, wenn für das Modell kein Preis hinterlegt ist.
@@ -156,7 +158,7 @@ class WowBot(discord.Client):
         await self._load_emojis()
         parts = (
             self.llm,
-            Retriever(self.pool, self.settings.embedding_model),
+            Retriever(self.pool),
             LinkResolver(self.pool),
             CardBuilder(self.pool),
             SqlRunner(self.pool),

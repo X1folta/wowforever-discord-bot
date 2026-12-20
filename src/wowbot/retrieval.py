@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from psycopg_pool import AsyncConnectionPool
 
-from wowbot.embeddings import embed
+from wowbot.encoder import embed
 
 RRF_K = 60
 CANDIDATES = 30
@@ -90,9 +90,8 @@ def reciprocal_rank_fusion(rankings: list[list[tuple[str, int]]]) -> dict[tuple[
 
 
 class Retriever:
-    def __init__(self, pool: AsyncConnectionPool, model_name: str):
+    def __init__(self, pool: AsyncConnectionPool):
         self.pool = pool
-        self.model_name = model_name
 
     async def fetch(self, kind: str, entity_id: int, lang: str) -> list[Hit]:
         key = (kind, entity_id)
@@ -104,7 +103,7 @@ class Retriever:
 
     async def search(self, queries: list[str], lang: str, top_k: int) -> list[Hit]:
         queries = list(dict.fromkeys(focus_query(query) for query in queries))
-        vectors = await asyncio.to_thread(embed, queries, self.model_name)
+        vectors = await asyncio.to_thread(embed, queries)
         rankings: list[list[tuple[str, int]]] = []
         best_cosine = 0.0
         lexical_match = False

@@ -23,7 +23,7 @@ async def main() -> None:
     apply_schema(settings.database_url)
     pool = AsyncConnectionPool(settings.database_url, min_size=1, max_size=1, open=False, configure=configure_async)
     await pool.open(wait=True)
-    store = CorrectionStore(pool, settings.embedding_model)
+    store = CorrectionStore(pool)
     for text in PROPOSALS:
         result = await store.report(text, SYSTEM_USER, None)
         print(f"Meldung #{result.report_id}: {'neu' if result.is_new else 'schon vorhanden'}")
