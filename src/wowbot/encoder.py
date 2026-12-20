@@ -34,6 +34,17 @@ FILES = {
 }
 
 
+def revision_warning(index_revision: str | None) -> str | None:
+    """Hinweis für Log und Report-Kanal, wenn der Index nicht vom Modell des Bots stammt."""
+    if index_revision == REVISION:
+        return None
+    found = f"bge-m3 {index_revision[:7]}" if index_revision else "keine Modellrevision"
+    return (
+        f"Der Suchindex nennt {found}, der Bot bettet mit bge-m3 {REVISION[:7]} ein. Die Suche kann danebenliegen, "
+        "bis Wissens-Dump und Code zusammenpassen (DEPLOY.md)."
+    )
+
+
 def model_dir(local_only: bool = False) -> Path:
     return Path(snapshot_download(MODEL, revision=REVISION, allow_patterns=list(FILES), local_files_only=local_only))
 

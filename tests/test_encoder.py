@@ -136,3 +136,10 @@ def test_encoder_matches_the_torch_reference_vectors(model_encoder):
     np.testing.assert_allclose(np.linalg.norm(vectors, axis=1), 1.0, atol=1e-5)
     cosine = np.sum(vectors * reference, axis=1) / np.linalg.norm(reference, axis=1)
     assert cosine.min() > 0.99999
+
+
+def test_revision_warning_only_when_the_index_comes_from_another_or_unknown_model():
+    assert encoder.revision_warning(encoder.REVISION) is None
+    other = encoder.revision_warning("0123456789" * 4)
+    assert "bge-m3 0123456" in other and encoder.REVISION[:7] in other
+    assert "keine Modellrevision" in encoder.revision_warning(None)

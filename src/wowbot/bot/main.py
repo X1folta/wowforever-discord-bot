@@ -124,6 +124,7 @@ class WowBot(discord.Client):
         self.steward = None
         self.steward_flow = None
         self.runs = PostgresRunStore(self.pool)
+        self.model_warning: str | None = None
         # Pro Thread nur eine Nachfrage gleichzeitig, sonst überholen sich die Antworten.
         self.thread_locks: dict[int, asyncio.Lock] = {}
         self.statuses = itertools.cycle(random.sample(STATUSES, len(STATUSES)))
@@ -135,6 +136,12 @@ class WowBot(discord.Client):
         # Start keine 2.3 GB laden, das Modell kommt vor dem Deploy ins Volume.
         await asyncio.to_thread(encoder.load, 0, True)
         await asyncio.to_thread(encoder.embed, ["warmup"])
+        async with self.pool.connection() as conn:
+            row = await (await conn.execute(encoder.INDEX_REVISION_SQL)).fetchone()
+        # Nur warnen, ohne Suche wäre der Bot schlechter dran als mit einer ungenauen.
+        self.model_warning = encoder.revision_warning(row[0] if row else None)
+        if self.model_warning:
+            log.warning(self.model_warning)
         corrections = CorrectionStore(self.pool)
         self.corrections = corrections
         self.owners_filled = False
@@ -209,6 +216,21 @@ class WowBot(discord.Client):
     async def on_ready(self) -> None:
         log.info("Eingeloggt als %s", self.user)
         await self._fill_owners()
+        await self._report_model_warning()
+
+    async def _report_model_warning(self) -> None:
+        # Einmal pro Start, on_ready kommt nach jedem Reconnect erneut.
+        warning, self.model_warning = self.model_warning, None
+        if not warning:
+            return
+        channel = self.get_channel(self.settings.report_channel_id) if self.settings.report_channel_id else None
+        if channel is None:
+            log.warning("Modellwarnung nicht gemeldet, REPORT_CHANNEL_ID fehlt oder der Kanal ist nicht sichtbar")
+            return
+        try:
+            await channel.send(f"⚠️ {warning}")
+        except discord.HTTPException:
+            log.exception("Modellwarnung liess sich nicht senden")
 
     async def _fill_owners(self) -> None:
         # Einmal pro Start, on_ready kommt nach jedem Reconnect erneut.
