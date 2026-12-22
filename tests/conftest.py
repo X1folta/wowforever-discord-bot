@@ -6,7 +6,7 @@ import psycopg
 import pytest
 
 SKIP_REASON = "Datenbank nicht erreichbar: DATABASE_URL (.env) zeigt auf keine laufende Postgres, siehe README"
-MODEL_SKIP_REASON = "bge-m3 nicht im Hugging-Face-Cache, siehe python -m wowbot.encoder"
+MODEL_SKIP_REASON = "bge-m3 fehlt in HF_HOME/bge-m3, siehe scripts/fetch_model.sh --local"
 
 
 def _reachable_database_url() -> str | None:

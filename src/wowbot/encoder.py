@@ -1,7 +1,7 @@
 """bge-m3 als ONNX-Modell, ein Weg für Ingest und Suche (ADR-039).
 
 DirectML, wenn vorhanden (Windows mit GPU), sonst CPU. CLS-Pooling, L2-Norm und 8192 Token wie bisher mit Torch.
-Aufruf als Modul lädt die Revision in den Cache (HF_HOME) und prüft die Hashes, --check prüft nur das Vorhandensein.
+Aufruf als Modul lädt die Revision nach HF_HOME/bge-m3/<Revision> und prüft die Hashes, --check prüft nur die Dateien.
 """
 
 import argparse
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime
-from huggingface_hub import snapshot_download
+from huggingface_hub import constants, snapshot_download
 from tokenizers import Tokenizer
 
 log = logging.getLogger(__name__)
@@ -48,8 +48,24 @@ def revision_warning(index_revision: str | None) -> str | None:
     )
 
 
+def model_home() -> Path:
+    # Eigener Ordner statt Hub-Cache: Dort sind die Dateien Symlinks in blobs/, und onnxruntime 1.24 lehnt
+    # externe Daten ab, deren aufgelöster Pfad aus dem Modellordner führt.
+    return Path(constants.HF_HOME) / "bge-m3" / REVISION
+
+
 def model_dir(local_only: bool = False) -> Path:
-    return Path(snapshot_download(MODEL, revision=REVISION, allow_patterns=list(FILES), local_files_only=local_only))
+    """Ordner mit echten Dateien. local_only prüft nur das Dateisystem, ohne Hub und Netz."""
+    folder = model_home()
+    if not local_only:
+        snapshot_download(MODEL, revision=REVISION, allow_patterns=list(FILES), local_dir=folder)
+    missing = [name for name in FILES if not (folder / name).is_file()]
+    if missing:
+        raise FileNotFoundError(f"{', '.join(missing)} fehlt in {folder}")
+    linked = [name for name in FILES if (folder / name).is_symlink()]
+    if linked:
+        raise FileNotFoundError(f"{', '.join(linked)} in {folder} ist ein Symlink, onnxruntime braucht echte Dateien")
+    return folder
 
 
 def verify(folder: Path) -> None:
@@ -140,12 +156,12 @@ def embed(texts: list[str]) -> np.ndarray:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="nur prüfen, ob die Revision im Cache liegt")
+    parser.add_argument("--check", action="store_true", help="nur prüfen, ob die Dateien der Revision vorliegen")
     args = parser.parse_args()
     try:
         folder = model_dir(local_only=args.check)
     except Exception as error:
-        raise SystemExit(f"bge-m3 {REVISION[:7]} fehlt im Cache: {error}") from error
+        raise SystemExit(f"bge-m3 {REVISION[:7]} fehlt: {error}") from error
     if not args.check:
         verify(folder)
     print(f"bge-m3 {REVISION[:7]} liegt in {folder}")

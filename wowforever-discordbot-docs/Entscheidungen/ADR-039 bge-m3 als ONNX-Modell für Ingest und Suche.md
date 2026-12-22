@@ -44,5 +44,6 @@ Die zehn besten Chunks pro Frage waren auf allen Wegen dieselben. Durchsatz: Tor
 - Wissens-Dump und Code gehören zusammen und werden direkt nacheinander eingespielt, siehe `DEPLOY.md`.
 - Die Modelltests brauchen bge-m3 im Cache, die CI überspringt sie. Dort prüfen Tests mit einer Attrappe der Session Pooling, Reihenfolge und Auffüllen.
 - Die alten Torch-Gewichte bleiben im Volume, bis jemand sie von Hand entfernt.
+- Nachtrag: Der Hub-Cache brach auf dem Server das Laden ab, das Modell liegt seit [[ADR-040 Modell als echte Dateien statt Hub-Cache]] als echte Dateien in einem eigenen Ordner.
 
 Code: `src/wowbot/encoder.py`, `src/wowbot/ingest/reembed.py`, `scripts/fetch_model.sh`, Tests in `tests/test_encoder.py`, `tests/test_reembed.py`, `tests/test_deploy_scripts.py`

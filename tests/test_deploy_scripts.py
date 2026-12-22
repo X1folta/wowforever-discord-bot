@@ -24,6 +24,13 @@ def test_fetch_model_downloads_without_touching_the_running_bot():
     assert "--check" not in text and "up -d" not in text and "restart" not in text
 
 
+def test_fetch_model_local_uses_the_venv_and_no_docker():
+    text = (SCRIPTS / "fetch_model.sh").read_text(encoding="utf-8")
+    local = text[text.index('"--local"'):text.index("exit 0")]
+    assert '"$python" -m wowbot.encoder' in local and "docker" not in local
+    assert local.index("PYTHON") < local.index("VIRTUAL_ENV") < local.index(".venv/Scripts/python.exe")
+
+
 def test_knowledge_dump_and_update_carry_the_same_tables_with_source_versions():
     dump = (SCRIPTS / "db_dump.sh").read_text(encoding="utf-8")
     dumped = set(re.findall(r"-t (\w+)", re.search(r"^  wissen\) args=\((.*)\) ;;$", dump, re.M).group(1)))
