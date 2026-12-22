@@ -31,6 +31,7 @@ from wowbot.sql_tools import (
     check_category_filters,
     check_zone_filters,
     columns_hint,
+    filters_column,
     uses_column,
     uses_table,
 )
@@ -422,7 +423,8 @@ def format_notes(
     notes = []
     if lang == "de" and any(hit.mixed_de for hit in used):
         notes.append(MIXED_NOTICE)
-    if sql and uses_column(sql, "zone"):
+    # Nur gefiltert oder gruppiert hängt das Ergebnis an den Zonen, eine Zone in der Ausgabe allein nicht.
+    if sql and filters_column(sql, "zone"):
         notes.append(SQL_NOTICE[lang])
     if sql and uses_column(sql, "money_copper"):
         notes.append(MONEY_NOTICE[lang])

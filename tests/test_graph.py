@@ -626,6 +626,17 @@ def test_sql_source_says_whether_the_result_is_complete():
     assert "Obergrenze erreicht" in many
 
 
+def test_zone_notice_only_when_the_result_depends_on_zones():
+    from wowbot.graph import SQL_NOTICE, format_notes
+    # real-15: zone stand nur in der Ausgabe, der Hinweis passte nicht.
+    selected = "SELECT name_de, zone, money_copper FROM quests WHERE money_copper IS NOT NULL ORDER BY money_copper DESC"
+    assert SQL_NOTICE["de"] not in format_notes([], [], "de", False, selected)
+    for sql in ("SELECT count(*) FROM quests WHERE zone = 'Westfall'",
+                "SELECT zone, count(*) FROM quests GROUP BY zone",
+                "SELECT n.name_de FROM npcs n JOIN quests q ON q.zone = n.zone"):
+        assert SQL_NOTICE["de"] in format_notes([], [], "de", False, sql)
+
+
 def test_classic_and_recipe_views_get_their_notice():
     from wowbot.graph import CLASSIC_NOTICE, RECIPE_NOTICE, format_notes
     notes = format_notes([], [], "de", False, "SELECT spell_name_de FROM trainer_spells")
