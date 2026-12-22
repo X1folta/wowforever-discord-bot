@@ -20,7 +20,7 @@ Discord-Bot, der Fragen zu World of Warcraft: Forever auf Deutsch und Englisch a
 ## Dateien
 **Ingest:** [[questiedb_export.lua]], [[export_questiedb.sh]], [[documents.py]], [[run.py]], [[facts.py]], [[wiki_links.py]], [[areas.py]], [[wiki_text.py]], [[client_world.py]], [[client_factions.py]], [[ingest-graph.py]], [[versions.py]], [[reembed.py]], [[local_update.sh]]
 
-**Abfrage:** [[graph.py]], [[corrections.py]], [[commands.py]], [[places.py]], [[retrieval.py]], [[sql_tools.py]], [[llm.py]], [[links.py]], [[cards.py]], [[provenance.py]], [[encoder.py]], [[names.py]]
+**Abfrage:** [[graph.py]], [[corrections.py]], [[commands.py]], [[places.py]], [[retrieval.py]], [[sql_tools.py]], [[llm.py]], [[links.py]], [[cards.py]], [[provenance.py]], [[encoder.py]], [[items.py]], [[names.py]]
 
 **Wissensgraph:** [[kg.py]], [[kg_queries.py]], [[factions.py]], [[mcp_server.py]]
 

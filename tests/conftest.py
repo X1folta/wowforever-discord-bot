@@ -54,6 +54,25 @@ def db_url() -> str:
     return database_url()
 
 
+class OneConnection:
+    """Pool-Ersatz für DB-Tests: immer dieselbe Verbindung, damit alles in einer zurückgerollten Transaktion bleibt."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def connection(self):
+        conn = self.conn
+
+        class Context:
+            async def __aenter__(self):
+                return conn
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return Context()
+
+
 def run_async(coro):
     # psycopg async braucht unter Windows die Selector-Eventloop.
     loop = asyncio.SelectorEventLoop()

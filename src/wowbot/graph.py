@@ -77,7 +77,8 @@ Beantworte die Frage nicht."""
 SQL_SYSTEM = f"""Du schreibst genau ein SELECT für PostgreSQL gegen diese Views:
 {SCHEMA_DESCRIPTION}
 Regeln:
-- Namen liegen in name_en und name_de, prüfe beide mit ILIKE.
+- Namen liegen in name_en und name_de, prüfe beide mit ILIKE. Steht eine Zeile "Gegenstände aus der
+  Frage" da, nimm für name_en genau diese englischen Namen und übersetze nicht selbst.
 - Filtere zone nur mit den Werten aus "Erlaubte Zonen", exakt so geschrieben. Fehlt diese Zeile,
   filtere nicht nach zone. Teilgebiete kommen in den Views nicht vor, suche sie auch nicht in Namen.
 - level ist die Stufe der Quest, required_level die Mindeststufe zum Annehmen. Das Maximallevel
@@ -322,6 +323,10 @@ class Corrections(Protocol):
     async def relevant(self, queries: list[str], lang: str) -> list[Hit]: ...
 
 
+class ItemNames(Protocol):
+    async def translations(self, text: str) -> list[tuple[str, str]]: ...
+
+
 class GraphRunnerProtocol(Protocol):
     async def run(self, query: GraphQuery, zones: list[str]) -> GraphResult: ...
 
@@ -523,6 +528,7 @@ def build_graph(
     corrections: Corrections,
     top_k: int,
     kg: "GraphRunnerProtocol | None" = None,
+    items: ItemNames | None = None,
 ):
     async def analyze(state: QueryState) -> QueryState:
         result = await llm.complete(ANALYZE_SYSTEM, state["question"], QuestionAnalysis)
@@ -572,6 +578,9 @@ def build_graph(
         base = f"Frage: {state['question']}"
         if zones:
             base += f"\nErlaubte Zonen: {', '.join(zones)}"
+        names = await items.translations(state["question"]) if items is not None else []
+        if names:
+            base += f"\nGegenstände aus der Frage mit englischem Namen: {'; '.join(f'{de} = {en}' for de, en in names)}"
         parts = state["part_names"]
         if parts:
             base += f"\nTeilgebiete der erlaubten Zonen, kommen in den Views nicht vor: {', '.join(parts)}"

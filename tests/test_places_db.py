@@ -3,7 +3,7 @@
 import psycopg
 import pytest
 
-from conftest import database_url, run_async
+from conftest import OneConnection, database_url, run_async
 from wowbot.places import PlaceResolver, choose_prefix
 
 pytestmark = pytest.mark.db
@@ -13,23 +13,6 @@ ZONES = [(990001, "Quellmark"), (990002, "Nebelhain")]
 AREAS = [(990001, "Quellmark", None, 0), (990002, "Nebelhain", None, 0),
          (990011, "Quellwind Refuge", "Quellwindzuflucht", 990001), (990012, "Quellwing Hold", None, 990001),
          (990013, "Zwielicht Nord", None, 990001), (990014, "Zwielicht Sued", None, 990002)]
-
-
-class OneConnection:
-    def __init__(self, conn):
-        self.conn = conn
-
-    def connection(self):
-        conn = self.conn
-
-        class Context:
-            async def __aenter__(self):
-                return conn
-
-            async def __aexit__(self, *exc):
-                return False
-
-        return Context()
 
 
 def resolve(*places):

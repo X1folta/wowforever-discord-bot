@@ -678,3 +678,37 @@ def test_refusal_wins_over_confidence():
     assert "Unklar" not in result["answer"] and LOW_CONFIDENCE_PLAIN["de"] not in result["answer"]
     result = run(FakeLLM("de", _unsure("Unklar.", answerable=False)), [hit()])
     assert not result["answered"] and "Unklar" not in result["answer"]
+
+
+class FakeItems:
+    def __init__(self, names):
+        self.names = names
+        self.texts = []
+
+    async def translations(self, text):
+        self.texts.append(text)
+        return self.names
+
+
+def test_sql_prompt_gets_the_english_names_of_german_items():
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql")
+    items = FakeItems([("Helm der Macht", "Helm of Might")])
+    graph = build_graph(llm, FakeSearcher([]), FakeLinker(), FakeCarder(), FakeSql([[{"armor": 608}]]), FakePlaces(),
+                        FakeCorrections(), 8, items=items)
+    asyncio.run(graph.ainvoke({"question": "Welche Werte hat der Helm der Macht?"}))
+    assert items.texts == ["Welche Werte hat der Helm der Macht?"]
+    assert "Gegenstände aus der Frage mit englischem Namen: Helm der Macht = Helm of Might" in llm.prompts[1]
+
+
+def test_sql_prompt_without_known_items_has_no_name_line():
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql")
+    graph = build_graph(llm, FakeSearcher([]), FakeLinker(), FakeCarder(), FakeSql([[{"count": 1}]]), FakePlaces(),
+                        FakeCorrections(), 8, items=FakeItems([]))
+    asyncio.run(graph.ainvoke({"question": "Wie viele Quests?"}))
+    assert "Gegenstände aus der Frage" not in llm.prompts[1]
+
+
+def test_sql_rules_forbid_own_translations_of_known_items():
+    from wowbot.graph import SQL_SYSTEM
+    rules = " ".join(SQL_SYSTEM.split())
+    assert 'Steht eine Zeile "Gegenstände aus der Frage" da, nimm für name_en genau diese englischen Namen' in rules

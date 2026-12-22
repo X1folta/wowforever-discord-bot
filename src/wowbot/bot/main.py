@@ -173,9 +173,9 @@ class WowBot(discord.Client):
             corrections,
             self.settings.retrieval_top_k,
         )
-        self.graph = build_graph(*parts, kg=GraphRunner(self.pool))
+        self.graph = build_graph(*parts, kg=GraphRunner(self.pool), items=self.items)
         # Das Goldset eines Graph-Updates liest zuerst den Schattengraphen bot_next (ADR-036).
-        self.shadow_graph = build_graph(*parts, kg=GraphRunner(self.pool, search_path=SHADOW_PATH))
+        self.shadow_graph = build_graph(*parts, kg=GraphRunner(self.pool, search_path=SHADOW_PATH), items=self.items)
         self.graph_updates = UpdateStore(self.settings.database_url)
         # Knöpfe der Graph-Updates haben keine Frist und tragen die Lauf-ID wie beim Verwalter.
         self.add_dynamic_items(UpdateButton)
