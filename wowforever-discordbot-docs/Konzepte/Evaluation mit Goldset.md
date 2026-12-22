@@ -36,6 +36,8 @@ tags:
 
 **Version 5, Branch fix/small-fixes:** graph-01 verlangt den Zonennamen ungebeugt („Verwüstete Lande“) und verbietet „Verwüsteten Landen“. pack-15 fragt nach dem Hyjalbär (Hyjal Bear, NPC 244525), einem Forever-Tier ohne `tameable` mit eindeutigem Namen. Der zuerst gewählte Eisklauenbär taugte nicht, ihn gibt es auch als zähmbares Classic-Tier in Dun Morogh: Die Antwort darf ihn nicht zähmbar nennen, Absage erlaubt.
 
+**Stand 2026-12-22, Version 5:** Lauf auf main nach dem Merge von fix/small-fixes. 81 von 86 Fragen bestanden, im Schnitt rund 3,2 Sekunden, rund 10,5 Cent für den ganzen Lauf. Der Lauf ist die Baseline `eval/baselines/baseline_v5_20261222T135311Z.json`. Gegenüber Version 4 bestehen von 85 gemeinsamen Fällen weiterhin 80: real-15 und wiki-06 jetzt, wiki-07 und pack-13 nicht mehr. wiki-07 wechselte schon früher, pack-13 schrieb „100 Prozent“ statt „100 %“.
+
 **Versionen:** Jede Änderung an Fällen oder Prüfregeln erhöht `GOLDSET_VERSION`. Läufe verschiedener Versionen vergleicht `compare.py` mit Warnung. Liegt ein Rückschritt nahe, läuft derselbe Goldset mit dem vorherigen Commit in einem separaten Worktree auf derselben Datenbank, um Daten- und Codeänderung zu trennen, siehe [[ADR-014 Goldset-Prüfungen mit Alternativen]].
 
 **Graph-Updates:** Vor der Freigabe eines neuen Graphen laufen nur die Graph-Fälle im Bot gegen den Schattengraphen, mit Kostengrenzen pro Lauf und Monat, siehe [[ADR-036 Goldset vor der Freigabe eines Graph-Updates]].
