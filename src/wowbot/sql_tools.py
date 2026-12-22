@@ -166,7 +166,11 @@ def check_zone_filters(sql: str, allowed: list[str]) -> None:
 
 
 # Gattungswörter stehen selten im Itemnamen, ein Filter darauf verliert Treffer wie Aquamarin.
-CATEGORY_WORDS = frozenset({"gem", "edelstein", "ore", "erz", "kraut", "herb", "stoff", "cloth"})
+# Einzahl und Mehrzahl, verglichen wird das ganze Muster ohne %.
+CATEGORY_WORDS = frozenset({
+    "gem", "gems", "edelstein", "edelsteine", "ore", "ores", "erz", "erze", "kraut", "kräuter", "herb", "herbs",
+    "stoff", "stoffe", "cloth", "cloths",
+})
 
 
 def check_category_filters(sql: str) -> None:
