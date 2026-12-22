@@ -35,7 +35,7 @@ tags:
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
 
 ## Datenbanktests
-Mit `@pytest.mark.db` markiert, laufen gegen die lokale Datenbank aus `DATABASE_URL`: `test_kg_queries_db.py`, `test_sql_tools_db.py`, `test_mcp_server_db.py`, `test_graph_update_db.py`. Sie prüfen SQL, das nur Postgres ausführen kann, etwa rekursive Ketten, die Leserolle und jede erlaubte Funktion im Text-to-SQL. Die View `object_spawns` läuft als temporäre View aus `schema.sql`, damit der Test vor dem Einspielen des Schemas funktioniert. Temporäre Tabellen verdecken die echten, jede Transaktion wird zurückgerollt. `test_graph_update_db.py` legt für Tausch, Prüfung und Rücknahme eigene Schemas an, statt `public` zu nutzen. Ohne Datenbank überspringt `tests/conftest.py` sie mit einem Hinweis.
+Mit `@pytest.mark.db` markiert, laufen gegen die lokale Datenbank aus `DATABASE_URL`: `test_kg_queries_db.py`, `test_sql_tools_db.py`, `test_mcp_server_db.py`, `test_graph_update_db.py`, `test_places_db.py` (Ortsauflösung mit eigenen Zonen und Gebieten). Sie prüfen SQL, das nur Postgres ausführen kann, etwa rekursive Ketten, die Leserolle und jede erlaubte Funktion im Text-to-SQL. Die View `object_spawns` läuft als temporäre View aus `schema.sql`, damit der Test vor dem Einspielen des Schemas funktioniert. Temporäre Tabellen verdecken die echten, jede Transaktion wird zurückgerollt. `test_graph_update_db.py` legt für Tausch, Prüfung und Rücknahme eigene Schemas an, statt `public` zu nutzen. Ohne Datenbank überspringt `tests/conftest.py` sie mit einem Hinweis.
 
 ```bash
 pytest -m db          # nur Datenbanktests
