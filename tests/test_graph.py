@@ -341,6 +341,20 @@ def test_answer_prompt_names_required_level_and_item_level():
     assert "Effekte" in rules and "nicht bewertet" in rules
 
 
+def test_answer_prompt_keeps_zone_names_uninflected():
+    from wowbot.graph import ANSWER_SYSTEM
+    rules = " ".join(ANSWER_SYSTEM.split())
+    assert "Zonennamen beugst du nie" in rules and "„Zone: Verwüstete Lande“" in rules
+    assert "„- Verwüstete Lande: …“" in rules and "nie „in den Verwüsteten Landen“" in rules
+
+
+def test_farm_answers_start_without_a_zone_name():
+    # Im Goldset beugte das Modell den Namen sonst im Einleitungssatz, die Liste blieb korrekt.
+    from wowbot.graph import SOURCES_HEADER
+    assert "„**Teufelsstoff** farmst du hier:“" in SOURCES_HEADER
+    assert "Kein Einleitungssatz mit einem Zonennamen" in SOURCES_HEADER
+
+
 def test_both_route_combines_rows_and_search():
     sql = FakeSql([[{"count": 3}]])
     llm = FakeLLM("de", answer(ids=(SQL_SOURCE, "quest:2")), route="both")

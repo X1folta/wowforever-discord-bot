@@ -13,7 +13,7 @@ from wowbot.followup import rewrite_followup
 log = logging.getLogger(__name__)
 
 # Bei jeder Änderung an Fällen oder Prüfregeln erhöhen, ältere Läufe behalten ihre Version.
-GOLDSET_VERSION = 4
+GOLDSET_VERSION = 5
 
 
 def ratio(values: list[bool]) -> float | None:
