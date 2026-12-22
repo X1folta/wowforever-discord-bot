@@ -10,6 +10,7 @@ from wowbot.bot.graph_review import (
     format_status,
     review_pending,
     status_command,
+    with_decision,
 )
 from wowbot.goldset import GoldsetResult
 from wowbot.graph_update import Status, TransitionError, versions_from_manifest
@@ -91,6 +92,60 @@ def test_admin_decisions(verb, call, undo, words):
     store = FakeStore()
     reply = asyncio.run(decide(store, verb, 12, 7, True, "Tank Toni"))
     assert store.calls == [(call, 12, 7)] and reply.undo is undo and words in reply.text and not reply.ephemeral
+
+
+class FakeInteraction:
+    """Klick eines Admins auf einen Knopf unter dem Bericht, mit dem, was callback braucht."""
+
+    def __init__(self, store, content, admin=True):
+        self.client = MagicMock(graph_updates=store)
+        self.user = MagicMock(id=7, display_name="Tank Toni")
+        self.permissions = MagicMock(administrator=admin)
+        self.message = MagicMock(content=content)
+        self.response = MagicMock(defer=AsyncMock())
+        self.followup = MagicMock(send=AsyncMock())
+        self.edits = []
+
+    async def edit_original_response(self, **kwargs):
+        self.edits.append(kwargs)
+
+
+def click(verb, content, store=None, admin=True):
+    interaction = FakeInteraction(store or FakeStore(), content, admin)
+
+    async def go():
+        await UpdateButton(verb, 2).callback(interaction)
+
+    asyncio.run(go())
+    return interaction
+
+
+def test_approval_edits_the_report_and_offers_undo():
+    interaction = click("ok", "**Graph-Update #2** `kg.dump`\nQuellen:")
+    edit, = interaction.edits
+    assert edit["content"] == "**Graph-Update #2** `kg.dump`\nQuellen:\n\n**Graph-Update #2: Freigegeben von Tank Toni, der neue Graph ist aktiv.**"
+    assert [item.custom_id for item in edit["view"].children] == ["kgupdate:undo:2"]
+    interaction.response.defer.assert_awaited_once()
+
+
+def test_long_report_keeps_its_heading_and_the_decision():
+    report = "**Graph-Update #2** `kg.dump`\n" + "\n".join(f"- Zeile {i}: " + "x" * 40 for i in range(80))
+    content = click("ok", report).edits[0]["content"]
+    assert len(content) <= 2000
+    assert content.startswith("**Graph-Update #2** `kg.dump`") and "\n…\n" in content
+    assert content.endswith("**Graph-Update #2: Freigegeben von Tank Toni, der neue Graph ist aktiv.**")
+
+
+def test_non_admin_click_leaves_the_report_alone():
+    interaction = click("ok", "**Graph-Update #2**", admin=False)
+    assert interaction.edits == [] and interaction.followup.send.await_count == 1
+
+
+def test_with_decision_cuts_the_middle_only_when_needed():
+    assert with_decision("Kopf", "ok") == "Kopf\n\n**ok**"
+    cut = with_decision("K" * 1000 + "M" * 1000 + "E" * 1000, "ok")
+    assert len(cut) == 2000 and cut.startswith("K" * 900) and cut.endswith("E\n\n**ok**")
+    assert "M" not in cut[:900]
 
 
 def test_failed_swap_keeps_the_old_graph():
