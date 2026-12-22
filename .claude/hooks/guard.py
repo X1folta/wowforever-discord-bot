@@ -16,11 +16,42 @@ COMPOSE_CHANGE = re.compile(
 DOCKER_CHANGE = re.compile(rf"\bdocker{OPTIONS}\s+(run|start|stop|restart|kill|rm|build|create)\b")
 SEPARATORS = re.compile(r"&&|\|\||[;|\n]")
 SHELL_TOOLS = {"Bash", "PowerShell"}
+# <<EOF, <<-EOF, <<'EOF', <<"EOF", aber kein Here-String <<<.
+HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][\w-]*)\2(?!<)")
+# Ein Heredoc für diese Programme ist Code, sein Inhalt wird weiter geprüft.
+INTERPRETERS = {"bash", "sh", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "cmd", "python", "py", "node",
+                "perl", "ruby", "ssh", "source", "eval", "xargs"}
+
+
+def _runs_code(prefix: str) -> bool:
+    words = re.findall(r"[^\s'\"]+", SEPARATORS.split(prefix)[-1])
+    names = (re.split(r"[\\/]", word)[-1].lower().removesuffix(".exe").rstrip("0123456789.") for word in words)
+    return any(name in INTERPRETERS for name in names)
+
+
+def without_data_heredocs(command: str) -> str:
+    """Entfernt den Inhalt von Heredocs, die nur Daten sind, etwa cat > datei <<EOF. Die Zeile mit << bleibt."""
+    lines, kept, i = command.split("\n"), [], 0
+    while i < len(lines):
+        line = lines[i]
+        kept.append(line)
+        i += 1
+        for match in HEREDOC.finditer(line):
+            tag, tabs = match.group(3), match.group(1) == "-"
+            body = []
+            # Ohne Endmarke liest auch die Shell bis zum Ende.
+            while i < len(lines) and (lines[i].lstrip("\t") if tabs else lines[i]) != tag:
+                body.append(lines[i])
+                i += 1
+            i += 1
+            if _runs_code(line[:match.start()]):
+                kept += body
+    return "\n".join(kept)
 
 
 def decide(command: str) -> tuple[str, str] | None:
     """Gibt (Entscheidung, Grund) zurück oder None, wenn der Befehl frei ist."""
-    for part in SEPARATORS.split(command):
+    for part in SEPARATORS.split(without_data_heredocs(command)):
         if match := GIT_WRITE.search(part):
             return "deny", f"git {match.group(1)} macht nur der Nutzer selbst. Bereite die Änderungen vor und nenne ihm den Befehl."
         if match := COMPOSE_CHANGE.search(part) or DOCKER_CHANGE.search(part):

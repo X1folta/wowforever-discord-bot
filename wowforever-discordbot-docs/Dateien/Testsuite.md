@@ -32,6 +32,7 @@ tags:
 | `test_reembed.py` | Revisionsprüfung vor dem Ingest, Neueinbettung pro Schlüssel, alle Tabellen mit Vektoren, Entitäten-Ingest über den Encoder |
 | `test_deploy_scripts.py` | Modellprüfung vor dem Neustart in `deploy.sh`, `fetch_model.sh` ohne Eingriff in den laufenden Bot und mit `--local` ohne Docker, gleiche Tabellen in Wissens-Dump und Einspielen, Wahl des Interpreters in `local_update.sh` |
 | `test_items.py` | Itemnamen nur als ganze Wörter, ohne Apostroph-Unterschiede |
+| `test_claude_hooks.py` | Commits und Pushes abgelehnt, Docker-Änderungen mit Rückfrage, lesende Befehle frei, Daten-Heredocs frei, Heredocs für Shell und Python weiter geprüft |
 | `test_versions.py` | Hash der CSVs unabhängig von der Reihenfolge, jeder Client-Abruf landet im Hash |
 | weitere | Agent-Läufe mit Spur, Verwalter, Hooks, Rollen, Loader, Goldset-Auswertung |
 

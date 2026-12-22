@@ -17,6 +17,7 @@ tags:
 
 **Grenzen:**
 - Der Hook erkennt Befehlsmuster, keine Absicht. Ein Skript, das intern committet, sieht er nicht. Die Memory-Regel bleibt deshalb bestehen.
-- Er versteht kein Shell-Quoting. Ein Heredoc, der den Befehl nur als Text erwähnt, wird ebenfalls abgelehnt. Das ist gewollt, sonst käme ein in Anführungszeichen verpackter Befehl durch. Dateien schreibt der Agent deshalb mit dem Write-Werkzeug statt per Shell.
+- Er versteht kein Shell-Quoting. Ein in Anführungszeichen verpackter Befehl wird abgelehnt, auch in `echo` oder einem Here-String `<<<`. Das ist gewollt, sonst käme er etwa über `bash -c` durch.
+- Nachtrag 22.12.2026: Heredocs, die nur Daten sind, etwa `cat > datei <<EOF`, blockierten harmlose Dateiinhalte. `without_data_heredocs` entfernt ihren Inhalt vor der Prüfung, die Zeile mit `<<` und alles nach der Endmarke bleiben geprüft. Füttert der Heredoc eine Shell, Python, ssh oder ein anderes Programm aus `INTERPRETERS`, bleibt der Inhalt geprüft, denn dort ist er Code.
 
 Code: `.claude/settings.json`, `.claude/hooks/guard.py`, `.claude/skills/goldset/SKILL.md`, `eval/compare.py`
