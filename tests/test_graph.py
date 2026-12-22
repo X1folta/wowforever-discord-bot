@@ -355,6 +355,13 @@ def test_farm_answers_start_without_a_zone_name():
     assert "Kein Einleitungssatz mit einem Zonennamen" in SOURCES_HEADER
 
 
+def test_answer_prompt_calls_animals_tameable_only_with_data():
+    from wowbot.graph import ANSWER_SYSTEM
+    rules = " ".join(ANSWER_SYSTEM.split())
+    assert "Ein Tier nennst du nur zähmbar, wenn tameable im Ergebnis true ist" in rules
+    assert "Zähmbarkeit nicht in meinen Daten steht" in rules and "nie aus Familie, Name oder Tierart ab" in rules
+
+
 def test_both_route_combines_rows_and_search():
     sql = FakeSql([[{"count": 3}]])
     llm = FakeLLM("de", answer(ids=(SQL_SOURCE, "quest:2")), route="both")
