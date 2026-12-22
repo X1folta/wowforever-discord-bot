@@ -25,9 +25,9 @@ class FakeRunStore:
     async def spent_since(self, user_id, since):
         return sum(cost for user, created, cost in self.spent if user == user_id and created >= since)
 
-    async def rejections_since(self, user_id, since):
-        # Abgelehnte Runs gelten als jetzt erzeugt, wie mit DEFAULT now() in Postgres.
-        return sum(1 for run in self.runs if run.status == "rejected" and run.requested_by == user_id)
+    async def budget_refusals_since(self, user_id, since):
+        # Budget-Absagen gelten als jetzt erzeugt, wie mit DEFAULT now() in Postgres.
+        return sum(1 for run in self.runs if run.status == "over_budget" and run.requested_by == user_id)
 
     async def record(self, run):
         self.runs.append(run)
@@ -140,7 +140,7 @@ def test_budget_blocks_before_llm():
     outcome = ask(llm, store, budget=0.5)
     assert llm.calls == []
     assert outcome.state is None and outcome.message == BUDGET_TEXT
-    assert [run.status for run in store.runs] == ["rejected"]
+    assert [run.status for run in store.runs] == ["over_budget"]
     assert store.runs[0].cost_usd == 0
 
 
@@ -152,7 +152,7 @@ def test_budget_refusal_only_once_per_day_in_threads():
     assert first.message == BUDGET_TEXT
     assert second.message is None and second.state is None
     # Beide Anfragen stehen im Protokoll, das LLM lief nie.
-    assert [run.status for run in store.runs] == ["rejected", "rejected"] and llm.calls == []
+    assert [run.status for run in store.runs] == ["over_budget", "over_budget"] and llm.calls == []
     # Ausserhalb eines Threads kommt die Absage weiterhin.
     assert ask(llm, store).message == BUDGET_TEXT
 

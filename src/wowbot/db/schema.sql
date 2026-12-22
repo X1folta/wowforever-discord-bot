@@ -569,7 +569,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     kind          text NOT NULL CHECK (kind IN ('question', 'steward', 'system')),
     requested_by  bigint,
     approved_by   bigint,
-    status        text NOT NULL CHECK (status IN ('proposed', 'approved', 'rejected', 'expired', 'executed', 'failed', 'undone')),
+    status        text NOT NULL CHECK (status IN ('proposed', 'approved', 'rejected', 'expired', 'executed', 'failed', 'undone',
+                                                  'over_budget')),
     action        jsonb NOT NULL DEFAULT '{}',
     result        text,
     input_tokens  integer NOT NULL DEFAULT 0,
@@ -587,6 +588,18 @@ CREATE INDEX IF NOT EXISTS agent_runs_open ON agent_runs (created_at) WHERE stat
 ALTER TABLE answers ADD COLUMN IF NOT EXISTS run_id bigint REFERENCES agent_runs (id);
 -- Route, Graph-Muster und SQL mit Zeilenzahl pro Frage (graph.run_trace), ohne Discord-IDs.
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS trace jsonb;
+-- Budget-Absagen als eigener Status statt rejected, das bleibt dem Admin. Alte Absagen ziehen mit um.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'agent_runs'::regclass
+                   AND conname = 'agent_runs_status_check' AND pg_get_constraintdef(oid) LIKE '%over_budget%') THEN
+        ALTER TABLE agent_runs DROP CONSTRAINT IF EXISTS agent_runs_status_check;
+        ALTER TABLE agent_runs ADD CONSTRAINT agent_runs_status_check CHECK (status IN (
+            'proposed', 'approved', 'rejected', 'expired', 'executed', 'failed', 'undone', 'over_budget'));
+        UPDATE agent_runs SET status = 'over_budget' WHERE kind = 'question' AND status = 'rejected';
+    END IF;
+END
+$$;
 
 -- Wissensgraph (kg.py, ingest/graph.py). IDs aus den Spiel-IDs, etwa npc:10200, Herkunft pro Zeile.
 CREATE TABLE IF NOT EXISTS kg_nodes (
