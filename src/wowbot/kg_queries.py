@@ -27,7 +27,7 @@ MOBS_PER_ZONE = 3
 SINGLE_NPCS = 3
 # Farmzone: die ergiebigsten Mobs, bis sie zusammen so oft stehen. Darunter lohnt die Zone nicht.
 MIN_FARM_SPAWNS = 20
-# Liegen zwei Zonen näher beieinander, entscheiden die Spawns.
+# Zonen, die so nah an der letzten gezeigten liegen, kommen mit.
 FARM_TIE_SHARE = 0.05
 # Vorkommen wie Erzadern und Kräuter. Truhen liefern seltener und zählen nicht,
 # eine Zone braucht wie bei Farmzonen MIN_FARM_SPAWNS Spawnpunkte.
@@ -492,16 +492,8 @@ def _count_sources(result: GraphResult, sources: list[str]) -> None:
 
 
 def rank_zones(zones: list[dict]) -> list[dict]:
-    """Nach Stück pro 100 Kills. Liegt eine Zone weniger als FARM_TIE_SHARE unter der ersten ihrer Gruppe,
-    entscheiden die Spawns. Gruppen beginnen immer an einer festen Zone, damit sie nicht endlos wachsen."""
-    ordered = sorted(zones, key=lambda z: (-z["per_100_kills"], -z["spawns"], z["zone_id"]))
-    groups: list[list[dict]] = []
-    for zone in ordered:
-        if groups and zone["per_100_kills"] > groups[-1][0]["per_100_kills"] * (1 - FARM_TIE_SHARE):
-            groups[-1].append(zone)
-        else:
-            groups.append([zone])
-    return [zone for group in groups for zone in sorted(group, key=lambda z: (-z["spawns"], z["zone_id"]))]
+    """Streng nach Stück pro 100 Kills, die Spawns entscheiden nur bei gleichem Wert (ADR-028)."""
+    return sorted(zones, key=lambda z: (-z["per_100_kills"], -z["spawns"], z["zone_id"]))
 
 
 def with_close_zones(zones: list[dict], limit: int, key: str) -> list[dict]:

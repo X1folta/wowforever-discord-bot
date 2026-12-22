@@ -154,13 +154,19 @@ def test_farm_zones_ranked_per_100_kills():
     assert dict(fetch.calls)["farm_spots"]["faction"] == "horde"
 
 
-def test_close_zones_ranked_by_spawns():
-    # 79 und 78 liegen weniger als 5 % auseinander, die Zone mit mehr Spawns gewinnt. 60 liegt weiter weg.
-    rows = [farm_row("zone", "zone:17", "npc:1", 79.0, 22, per_100=79.0, set_spawns=22),
-            farm_row("zone", "zone:38", "npc:2", 78.0, 60, per_100=78.0, set_spawns=60),
+def test_close_zones_keep_the_yield_order():
+    # Mageweave: Hinterland 73,1 mit 27 Spawns stand hinter Teufelswald 70,5 mit 34.
+    rows = [farm_row("zone", "zone:361", "npc:1", 70.5, 34, per_100=70.5, set_spawns=34),
+            farm_row("zone", "zone:47", "npc:2", 73.1, 27, per_100=73.1, set_spawns=27),
             farm_row("zone", "zone:12", "npc:3", 60.0, 90, per_100=60.0, set_spawns=90)]
     zones = rank_zones(_zones(rows))
-    assert [z["zone_id"] for z in zones] == ["zone:38", "zone:17", "zone:12"]
+    assert [z["zone_id"] for z in zones] == ["zone:47", "zone:361", "zone:12"]
+
+
+def test_spawns_decide_only_an_exact_tie():
+    rows = [farm_row("zone", "zone:17", "npc:1", 79.0, 22, per_100=79.0, set_spawns=22),
+            farm_row("zone", "zone:38", "npc:2", 79.0, 60, per_100=79.0, set_spawns=60)]
+    assert [z["zone_id"] for z in rank_zones(_zones(rows))] == ["zone:38", "zone:17"]
 
 
 def test_gap_of_five_percent_keeps_the_yield_order():
@@ -169,12 +175,11 @@ def test_gap_of_five_percent_keeps_the_yield_order():
     assert [z["zone_id"] for z in rank_zones(_zones(rows))] == ["zone:40", "zone:17"]
 
 
-def test_ties_are_measured_from_the_first_zone_of_a_group():
-    # 100, 96, 92: 96 liegt nah an 100, 92 nicht mehr. Die Gruppe wächst nicht über 5 % hinaus.
+def test_more_spawns_never_lift_a_weaker_zone():
     rows = [farm_row("zone", "zone:1", "npc:1", 100.0, 20, per_100=100.0, set_spawns=20),
             farm_row("zone", "zone:2", "npc:2", 96.0, 30, per_100=96.0, set_spawns=30),
             farm_row("zone", "zone:3", "npc:3", 92.0, 40, per_100=92.0, set_spawns=40)]
-    assert [z["zone_id"] for z in rank_zones(_zones(rows))] == ["zone:2", "zone:1", "zone:3"]
+    assert [z["zone_id"] for z in rank_zones(_zones(rows))] == ["zone:1", "zone:2", "zone:3"]
 
 
 def test_only_top_zones_and_mobs_count_as_sources():

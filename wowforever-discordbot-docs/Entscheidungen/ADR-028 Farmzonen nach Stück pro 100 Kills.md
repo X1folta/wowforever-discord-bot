@@ -26,6 +26,8 @@ tags:
 
 **Folgen:** Kleine Zonen mit starken Mobs kommen nach vorn, grosse Zonen mit vielen schwachen Mobs fallen zurück. graph-02 im Goldset erwartet für die Horde jetzt den Silberwald statt des Brachlands.
 
+**Nachtrag 22.12.2026:** Die Gleichstandsregel ist entfallen. Bei Mageweave stand Teufelswald mit 70,5 vor dem Hinterland mit 73,1, weil es 34 statt 27 Spawns hatte, und Blasted Lands mit 74,9 vor der Searing Gorge mit 77,2. Auf die Frage nach dem Rang einer Zone passte die Liste dann nicht zu den Zahlen daneben. Jetzt gilt streng absteigend nach `per_100_kills`, die Spawns entscheiden nur bei gleichem Wert. Der Kopftext verlangt die Zonen in dieser Reihenfolge mit ihrem Wert. `with_close_zones` bleibt: Zonen, die weniger als 5 % von der dritten abweichen, kommen mit.
+
 **Grenzen:**
 - Keine Dichte: Zonengrössen in Yards fehlen in der Datenbank.
 - Respawn-Zeiten und Wege zwischen den Spawns zählen nicht.

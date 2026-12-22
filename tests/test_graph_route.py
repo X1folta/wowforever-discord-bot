@@ -227,7 +227,8 @@ def test_sources_header_explains_the_farm_figure_and_levels():
     assert "per_100_kills" in header and "expected_per_round" not in header
     assert ("Die Zahl sagt, wie viele Stück du im Schnitt pro 100 Kills an diesen Mobs bekommst. Zonen, in denen "
             "sie zusammen seltener als 20-mal stehen, zählen nicht.") in header
-    assert "mob_levels" in header and "weniger als 5 %" in header
+    assert "mob_levels" in header and "weniger als 5 %" not in header
+    assert "in dieser Reihenfolge, jede mit ihrem Wert per_100_kills" in header
 
 
 def test_sources_header_names_spawn_points():
@@ -243,3 +244,9 @@ def test_existing_routes_unchanged():
         rows = [{"quest_id": 2, "name_en": "x"}]
         run(GraphLLM(route=route, graph=None, ids=("quest:2",)), kg, hits=[hit()], sql=FakeSql([rows, rows, rows]))
     assert kg.calls == []
+
+
+def test_empty_farm_zones_are_no_refusal():
+    # Erze haben nur gather_zones, die Pflicht zur Zonenliste führte sonst zu Absagen.
+    from wowbot.graph import SOURCES_HEADER
+    assert "Ist farm_zones leer, etwa bei Erzen, ist das keine Absage" in SOURCES_HEADER
