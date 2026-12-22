@@ -6,7 +6,7 @@ Der Bot läuft in Docker. Er baut nur ausgehende Verbindungen auf und braucht ke
 
 | Ressource | Mindestens | Warum |
 |---|---|---|
-| RAM | 4 GB | Bot rund 800 MB, Datenbank rund 200 MB, Rest als Cache für den Suchindex |
+| RAM | 4 GB | Bot gemessen 1,75 GB, vor allem das Modell bge-m3, Datenbank rund 200 MB, Rest als Cache für den Suchindex |
 | Platte | 40 GB | Rund 9 GB belegt, dazu Platz für Updates und Sicherungen |
 | Betriebssystem | Debian 12 oder 13, Ubuntu 24.04, x86_64 | Lokal nur auf x86_64 getestet |
 
@@ -314,6 +314,12 @@ adduser --disabled-password --gecos "" <benutzer>
 
 ```bash
 usermod -aG docker <benutzer> && chown -R <benutzer>:<benutzer> /opt/wowbot
+```
+
+Danach gehört `/opt/wowbot` nicht mehr root. Git bricht dann jeden Befehl von root in diesem Ordner ab („detected dubious ownership“), etwa `git pull` für ein Update von Hand. Einmal als root erlauben:
+
+```bash
+git config --global --add safe.directory /opt/wowbot
 ```
 
 Der Klon nutzte bisher den Deploy-Key von root. Ist das Repo öffentlich, holt der neue Benutzer per HTTPS ohne Schlüssel:

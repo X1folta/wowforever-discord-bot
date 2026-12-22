@@ -38,7 +38,7 @@ Eingebettet wird immer auf dem PC mit GPU, der Server bekommt nur das Ergebnis. 
 Nach dem Einspielen führt `db_update_knowledge.sh` `VACUUM (ANALYZE)` auf den ausgetauschten Tabellen aus und gibt die Dauer aus, beim Graphen geschieht das nach der Freigabe. Das setzt Statistiken, Hint-Bits und die Sichtbarkeitskarte, bevor der Bot Anfragen bekommt. VACUUM geht nicht in einer Transaktion und läuft deshalb als eigener Aufruf. Anlass: Nach dem ersten Deploy des Graphen lief die erste Frage zweimal ins Zeitlimit von 3 Sekunden, siehe [[Fehler und Lehren]].
 
 ## CI und Deployment über GitHub
-[[ci.yml]] prüft jeden Push und Pull Request: Tests, DB-Tests gegen ein leeres Schema mit Mindestdaten und den Image-Build. [[deploy.yml]] deployt von Hand, nur `main` nach grüner CI und nach Bestätigung im Environment `production`. Auf dem Server darf der Schlüssel nur [[ci_deploy.sh]] starten. Begründung: [[ADR-038 CI und manuelles Deployment mit GitHub Actions]].
+[[ci.yml]] prüft jeden Push und Pull Request: Tests, DB-Tests gegen ein leeres Schema mit Mindestdaten und den Image-Build. [[deploy.yml]] deployt von Hand, nur `main` nach grüner CI und nach Bestätigung im Environment `production`. Auf dem Server darf der Schlüssel nur [[ci_deploy.sh]] starten. Begründung: [[ADR-038 CI und manuelles Deployment mit GitHub Actions]]. Seit `/opt/wowbot` dem Deploy-Benutzer gehört, braucht git als root einmal `safe.directory`, siehe `DEPLOY.md`. Der Bot belegt gemessen 1,75 GB RAM.
 
 ## Discord-Server
 Kanäle, Rollen und Profilbild richtet `scripts/setup_discord.py` ein. Details: [[Discord-Server]].
