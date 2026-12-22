@@ -29,7 +29,7 @@ Feste, geprüfte Abfragemuster im [[Wissensgraph]]. Das Modell wählt nur Muster
 - `GraphResult`: Daten, gezählte Kantenquellen und Hinweise wie `classic`. `stored_result` macht daraus JSON für `answers.graph_result`, höchstens `MAX_STORED_BYTES` (32 KB), `GraphResult.from_stored` liest es zurück.
 - `_sources`: Händler, Herstellung und Farmorte pro Item, gemeinsam für `material_sources` und `item_sources`.
 - `gather_spots`: Spawnpunkte von Vorkommen wie Erzadern pro Zone, Truhen unter 10 % ausgenommen. Eine Zone zählt erst ab zusammen 20 Spawnpunkten (`MIN_FARM_SPAWNS`), wie bei `farm_spots`.
-- `rank_zones`: ordnet Farmzonen streng nach Stück pro 100 Kills, Spawns nur bei gleichem Wert. `with_close_zones` nimmt Zonen nah an der letzten gezeigten mit, siehe [[ADR-028 Farmzonen nach Stück pro 100 Kills]].
+- `rank_zones`: ordnet Farmzonen streng nach Stück pro 100 Kills, Spawns nur bei gleichem Wert. Jede gezeigte Zone bekommt danach ihren Platz als `rank`, ab 1. Beim Abzählen der Liste nannte das Modell bei einer Rangfrage zu Magiestoff in 2 von 5 Läufen Platz 5 statt 4. `with_close_zones` nimmt Zonen nah an der letzten gezeigten mit, siehe [[ADR-028 Farmzonen nach Stück pro 100 Kills]].
 
 ## Farmorte
 Pro Drop zählt der ergiebigste Weg: Chance mal mittlere Menge ergibt die Stückzahl pro Kill. Pro Zone werden die Stückzahlen über alle Spawns summiert, die drei besten Zonen kommen mit ihren drei besten Mobs. NPCs mit nur einem Spawn stehen ab 25 % getrennt. NPCs, die niemand angreifen kann, fehlen, mit Fraktion nur die für sie angreifbaren, siehe [[Angreifbarkeit nach Fraktion]]. Unsichtbare NPCs (`invisible`) fehlen immer, etwa die Lordaeron Citizens in Undercity.

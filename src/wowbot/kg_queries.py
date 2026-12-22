@@ -484,7 +484,10 @@ async def _sources(fetch: Fetch, items: list[str], faction: str, result: GraphRe
                 "attackable_by": row["attackable_by"], "sources": sources})
             _count_sources(result, sources)
     for item, zones in zones_by_item.items():
-        for zone in with_close_zones(rank_zones(list(zones.values())), FARM_ZONES, "per_100_kills"):
+        ranked = with_close_zones(rank_zones(list(zones.values())), FARM_ZONES, "per_100_kills")
+        for rank, zone in enumerate(ranked, start=1):
+            # Platz zum Ablesen, beim Abzählen der Liste verzählte sich das Modell.
+            zone["rank"] = rank
             zone["mobs"] = zone["mobs"][:MOBS_PER_ZONE]
             for mob in zone["mobs"]:
                 _count_sources(result, mob["sources"])
