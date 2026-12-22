@@ -90,7 +90,8 @@ def test_zone_filter_rejects_other_zones(sql):
         check_zone_filters(sql, ["Westfall"])
 
 
-@pytest.mark.parametrize("pattern", ["'%gem%'", "'%Edelstein%'", "'ORE'"])
+@pytest.mark.parametrize("pattern", ["'%gem%'", "'%Edelstein%'", "'ORE'", "'%Edelsteine%'", "'%Erze%'", "'%gems%'",
+                                     "'%ores%'", "'%Kräuter%'", "'%herbs%'", "'%Stoffe%'", "'%cloths%'"])
 def test_category_word_alone_is_rejected(pattern):
     with pytest.raises(UnsafeSql, match="Gattungswort"):
         check_category_filters(
@@ -98,7 +99,8 @@ def test_category_word_alone_is_rejected(pattern):
             f"AND item_name_en ILIKE {pattern}")
 
 
-@pytest.mark.parametrize("pattern", ["'%Linen Cloth%'", "'%Core%'", "'%Iron Deposit%'"])
+@pytest.mark.parametrize("pattern", ["'%Linen Cloth%'", "'%Core%'", "'%Iron Deposit%'", "'%Erzader%'",
+                                     "'%Edelsteinring%'"])
 def test_names_containing_a_category_word_are_allowed(pattern):
     check_category_filters(f"SELECT item_name_en FROM drop_chances WHERE item_name_en ILIKE {pattern}")
 

@@ -341,6 +341,27 @@ def test_answer_prompt_names_required_level_and_item_level():
     assert "Effekte" in rules and "nicht bewertet" in rules
 
 
+def test_answer_prompt_keeps_zone_names_uninflected():
+    from wowbot.graph import ANSWER_SYSTEM
+    rules = " ".join(ANSWER_SYSTEM.split())
+    assert "Zonennamen beugst du nie" in rules and "„Zone: Verwüstete Lande“" in rules
+    assert "„- Verwüstete Lande: …“" in rules and "nie „in den Verwüsteten Landen“" in rules
+
+
+def test_farm_answers_start_without_a_zone_name():
+    # Im Goldset beugte das Modell den Namen sonst im Einleitungssatz, die Liste blieb korrekt.
+    from wowbot.graph import SOURCES_HEADER
+    assert "„**Teufelsstoff** farmst du hier:“" in SOURCES_HEADER
+    assert "Kein Einleitungssatz mit einem Zonennamen" in SOURCES_HEADER
+
+
+def test_answer_prompt_calls_animals_tameable_only_with_data():
+    from wowbot.graph import ANSWER_SYSTEM
+    rules = " ".join(ANSWER_SYSTEM.split())
+    assert "Ein Tier nennst du nur zähmbar, wenn tameable im Ergebnis true ist" in rules
+    assert "Zähmbarkeit nicht in meinen Daten steht" in rules and "nie aus Familie, Name oder Tierart ab" in rules
+
+
 def test_both_route_combines_rows_and_search():
     sql = FakeSql([[{"count": 3}]])
     llm = FakeLLM("de", answer(ids=(SQL_SOURCE, "quest:2")), route="both")
@@ -605,6 +626,17 @@ def test_sql_source_says_whether_the_result_is_complete():
     assert "Obergrenze erreicht" in many
 
 
+def test_zone_notice_only_when_the_result_depends_on_zones():
+    from wowbot.graph import SQL_NOTICE, format_notes
+    # real-15: zone stand nur in der Ausgabe, der Hinweis passte nicht.
+    selected = "SELECT name_de, zone, money_copper FROM quests WHERE money_copper IS NOT NULL ORDER BY money_copper DESC"
+    assert SQL_NOTICE["de"] not in format_notes([], [], "de", False, selected)
+    for sql in ("SELECT count(*) FROM quests WHERE zone = 'Westfall'",
+                "SELECT zone, count(*) FROM quests GROUP BY zone",
+                "SELECT n.name_de FROM npcs n JOIN quests q ON q.zone = n.zone"):
+        assert SQL_NOTICE["de"] in format_notes([], [], "de", False, sql)
+
+
 def test_classic_and_recipe_views_get_their_notice():
     from wowbot.graph import CLASSIC_NOTICE, RECIPE_NOTICE, format_notes
     notes = format_notes([], [], "de", False, "SELECT spell_name_de FROM trainer_spells")
@@ -657,3 +689,37 @@ def test_refusal_wins_over_confidence():
     assert "Unklar" not in result["answer"] and LOW_CONFIDENCE_PLAIN["de"] not in result["answer"]
     result = run(FakeLLM("de", _unsure("Unklar.", answerable=False)), [hit()])
     assert not result["answered"] and "Unklar" not in result["answer"]
+
+
+class FakeItems:
+    def __init__(self, names):
+        self.names = names
+        self.texts = []
+
+    async def translations(self, text):
+        self.texts.append(text)
+        return self.names
+
+
+def test_sql_prompt_gets_the_english_names_of_german_items():
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql")
+    items = FakeItems([("Helm der Macht", "Helm of Might")])
+    graph = build_graph(llm, FakeSearcher([]), FakeLinker(), FakeCarder(), FakeSql([[{"armor": 608}]]), FakePlaces(),
+                        FakeCorrections(), 8, items=items)
+    asyncio.run(graph.ainvoke({"question": "Welche Werte hat der Helm der Macht?"}))
+    assert items.texts == ["Welche Werte hat der Helm der Macht?"]
+    assert "Gegenstände aus der Frage mit englischem Namen: Helm der Macht = Helm of Might" in llm.prompts[1]
+
+
+def test_sql_prompt_without_known_items_has_no_name_line():
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql")
+    graph = build_graph(llm, FakeSearcher([]), FakeLinker(), FakeCarder(), FakeSql([[{"count": 1}]]), FakePlaces(),
+                        FakeCorrections(), 8, items=FakeItems([]))
+    asyncio.run(graph.ainvoke({"question": "Wie viele Quests?"}))
+    assert "Gegenstände aus der Frage" not in llm.prompts[1]
+
+
+def test_sql_rules_forbid_own_translations_of_known_items():
+    from wowbot.graph import SQL_SYSTEM
+    rules = " ".join(SQL_SYSTEM.split())
+    assert 'Steht eine Zeile "Gegenstände aus der Frage" da, nimm für name_en genau diese englischen Namen' in rules

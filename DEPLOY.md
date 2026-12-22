@@ -6,7 +6,7 @@ Der Bot läuft in Docker. Er baut nur ausgehende Verbindungen auf und braucht ke
 
 | Ressource | Mindestens | Warum |
 |---|---|---|
-| RAM | 4 GB | Bot rund 800 MB, Datenbank rund 200 MB, Rest als Cache für den Suchindex |
+| RAM | 4 GB | Bot gemessen 1,75 GB, vor allem das Modell bge-m3, Datenbank rund 200 MB, Rest als Cache für den Suchindex |
 | Platte | 40 GB | Rund 9 GB belegt, dazu Platz für Updates und Sicherungen |
 | Betriebssystem | Debian 12 oder 13, Ubuntu 24.04, x86_64 | Lokal nur auf x86_64 getestet |
 
@@ -72,7 +72,7 @@ docker compose stop bot
 cd /opt/wowbot && bash scripts/db_restore.sh wowbot-voll-DATUM.dump --ersetzen
 ```
 
-Das Modell bge-m3 (rund 2.3 GB) ins Volume `model_cache` laden. Der Bot lädt beim Start nur aus diesem Cache:
+Das Modell bge-m3 (rund 2.3 GB) ins Volume `model_cache` laden, nach `/models/bge-m3/<Revision>`. Der Bot lädt beim Start nur von dort:
 
 ```bash
 bash scripts/fetch_model.sh
@@ -105,6 +105,8 @@ Fehlt bge-m3 in der Revision des neuen Codes im Volume, bricht `deploy.sh` vor d
 ```
 
 `local_update.sh` nimmt `PYTHON`, sonst das aktive venv aus `VIRTUAL_ENV`, sonst `.venv`.
+
+Das Modell für die venv lädt `bash scripts/fetch_model.sh --local`, nach `~/.cache/huggingface/bge-m3/<Revision>` oder unter `HF_HOME`.
 
 **Wissens-Update:** Das Einbetten braucht die GPU und läuft auf dem PC. Danach:
 
@@ -156,7 +158,7 @@ Auf dem Server, in `/opt/wowbot`:
    ```bash
    bash scripts/deploy.sh
    ```
-   Das muss vor Schritt 4 geschehen. Die Faktknoten im Schattengraphen übernehmen den Owner beim Einspielen aus `confirmed_facts`, ein späterer Nachtrag erreicht sie erst beim nächsten Update. Im Log steht danach, wie viele Namen nachgetragen wurden:
+   Das muss vor Schritt 4 geschehen. Die Schattentabellen übernehmen die CHECK-Regeln der laufenden Tabellen, ein Dump mit neuen Werten wie dem Grund `nameless_node` in `kg_skipped` braucht deshalb zuerst das neue Schema. Die Faktknoten im Schattengraphen übernehmen den Owner beim Einspielen aus `confirmed_facts`, ein späterer Nachtrag erreicht sie erst beim nächsten Update. Im Log steht danach, wie viele Namen nachgetragen wurden:
    ```bash
    docker compose logs bot | grep Anzeigenamen
    ```
@@ -262,18 +264,39 @@ Auf dem Server, in `/opt/wowbot`. Der alte Bot läuft bis Schritt 5 weiter:
 
 Passen Revision im Code und Revision im Index nicht zusammen, schreibt der Bot beim Start eine Warnung ins Log und in den Kanal aus `REPORT_CHANNEL_ID`. Er läuft trotzdem weiter.
 
-**Alte Modelldateien entfernen:** Das Volume enthält nach dem Wechsel noch die Torch-Gewichte, lokal waren es `pytorch_model.bin` und die safetensors aus `refs/pr/130`. Sie werden nicht automatisch gelöscht. Belegung ansehen:
+## Modell als echte Dateien
+
+Einmalig beim Wechsel aus dem Hub-Cache nach `bge-m3/<Revision>` (ADR-040 im Vault). Im Hub-Cache sind die Dateien unter Linux Symlinks in `blobs/`, und onnxruntime 1.24 lehnt dann `model.onnx_data` ab ("External data path validation failed"). Unter Windows legt der Cache Kopien an, dort trat es nicht auf. Die Vektoren bleiben gültig, die Revision ist dieselbe.
+
+Auf dem PC, in Git Bash im Projektordner:
 
 ```bash
-docker compose run --rm --no-deps -T bot du -sh /models/hub/models--BAAI--bge-m3
+bash scripts/fetch_model.sh --local
 ```
 
-Zum Entfernen den Cache des Modells ganz löschen und nur die ONNX-Dateien neu laden. Das lädt rund 2.3 GB erneut. Der laufende Bot hat das Modell im Speicher, darf aber bis zum Ende von `fetch_model.sh` nicht neu starten:
+Auf dem Server, in `/opt/wowbot`, vor dem Deploy des neuen Codes. Der alte Bot läuft dabei weiter:
+
+```bash
+git pull
+bash scripts/fetch_model.sh
+bash scripts/deploy.sh
+```
+
+Ohne die Dateien bricht `deploy.sh` vor dem Neustart ab.
+
+**Alten Cache entfernen:** Der Hub-Cache wird danach nicht mehr gelesen und nicht automatisch gelöscht. Er enthält die ONNX-Dateien, auf dem Server die von Hand angelegten Kopien und aus der Zeit vor ADR-039 die Torch-Gewichte (`pytorch_model.bin`, safetensors aus `refs/pr/130`). Belegung ansehen:
+
+```bash
+docker compose run --rm --no-deps -T bot du -sh /models/hub/models--BAAI--bge-m3 /models/bge-m3
+```
+
+Erst nach einem erfolgreichen Deploy entfernen:
 
 ```bash
 docker compose run --rm --no-deps -T bot rm -rf /models/hub/models--BAAI--bge-m3
-bash scripts/fetch_model.sh
 ```
+
+Auf dem PC entsprechend den Ordner `models--BAAI--bge-m3` unter `~/.cache/huggingface/hub`.
 
 ## Deployment über GitHub Actions
 
@@ -291,6 +314,12 @@ adduser --disabled-password --gecos "" <benutzer>
 
 ```bash
 usermod -aG docker <benutzer> && chown -R <benutzer>:<benutzer> /opt/wowbot
+```
+
+Danach gehört `/opt/wowbot` nicht mehr root. Git bricht dann jeden Befehl von root in diesem Ordner ab („detected dubious ownership“), etwa `git pull` für ein Update von Hand. Einmal als root erlauben:
+
+```bash
+git config --global --add safe.directory /opt/wowbot
 ```
 
 Der Klon nutzte bisher den Deploy-Key von root. Ist das Repo öffentlich, holt der neue Benutzer per HTTPS ohne Schlüssel:

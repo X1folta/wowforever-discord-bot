@@ -12,7 +12,7 @@ Jede Anfrage an den Bot ist ein Run in `agent_runs`: eine Frage, ein Verwalter-A
 ```mermaid
 stateDiagram-v2
   [*] --> proposed: Verwalter plant
-  [*] --> rejected: Budget erreicht
+  [*] --> over_budget: Budget erreicht
   [*] --> executed: Frage beantwortet
   [*] --> failed: Fehler oder LLM nicht erreichbar
   proposed --> approved: Klick auf Ausführen
@@ -25,7 +25,7 @@ stateDiagram-v2
 
 **Kosten:** `MeteredLLM` rechnet jeden Aufruf mit dem Preis aus [[config.py]] ab. Bei Haiku 5.5 hängt der Preis von der Länge des einzelnen Prompts ab.
 
-**Budget:** Pro Person und Tag (Schweizer Zeit) zählt die Summe aller Runs. Ist sie erreicht, sagt der Bot ohne LLM-Aufruf ab. Admins und Hintergrundaufgaben zählen nicht.
+**Budget:** Pro Person und Tag (Schweizer Zeit) zählt die Summe aller Runs. Ist sie erreicht, sagt der Bot ohne LLM-Aufruf ab, gespeichert als `over_budget`. `rejected` bleibt der Ablehnung durch einen Admin vorbehalten, alte Budget-Absagen zog `schema.sql` einmal um. Admins und Hintergrundaufgaben zählen nicht.
 
 **Spur:** Ein Fragen-Run speichert in `trace` Route, Graph-Muster mit Parametern und jedes SQL mit Zeilenzahl oder Fehler, siehe [[ADR-027 Spur pro Frage in agent_runs]]. [[recent_runs.sh]] zeigt sie auf dem Server.
 

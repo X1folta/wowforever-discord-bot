@@ -10,6 +10,7 @@ from wowbot.bot.graph_review import (
     format_status,
     review_pending,
     status_command,
+    with_decision,
 )
 from wowbot.goldset import GoldsetResult
 from wowbot.graph_update import Status, TransitionError, versions_from_manifest
@@ -24,7 +25,7 @@ RUN = {
                    "kg_skipped": {"live": 10, "next": 12},
                    "client_items": {"live": 19307, "next": 19466}},
         "removed_share": {"kg_nodes": 0.0012, "kg_edges": 0.0613}, "flagged": ["kg_edges"],
-        "facts": {"nodes": 3, "edges": 2, "skipped": 1, "without_owner": 1},
+        "facts": {"nodes": 3, "edges": 2, "skipped": 1, "without_owner": 1, "unlinked": 2},
         "drift": {"changed": 1, "missing": 0, "unchanged": 2},
     },
     "goldset": {"passed": 5, "total": 6, "regressions": ["graph-02"], "skipped": [], "cost_usd": 0.0061},
@@ -37,9 +38,15 @@ def test_report_names_versions_counts_warning_drift_and_goldset():
     assert "31cc4af5a7f1 → 4f2e9b1c0d3e" in text and "cmangos: 28ef6259 (unverändert)" in text
     assert "53.011 → 53.200" in text and "+250" in text and "−61" in text
     assert "5 %" in text and "Kanten" in text and "6,1 %" in text
-    assert "1 ohne Owner" in text and "/drift" in text
+    assert "1 ohne Owner" in text and "Fakten ohne Bezug: 2" in text and "/drift" in text
     assert "client_items: 19.307 → 19.466" in text
     assert "5/6" in text and "Rückschritt, auch in der Wiederholung gescheitert: graph-02" in text
+
+
+def test_older_report_without_the_unlinked_count_leaves_the_line_out():
+    facts = {key: value for key, value in RUN["counts"]["facts"].items() if key != "unlinked"}
+    text = format_report({**RUN, "counts": {**RUN["counts"], "facts": facts}})
+    assert "ohne Bezug" not in text and "1 ohne Owner" in text
 
 
 def test_report_names_retried_and_unconfirmed_cases():
@@ -91,6 +98,60 @@ def test_admin_decisions(verb, call, undo, words):
     store = FakeStore()
     reply = asyncio.run(decide(store, verb, 12, 7, True, "Tank Toni"))
     assert store.calls == [(call, 12, 7)] and reply.undo is undo and words in reply.text and not reply.ephemeral
+
+
+class FakeInteraction:
+    """Klick eines Admins auf einen Knopf unter dem Bericht, mit dem, was callback braucht."""
+
+    def __init__(self, store, content, admin=True):
+        self.client = MagicMock(graph_updates=store)
+        self.user = MagicMock(id=7, display_name="Tank Toni")
+        self.permissions = MagicMock(administrator=admin)
+        self.message = MagicMock(content=content)
+        self.response = MagicMock(defer=AsyncMock())
+        self.followup = MagicMock(send=AsyncMock())
+        self.edits = []
+
+    async def edit_original_response(self, **kwargs):
+        self.edits.append(kwargs)
+
+
+def click(verb, content, store=None, admin=True):
+    interaction = FakeInteraction(store or FakeStore(), content, admin)
+
+    async def go():
+        await UpdateButton(verb, 2).callback(interaction)
+
+    asyncio.run(go())
+    return interaction
+
+
+def test_approval_edits_the_report_and_offers_undo():
+    interaction = click("ok", "**Graph-Update #2** `kg.dump`\nQuellen:")
+    edit, = interaction.edits
+    assert edit["content"] == "**Graph-Update #2** `kg.dump`\nQuellen:\n\n**Graph-Update #2: Freigegeben von Tank Toni, der neue Graph ist aktiv.**"
+    assert [item.custom_id for item in edit["view"].children] == ["kgupdate:undo:2"]
+    interaction.response.defer.assert_awaited_once()
+
+
+def test_long_report_keeps_its_heading_and_the_decision():
+    report = "**Graph-Update #2** `kg.dump`\n" + "\n".join(f"- Zeile {i}: " + "x" * 40 for i in range(80))
+    content = click("ok", report).edits[0]["content"]
+    assert len(content) <= 2000
+    assert content.startswith("**Graph-Update #2** `kg.dump`") and "\n…\n" in content
+    assert content.endswith("**Graph-Update #2: Freigegeben von Tank Toni, der neue Graph ist aktiv.**")
+
+
+def test_non_admin_click_leaves_the_report_alone():
+    interaction = click("ok", "**Graph-Update #2**", admin=False)
+    assert interaction.edits == [] and interaction.followup.send.await_count == 1
+
+
+def test_with_decision_cuts_the_middle_only_when_needed():
+    assert with_decision("Kopf", "ok") == "Kopf\n\n**ok**"
+    cut = with_decision("K" * 1000 + "M" * 1000 + "E" * 1000, "ok")
+    assert len(cut) == 2000 and cut.startswith("K" * 900) and cut.endswith("E\n\n**ok**")
+    assert "M" not in cut[:900]
 
 
 def test_failed_swap_keeps_the_old_graph():

@@ -16,14 +16,14 @@ Definiert in [[schema.sql]].
 | `wiki_links` | Geprüfte Wiki-Seiten, `url` ist `NULL`, wenn keine passt |
 | `zones` | Zonen-ID und lesbarer Name |
 | `areas` | Gebiete aus dem Spielclient mit deutschem Namen und Hauptzone, nur für die [[Ortsprüfung]] |
-| `answers` | Frage, Antwort, Sprache, Quellen, Tokens, Latenz, `run_id` auf den Run |
+| `answers` | Frage, Antwort, Sprache, Quellen, Tokens, Latenz, `run_id` auf den Run, `graph_result` für Nachfragen |
 | `agent_runs` | Ein Eintrag pro Anfrage: Art, Status, Auftraggeber, Freigeber, Aktion mit Umkehrung, Tokens, Kosten, Fehlversuche, Spur mit Route und SQL (`trace`), siehe [[Agent-Läufe und Budget]] |
 | `checkpoint*` | Zustand des Verwalter-Graphen, angelegt von `langgraph-checkpoint-postgres`, siehe [[Freigabe mit Interrupt]] |
 | `feedback` | 👍 und 👎 pro Antwort und Nutzer |
 | `reports`, `report_votes` | Meldungen und wer sie gemeldet hat, siehe [[Bestätigte Fakten]] |
 | `confirmed_facts` | Von Admins bestätigte Aussagen, optional mit `entity_id` auf einen Graph-Knoten und dem Anzeigenamen des Admins in `author_name` |
 | `kg_nodes`, `kg_edges` | [[Wissensgraph]] mit `source`, `trust`, `updated_at`, `source_version` pro Zeile, siehe [[Herkunft und Vertrauen]] |
-| `kg_skipped` | Kanten mit fehlendem Endpunkt, mit Grund und Lauf |
+| `kg_skipped` | Kanten mit fehlendem Endpunkt, mit Grund (`missing_node` oder `nameless_node`) und Lauf |
 | `kg_next`, `kg_prev`, `bot_next` | Schemas für Graph-Updates: neuer Stand, Stand vor dem letzten Tausch, Views auf den neuen Stand für die Leserolle, siehe [[ADR-034 Schattentabellen und Tausch per SQL]] |
 | `kg_drift` | Pro Lauf und Fakt: `changed`, `missing` oder `unchanged`, dazu Entscheidung `keep` oder `withdraw` mit Admin und Zeitpunkt, siehe [[ADR-035 Drift bestätigter Fakten]] |
 | `source_versions` | Lokaler Stand jeder Quelle: QuestieDB-Commit, CMaNGOS-Commit, Hash der CSVs von wago.tools mit Abrufdatum, siehe [[versions.py]] |

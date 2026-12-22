@@ -569,7 +569,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     kind          text NOT NULL CHECK (kind IN ('question', 'steward', 'system')),
     requested_by  bigint,
     approved_by   bigint,
-    status        text NOT NULL CHECK (status IN ('proposed', 'approved', 'rejected', 'expired', 'executed', 'failed', 'undone')),
+    status        text NOT NULL CHECK (status IN ('proposed', 'approved', 'rejected', 'expired', 'executed', 'failed', 'undone',
+                                                  'over_budget')),
     action        jsonb NOT NULL DEFAULT '{}',
     result        text,
     input_tokens  integer NOT NULL DEFAULT 0,
@@ -585,8 +586,22 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 CREATE INDEX IF NOT EXISTS agent_runs_budget ON agent_runs (requested_by, created_at);
 CREATE INDEX IF NOT EXISTS agent_runs_open ON agent_runs (created_at) WHERE status = 'proposed';
 ALTER TABLE answers ADD COLUMN IF NOT EXISTS run_id bigint REFERENCES agent_runs (id);
+-- Graph-Ergebnis der Antwort für Nachfragen, siehe kg_queries.stored_result.
+ALTER TABLE answers ADD COLUMN IF NOT EXISTS graph_result jsonb;
 -- Route, Graph-Muster und SQL mit Zeilenzahl pro Frage (graph.run_trace), ohne Discord-IDs.
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS trace jsonb;
+-- Budget-Absagen als eigener Status statt rejected, das bleibt dem Admin. Alte Absagen ziehen mit um.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'agent_runs'::regclass
+                   AND conname = 'agent_runs_status_check' AND pg_get_constraintdef(oid) LIKE '%over_budget%') THEN
+        ALTER TABLE agent_runs DROP CONSTRAINT IF EXISTS agent_runs_status_check;
+        ALTER TABLE agent_runs ADD CONSTRAINT agent_runs_status_check CHECK (status IN (
+            'proposed', 'approved', 'rejected', 'expired', 'executed', 'failed', 'undone', 'over_budget'));
+        UPDATE agent_runs SET status = 'over_budget' WHERE kind = 'question' AND status = 'rejected';
+    END IF;
+END
+$$;
 
 -- Wissensgraph (kg.py, ingest/graph.py). IDs aus den Spiel-IDs, etwa npc:10200, Herkunft pro Zeile.
 CREATE TABLE IF NOT EXISTS kg_nodes (
@@ -624,7 +639,7 @@ CREATE TABLE IF NOT EXISTS kg_skipped (
     rel        text NOT NULL,
     dst        text NOT NULL,
     source     text NOT NULL,
-    reason     text NOT NULL CHECK (reason IN ('missing_node')),
+    reason     text NOT NULL CHECK (reason IN ('missing_node', 'nameless_node')),
     missing    text[] NOT NULL,
     ingest_run timestamptz NOT NULL,
     PRIMARY KEY (src, rel, dst, source)
@@ -643,6 +658,9 @@ ALTER TABLE kg_edges ADD CONSTRAINT kg_edges_rel_check CHECK (rel IN ('starts_qu
     'part_of_zone', 'pet_family', 'describes'));
 ALTER TABLE kg_edges DROP CONSTRAINT IF EXISTS kg_edges_source_check;
 ALTER TABLE kg_edges ADD CONSTRAINT kg_edges_source_check CHECK (source IN ('confirmed', 'client', 'questie', 'cmangos', 'wiki', 'derived'));
+-- nameless_node: Ziel steht in QuestieDB nur ohne Namen, missing_node: Ziel fehlt ganz.
+ALTER TABLE kg_skipped DROP CONSTRAINT IF EXISTS kg_skipped_reason_check;
+ALTER TABLE kg_skipped ADD CONSTRAINT kg_skipped_reason_check CHECK (reason IN ('missing_node', 'nameless_node'));
 ALTER TABLE kg_edges DROP CONSTRAINT IF EXISTS kg_edges_trust_check;
 ALTER TABLE kg_edges ADD CONSTRAINT kg_edges_trust_check CHECK (trust IN ('confirmed', 'game_data', 'wiki', 'derived'));
 ALTER TABLE kg_skipped DROP CONSTRAINT IF EXISTS kg_skipped_source_check;

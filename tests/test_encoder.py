@@ -1,7 +1,10 @@
 import json
+import os
+import shutil
 from pathlib import Path
 
 import numpy as np
+import onnxruntime
 import pytest
 from tokenizers import Tokenizer
 from tokenizers.models import WordLevel
@@ -178,5 +181,100 @@ def test_missing_model_ends_with_a_clear_message(monkeypatch):
 
     monkeypatch.setattr(encoder, "model_dir", missing)
     monkeypatch.setattr("sys.argv", ["encoder", "--check"])
-    with pytest.raises(SystemExit, match="fehlt im Cache"):
+    with pytest.raises(SystemExit, match="fehlt: kein Snapshot"):
         encoder.main()
+
+
+def _varint(value: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte, value = value & 0x7F, value >> 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def _field(number: int, value: int | bytes | str) -> bytes:
+    if isinstance(value, int):
+        return _varint(number << 3) + _varint(value)
+    data = value.encode() if isinstance(value, str) else value
+    return _varint(number << 3 | 2) + _varint(len(data)) + data
+
+
+def tiny_model(folder: Path) -> None:
+    """Y = X + W mit W in model.onnx_data, Protobuf von Hand wie bei bge-m3, ohne das Paket onnx."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "model.onnx_data").write_bytes(np.array([2.0], dtype=np.float32).tobytes())
+    entry = lambda key, value: _field(1, key) + _field(2, value)  # noqa: E731
+    weight = (_field(1, 1) + _field(2, 1) + _field(8, "W") + _field(13, entry("location", "model.onnx_data"))
+              + _field(13, entry("offset", "0")) + _field(13, entry("length", "4")) + _field(14, 1))
+    shape = _field(2, _field(1, _field(1, 1)))
+    value = lambda name: _field(1, name) + _field(2, _field(1, _field(1, 1) + shape))  # noqa: E731
+    node = _field(1, "X") + _field(1, "W") + _field(2, "Y") + _field(4, "Add")
+    graph = _field(1, node) + _field(2, "tiny") + _field(5, weight) + _field(11, value("X")) + _field(12, value("Y"))
+    (folder / "model.onnx").write_bytes(_field(1, 8) + _field(8, _field(1, "") + _field(2, 13)) + _field(7, graph))
+
+
+def fake_hub(tmp_path: Path, source: Path):
+    """snapshot_download wie im Hub: ohne local_dir Symlinks in blobs/, mit local_dir echte Dateien."""
+    calls = []
+
+    def download(repo, revision, allow_patterns, local_dir=None, local_files_only=False):
+        calls.append(local_dir)
+        if local_dir is not None:
+            for name in allow_patterns:
+                (Path(local_dir) / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source / name, Path(local_dir) / name)
+            return str(local_dir)
+        snapshot = tmp_path / "hub" / "snapshots" / revision
+        for i, name in enumerate(allow_patterns):
+            blob = tmp_path / "hub" / "blobs" / f"blob{i}"
+            blob.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / name, blob)
+            (snapshot / name).parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(os.path.relpath(blob, (snapshot / name).parent), snapshot / name)
+        return str(snapshot)
+
+    return download, calls
+
+
+@pytest.fixture
+def model_source(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    tiny_model(source / "onnx")
+    (source / "onnx" / "Constant_7_attr__value").write_bytes(b"\0")
+    (source / "tokenizer.json").write_bytes(b"{}")
+    monkeypatch.setattr(encoder.constants, "HF_HOME", str(tmp_path / "home"))
+    try:
+        os.symlink(source / "tokenizer.json", tmp_path / "probe")
+    except OSError:
+        pytest.skip("Symlinks brauchen hier Adminrechte, die CI unter Linux prüft das")
+    return source
+
+
+def test_downloaded_model_loads_in_onnxruntime_although_the_hub_cache_uses_symlinks(model_source, tmp_path,
+                                                                                       monkeypatch):
+    download, calls = fake_hub(tmp_path, model_source)
+    monkeypatch.setattr(encoder, "snapshot_download", download)
+    folder = encoder.model_dir()
+    assert calls == [encoder.model_home()] and folder == encoder.model_home()
+    session = onnxruntime.InferenceSession(str(folder / "onnx" / "model.onnx"), providers=["CPUExecutionProvider"])
+    assert session.run(["Y"], {"X": np.array([1.0], dtype=np.float32)})[0].tolist() == [3.0]
+    # Beim Start nur das Dateisystem, kein Hub.
+    assert encoder.model_dir(local_only=True) == folder and len(calls) == 1
+
+
+def test_model_dir_refuses_symlinked_files(model_source, tmp_path, monkeypatch):
+    folder = encoder.model_home()
+    for name in encoder.FILES:
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(model_source / name, folder / name)
+    with pytest.raises(FileNotFoundError, match="Symlink"):
+        encoder.model_dir(local_only=True)
+
+
+def test_model_dir_names_missing_files_without_asking_the_hub(tmp_path, monkeypatch):
+    monkeypatch.setattr(encoder.constants, "HF_HOME", str(tmp_path))
+    monkeypatch.setattr(encoder, "snapshot_download", lambda *a, **k: pytest.fail("Hub gefragt"))
+    with pytest.raises(FileNotFoundError, match="tokenizer.json fehlt in"):
+        encoder.model_dir(local_only=True)

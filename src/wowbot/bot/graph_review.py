@@ -96,6 +96,8 @@ def format_report(run: dict) -> str:
     if facts:
         lines.append(f"Fakten: {facts['nodes']} Knoten, {facts['edges']} Kanten, {facts['skipped']} ohne Ziel, "
                      f"{facts.get('without_owner', 0)} ohne Owner")
+        if "unlinked" in facts:  # fehlt in Berichten von vor dem Zähler
+            lines.append(f"Fakten ohne Bezug: {facts['unlinked']}")
     drift = counts.get("drift") or {}
     if drift:
         lines.append(f"Drift: {drift['changed']} geändert, {drift['missing']} fehlen, {drift['unchanged']} unverändert"
@@ -198,6 +200,20 @@ async def decide(store, verb: str, run_id: int, admin_id: int, is_admin: bool, n
                      ephemeral=True)
 
 
+DISCORD_LIMIT = 2000
+CUT = "\n…\n"
+
+
+def with_decision(original: str, decision: str, limit: int = DISCORD_LIMIT) -> str:
+    """Hängt die Entscheidung an den Bericht. Zu lang: Mitte kürzen, Überschrift und letzte Entscheidungen bleiben."""
+    suffix = f"\n\n**{decision}**"
+    if len(original) + len(suffix) <= limit:
+        return original + suffix
+    room = limit - len(suffix) - len(CUT)
+    head = room // 2
+    return original[:head] + CUT + original[len(original) - (room - head):] + suffix
+
+
 BUTTONS = {
     "ok": ("Freigeben", discord.ButtonStyle.success),
     "no": ("Ablehnen", discord.ButtonStyle.danger),
@@ -231,7 +247,7 @@ class UpdateButton(discord.ui.DynamicItem[discord.ui.Button], template=r"kgupdat
             return
         original = interaction.message.content if interaction.message else ""
         await interaction.edit_original_response(
-            content=f"{original}\n\n**{reply.text}**"[-2000:], view=buttons(self.run_id, "undo") if reply.undo else None,
+            content=with_decision(original, reply.text), view=buttons(self.run_id, "undo") if reply.undo else None,
             allowed_mentions=discord.AllowedMentions.none(),
         )
 

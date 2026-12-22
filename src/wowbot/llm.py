@@ -67,6 +67,10 @@ class GeneratedAnswer(BaseModel):
 class FollowUp(BaseModel):
     is_question: bool = Field(description="Ob die Nachricht eine Frage oder Bitte an den Bot ist")
     question: str = Field(default="", description="Die eigenständige Frage in der Sprache der Nachricht")
+    from_previous: bool = Field(
+        default=False,
+        description="Ob die Frage nur nach etwas fragt, das schon im Ergebnis der letzten Antwort steht, "
+                    "etwa Rang, Wert oder Reihenfolge eines dort genannten Eintrags")
 
 
 class Haiku(BaseModel):

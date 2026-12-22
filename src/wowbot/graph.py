@@ -31,6 +31,7 @@ from wowbot.sql_tools import (
     check_category_filters,
     check_zone_filters,
     columns_hint,
+    filters_column,
     uses_column,
     uses_table,
 )
@@ -77,7 +78,8 @@ Beantworte die Frage nicht."""
 SQL_SYSTEM = f"""Du schreibst genau ein SELECT für PostgreSQL gegen diese Views:
 {SCHEMA_DESCRIPTION}
 Regeln:
-- Namen liegen in name_en und name_de, prüfe beide mit ILIKE.
+- Namen liegen in name_en und name_de, prüfe beide mit ILIKE. Steht eine Zeile "Gegenstände aus der
+  Frage" da, nimm für name_en genau diese englischen Namen und übersetze nicht selbst.
 - Filtere zone nur mit den Werten aus "Erlaubte Zonen", exakt so geschrieben. Fehlt diese Zeile,
   filtere nicht nach zone. Teilgebiete kommen in den Views nicht vor, suche sie auch nicht in Namen.
 - level ist die Stufe der Quest, required_level die Mindeststufe zum Annehmen. Das Maximallevel
@@ -155,8 +157,9 @@ oder Namen mit **doppelten Sternchen** fett. Höchstens drei kurze Sätze. Bei m
 nimm eine Liste mit "- " und eine Zeile pro Schritt. Nenne Koordinaten, wenn jemand gefunden
 werden muss. Eine Quest-Karte mit Start, Abgabe, Stufe, Erfahrung, Reputation und Belohnung wird
 separat angezeigt, wiederhole Felder daraus nur, wenn danach gefragt wurde.
-Übernimm Namen exakt wie im Kontext. Schreibe keine URLs und keine Markdown-Links, die ergänzt
-das System.
+Übernimm Namen exakt wie im Kontext. Zonennamen beugst du nie, auch nicht nach in, im oder aus:
+Nenne sie als eigene Angabe, etwa „Zone: Verwüstete Lande“, oder in einer Liste als „- Verwüstete Lande: …“,
+nie „in den Verwüsteten Landen“. Schreibe keine URLs und keine Markdown-Links, die ergänzt das System.
 Quellen mit der ID wiki: sind englischer Fliesstext aus dem Warcraft Wiki, mit Version im Kopf.
 Lore und Geschichte beantwortest du nur daraus und übersetzt sie in die Antwortsprache, leite sie
 nie aus Quests ab. Fehlen solche Quellen, setze answerable auf false.
@@ -174,7 +177,9 @@ Mindeststufe. Bei Gegenständen schreibst du immer „benötigt Stufe X“ für 
 „Itemlevel Y“ für item_level, in der Antwortsprache, nie nur „Stufe“. Bei required_level 0 schreibst du
 wörtlich „benötigt keine Stufe“, nicht „setzt keine Stufe voraus“, und nennst eine andere Begrenzung nur, wenn sie im Ergebnis steht:
 quest_required_level als „Quest ab Stufe X“, required_skill mit required_skill_rank als Beruf mit
-Fertigkeit. Einen PvP-Rang oder andere Bedingungen enthalten die Daten nicht. Empfiehlst du Gegenstände, sage, dass Effekte wie Benutzen oder Anlegen nicht in
+Fertigkeit. Einen PvP-Rang oder andere Bedingungen enthalten die Daten nicht. Ein Tier nennst du nur zähmbar,
+wenn tameable im Ergebnis true ist. Ist tameable null oder fehlt es, sage, dass die Zähmbarkeit nicht in
+meinen Daten steht, und leite sie nie aus Familie, Name oder Tierart ab. Empfiehlst du Gegenstände, sage, dass Effekte wie Benutzen oder Anlegen nicht in
 den Daten stehen und nicht bewertet sind. Steht vor der Frage ein Hinweis zum Ort, nenne das Ergebnis für die dort genannte
 Zone und nicht für das Teilgebiet.
 Die Quelle sql:result ist ein Abfrageergebnis, nenne deren Werte genau so. Ein Ergebnis von 0 oder
@@ -217,7 +222,7 @@ WILD_FAMILY_NOTE = {
     "en": "Compared with the values of wild animals of the same family, not with tamed pets.",
 }
 # Beschreibt die Daten im Kontext, damit das Modell die Felder richtig liest.
-SOURCES_HEADER = "obtain nennt Händler (vendor) und Herstellung (craft). farm_zones sind die Zonen mit den meisten Stück pro 100 Kills (per_100_kills), gezählt an den ergiebigsten Mobs der Zone, die zusammen mindestens 20-mal stehen (spawns). Liegen zwei Zonen weniger als 5 % auseinander, steht die mit mehr Spawns vorn. Erkläre die Zahl einmal mit diesem Satz in der Antwortsprache: Die Zahl sagt, wie viele Stück du im Schnitt pro 100 Kills an diesen Mobs bekommst. Zonen, in denen sie zusammen seltener als 20-mal stehen, zählen nicht. Nenne pro Zone den Stufenbereich der Mobs aus mob_levels, etwa Stufe 54 bis 61. mobs sind die besten Mobs der Zone mit chance_percent pro Plünderung und per_kill als erwartete Stückzahl pro Kill. single_npcs sind einzelne NPCs mit hoher Chance, aber nur einem Spawn. gather_zones sind Zonen mit Vorkommen wie Erzadern oder Kräutern, spawn_points summiert über alle Objekte, die den Gegenstand liefern. Das sind Spawnpunkte, also mögliche Orte, nicht gleichzeitig vorhandene Vorkommen: Nenne sie Spawnpunkte. attackable_by nennt, wer den NPC angreifen kann: alliance, horde oder both, null heisst unbekannt. Ohne Fraktion in der Frage sind NPCs beider Fraktionen enthalten, mit Fraktion nur die für sie angreifbaren."
+SOURCES_HEADER = "obtain nennt Händler (vendor) und Herstellung (craft). farm_zones sind die Zonen mit den meisten Stück pro 100 Kills (per_100_kills), gezählt an den ergiebigsten Mobs der Zone, die zusammen mindestens 20-mal stehen (spawns). farm_zones sind nach per_100_kills absteigend sortiert: Nenne die Zonen in dieser Reihenfolge, jede mit ihrem Wert per_100_kills. Ist farm_zones leer, etwa bei Erzen, ist das keine Absage: Antworte dann mit gather_zones, single_npcs oder obtain. Gibt es farm_zones, beginne mit dem fett gesetzten Gegenstand und einem Doppelpunkt, etwa „**Teufelsstoff** farmst du hier:“, dann folgt direkt die Liste. Kein Einleitungssatz mit einem Zonennamen. Erkläre die Zahl einmal mit diesem Satz in der Antwortsprache: Die Zahl sagt, wie viele Stück du im Schnitt pro 100 Kills an diesen Mobs bekommst. Zonen, in denen sie zusammen seltener als 20-mal stehen, zählen nicht. Nenne pro Zone den Stufenbereich der Mobs aus mob_levels, etwa Stufe 54 bis 61. mobs sind die besten Mobs der Zone mit chance_percent pro Plünderung und per_kill als erwartete Stückzahl pro Kill. single_npcs sind einzelne NPCs mit hoher Chance, aber nur einem Spawn. gather_zones sind Zonen mit Vorkommen wie Erzadern oder Kräutern, spawn_points summiert über alle Objekte, die den Gegenstand liefern. Das sind Spawnpunkte, also mögliche Orte, nicht gleichzeitig vorhandene Vorkommen: Nenne sie Spawnpunkte. attackable_by nennt, wer den NPC angreifen kann: alliance, horde oder both, null heisst unbekannt. Ohne Fraktion in der Frage sind NPCs beider Fraktionen enthalten, mit Fraktion nur die für sie angreifbaren."
 GRAPH_HEADER = {
     "entity_details": "Muster entity_details: Knoten mit Eigenschaften und Nachbarn, pro Beziehung die wichtigsten und total als Gesamtzahl.",
     "quest_chain": "Muster quest_chain: before sind die Vorquests, die früheste zuerst. truncated heisst, die Kette geht über max_depth hinaus weiter.",
@@ -319,6 +324,10 @@ class Corrections(Protocol):
     async def relevant(self, queries: list[str], lang: str) -> list[Hit]: ...
 
 
+class ItemNames(Protocol):
+    async def translations(self, text: str) -> list[tuple[str, str]]: ...
+
+
 class GraphRunnerProtocol(Protocol):
     async def run(self, query: GraphQuery, zones: list[str]) -> GraphResult: ...
 
@@ -339,6 +348,8 @@ class QueryState(TypedDict, total=False):
     sql_attempts: list[dict[str, Any]]
     graph_query: GraphQuery | None
     graph_result: GraphResult | None
+    # Gespeichertes Ergebnis der letzten Antwort, wenn die Nachfrage sich nur darauf bezieht.
+    previous: GraphResult | None
     graph_status: dict[str, str | None]
     hits: list[Hit]
     facts: list[Hit]
@@ -414,7 +425,8 @@ def format_notes(
     notes = []
     if lang == "de" and any(hit.mixed_de for hit in used):
         notes.append(MIXED_NOTICE)
-    if sql and uses_column(sql, "zone"):
+    # Nur gefiltert oder gruppiert hängt das Ergebnis an den Zonen, eine Zone in der Ausgabe allein nicht.
+    if sql and filters_column(sql, "zone"):
         notes.append(SQL_NOTICE[lang])
     if sql and uses_column(sql, "money_copper"):
         notes.append(MONEY_NOTICE[lang])
@@ -506,6 +518,8 @@ def run_trace(state: dict) -> dict[str, Any]:
     graph = None
     if query is not None:
         graph = {"query": query.model_dump(), **(state.get("graph_status") or {"status": None, "detail": None})}
+    elif state.get("previous") is not None:
+        graph = {"query": None, **_graph_status("vorherig")}
     return {"question": state.get("question"), "route": state.get("route"), "graph": graph,
             "sql": state.get("sql_attempts") or [], "answered": state.get("answered")}
 
@@ -520,6 +534,7 @@ def build_graph(
     corrections: Corrections,
     top_k: int,
     kg: "GraphRunnerProtocol | None" = None,
+    items: ItemNames | None = None,
 ):
     async def analyze(state: QueryState) -> QueryState:
         result = await llm.complete(ANALYZE_SYSTEM, state["question"], QuestionAnalysis)
@@ -569,6 +584,9 @@ def build_graph(
         base = f"Frage: {state['question']}"
         if zones:
             base += f"\nErlaubte Zonen: {', '.join(zones)}"
+        names = await items.translations(state["question"]) if items is not None else []
+        if names:
+            base += f"\nGegenstände aus der Frage mit englischem Namen: {'; '.join(f'{de} = {en}' for de, en in names)}"
         parts = state["part_names"]
         if parts:
             base += f"\nTeilgebiete der erlaubten Zonen, kommen in den Views nicht vor: {', '.join(parts)}"
@@ -628,6 +646,11 @@ def build_graph(
         if result.empty:
             return {"graph_status": _graph_status("leer")}
         return {"graph_result": result, "graph_status": _graph_status("ok")}
+
+    async def use_previous(state: QueryState) -> QueryState:
+        # Nachfrage auf die letzte Antwort: dasselbe Ergebnis, keine neue Abfrage und keine Suche.
+        return {"route": "graph", "graph_query": None, "graph_result": state["previous"],
+                "graph_status": _graph_status("vorherig")}
 
     async def retrieve(state: QueryState) -> QueryState:
         found = await searcher.search(state["queries"], state["language"], top_k)
@@ -717,6 +740,8 @@ def build_graph(
         return state["route"] == "graph" and kg is not None and state.get("graph_query") is not None
 
     def after_analyze(state: QueryState) -> str:
+        if state.get("previous") is not None:
+            return "use_previous"
         if state["route"] == "graph" and not graph_ready(state):
             # Ohne Muster oder Runner bleibt nur die Suche.
             return "retrieve"
@@ -759,11 +784,13 @@ def build_graph(
     graph.add_node("refuse_place", refuse_place)
     graph.add_node("run_sql", run_sql)
     graph.add_node("run_graph", run_graph)
+    graph.add_node("use_previous", use_previous)
     graph.add_node("retrieve", retrieve)
     graph.add_node("generate", generate)
     graph.add_node("refuse", refuse)
     graph.add_edge(START, "analyze")
-    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "resolve_places", "run_graph"])
+    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "resolve_places", "run_graph", "use_previous"])
+    graph.add_edge("use_previous", "generate")
     graph.add_conditional_edges("resolve_places", after_places, ["run_sql", "retrieve", "refuse_place", "run_graph"])
     graph.add_conditional_edges("run_graph", after_graph, ["generate", "retrieve"])
     graph.add_conditional_edges("run_sql", after_sql, ["retrieve", "generate"])

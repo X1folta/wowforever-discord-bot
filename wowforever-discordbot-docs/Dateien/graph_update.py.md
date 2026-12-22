@@ -17,7 +17,7 @@ Protokoll und Ablauf der Graph-Updates nach [[ADR-032 Graph lokal bauen und auf 
 - `GRAPH_TABLES`: alle Tabellen im Graph-Dump, darunter `CLIENT_TABLES` nach [[ADR-037 Client-Tabellen im Graph-Dump]]. `REQUIRED_TABLES` dürfen im Schattengraphen nicht leer sein
 - `Schemas`: Namen für live, `kg_next`, `kg_prev` und `bot_next`, siehe [[ADR-034 Schattentabellen und Tausch per SQL]]
 - `prepare`: legt `kg_next` mit Tabellen wie live und `bot_next` mit Views für die Leserolle an
-- `add_fact_nodes`: Faktknoten und Kanten `describes` aus `confirmed_facts` mit `owner`, fehlende Ziele nach `kg_skipped`
+- `add_fact_nodes`: Faktknoten und Kanten `describes` aus `confirmed_facts` mit `owner`, fehlende Ziele nach `kg_skipped`. Zählt ausserdem aktive Fakten ohne `entity_id` als `unlinked`, sie bekommen keinen Knoten und werden nicht automatisch verknüpft
 - `compare`: Zeilen, neu, gelöscht und geändert pro Tabelle ohne Faktknoten, markiert mehr als 5 % gelöschte Zeilen, bei Tabellen ohne Zeilenvergleich aus der Zahl der Zeilen
 - `fact_graph_statements`: dieselben Befehle für einen einzelnen Fakt, für den sofortigen Eintrag beim Bestätigen
 - `check_run`: Faktknoten, Vergleich, Drift, `counts` speichern, dann `held` oder `failed`, wenn eine Tabelle aus `REQUIRED_TABLES` leer ist. Die CLI endet dann mit Fehler

@@ -1,5 +1,6 @@
 """Feste, geprüfte Abfragemuster im Wissensgraphen. Das Modell wählt nur Muster und Werte, nie das SQL."""
 
+import json
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -27,7 +28,7 @@ MOBS_PER_ZONE = 3
 SINGLE_NPCS = 3
 # Farmzone: die ergiebigsten Mobs, bis sie zusammen so oft stehen. Darunter lohnt die Zone nicht.
 MIN_FARM_SPAWNS = 20
-# Liegen zwei Zonen näher beieinander, entscheiden die Spawns.
+# Zonen, die so nah an der letzten gezeigten liegen, kommen mit.
 FARM_TIE_SHARE = 0.05
 # Vorkommen wie Erzadern und Kräuter. Truhen liefern seltener und zählen nicht,
 # eine Zone braucht wie bei Farmzonen MIN_FARM_SPAWNS Spawnpunkte.
@@ -160,6 +161,8 @@ SQL = {
             ) best
             WHERE e.rel = 'drops' AND e.dst = ANY(%(items)s) AND e.src LIKE 'npc:%%'
               AND coalesce(n.props->'attackable_by'->>'value', '') <> 'none'
+              -- Unsichtbare NPCs wie die Lordaeron Citizens sieht man ohne Hilfsmittel nicht.
+              AND NOT coalesce((n.props->>'invisible')::boolean, false)
               AND (%(faction)s = 'any'
                    OR coalesce(n.props->'attackable_by'->>'value', 'both') IN (%(faction)s, 'both'))
         ), placed AS (
@@ -280,6 +283,25 @@ class GraphResult:
     @property
     def empty(self) -> bool:
         return not self.data.get("found", True)
+
+    @classmethod
+    def from_stored(cls, value: dict) -> "GraphResult":
+        return cls(value["pattern"], value["data"], Counter(value.get("edge_sources") or {}),
+                   set(value.get("notes") or []))
+
+
+# Gemessen bis rund 12,5 KB (zone_quests mit 50 Quests), grössere speichert die Antwort nicht.
+MAX_STORED_BYTES = 32_000
+
+
+def stored_result(result: GraphResult | None) -> dict | None:
+    """Ergebnis als JSON für answers.graph_result, damit Nachfragen ohne neue Abfrage auskommen."""
+    if result is None:
+        return None
+    # default=str wie im Antwortkontext, das Modell sieht bei der Nachfrage dieselben Werte.
+    text = json.dumps({"pattern": result.pattern, "data": result.data, "edge_sources": dict(result.edge_sources),
+                       "notes": sorted(result.notes)}, ensure_ascii=False, default=str)
+    return json.loads(text) if len(text.encode()) <= MAX_STORED_BYTES else None
 
 
 @dataclass(frozen=True)
@@ -492,16 +514,8 @@ def _count_sources(result: GraphResult, sources: list[str]) -> None:
 
 
 def rank_zones(zones: list[dict]) -> list[dict]:
-    """Nach Stück pro 100 Kills. Liegt eine Zone weniger als FARM_TIE_SHARE unter der ersten ihrer Gruppe,
-    entscheiden die Spawns. Gruppen beginnen immer an einer festen Zone, damit sie nicht endlos wachsen."""
-    ordered = sorted(zones, key=lambda z: (-z["per_100_kills"], -z["spawns"], z["zone_id"]))
-    groups: list[list[dict]] = []
-    for zone in ordered:
-        if groups and zone["per_100_kills"] > groups[-1][0]["per_100_kills"] * (1 - FARM_TIE_SHARE):
-            groups[-1].append(zone)
-        else:
-            groups.append([zone])
-    return [zone for group in groups for zone in sorted(group, key=lambda z: (-z["spawns"], z["zone_id"]))]
+    """Streng nach Stück pro 100 Kills, die Spawns entscheiden nur bei gleichem Wert (ADR-028)."""
+    return sorted(zones, key=lambda z: (-z["per_100_kills"], -z["spawns"], z["zone_id"]))
 
 
 def with_close_zones(zones: list[dict], limit: int, key: str) -> list[dict]:

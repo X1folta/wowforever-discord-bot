@@ -16,6 +16,7 @@ from wowbot.corrections import CorrectionStore
 from wowbot.db import apply_schema, configure_async
 from wowbot.goldset import GOLDSET_VERSION, case_question, load_cases, ratio, score
 from wowbot.graph import build_graph
+from wowbot.items import ItemLookup
 from wowbot.kg_queries import GraphRunner
 from wowbot.links import LinkResolver
 from wowbot.llm import AnthropicLLM
@@ -45,6 +46,7 @@ async def main() -> None:
         CorrectionStore(pool),
         settings.retrieval_top_k,
         kg=GraphRunner(pool),
+        items=ItemLookup(pool),
     )
     cases = load_cases(HERE / "goldset.jsonl")
     results = []

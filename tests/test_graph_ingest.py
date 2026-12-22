@@ -1,7 +1,9 @@
 from dataclasses import fields, replace
 
 from wowbot.factions import Faction, Template
-from wowbot.ingest.graph import PET_NOTE, READ_SQL, SourceData, build, plan_changes, rows_of
+from wowbot.ingest.graph import (
+    PET_NOTE, READ_SQL, SourceData, build, invisible_npcs, plan_changes, read_nameless, rows_of,
+)
 from wowbot.kg import NodeType, Relation, Source, Trust
 
 
@@ -128,6 +130,22 @@ def test_npc_attackable_by_from_client_factions_and_cmangos_flags():
     assert nodes["npc:9"].props["faction_template"] == 57
 
 
+def test_invisible_npcs_come_from_their_base_auras():
+    spells = [{"Id": 16380, "EffectApplyAuraName1": 18, "EffectApplyAuraName2": 0, "EffectApplyAuraName3": 0},
+              {"Id": 18950, "EffectApplyAuraName1": 19, "EffectApplyAuraName2": 0, "EffectApplyAuraName3": 0},
+              {"Id": 500, "EffectApplyAuraName1": 0, "EffectApplyAuraName2": 0, "EffectApplyAuraName3": 18}]
+    addons = [{"entry": 3617, "auras": "16380"}, {"entry": 1, "auras": "18950"}, {"entry": 2, "auras": "18950 500"},
+              {"entry": 3, "auras": None}, {"entry": 4, "auras": ""}]
+    # 18950 erkennt Unsichtbares, macht aber nicht unsichtbar.
+    assert invisible_npcs(addons, spells) == {3617, 2}
+
+
+def test_invisible_npc_is_marked_on_its_node():
+    nodes = {n.id: n for n in build(data(invisible=frozenset({9}))).nodes}
+    assert nodes["npc:9"].props["invisible"] is True
+    assert "invisible" not in nodes["npc:10200"].props
+
+
 def test_source_version_from_each_source():
     graph = build(data())
     nodes, edges = {n.id: n for n in graph.nodes}, by_key(graph.edges)
@@ -193,6 +211,20 @@ def test_skipped_edges_recorded():
     assert plan_changes({}, {}, graph).skipped_inserts
     assert plan_changes(nodes, edges, build(data()), recorded).empty
 
+
+def test_edge_to_a_nameless_questie_row_has_its_own_reason():
+    graph = build(data(nameless=frozenset({"npc:55555"})))
+    drop = {entry.key: entry for entry in graph.skipped}[("npc:55555", "drops", "item:4580", "cmangos")]
+    assert (drop.reason, drop.missing) == ("nameless_node", ("npc:55555",))
+    assert graph.skipped_by_reason() == {"nameless_node": 1}
+
+
+def test_nameless_rows_come_from_the_questie_export(tmp_path):
+    (tmp_path / "forever_npc.jsonl").write_text(
+        '{"id": 1, "name": "Waypoint (Only GM can see it)"}\n{"id": 2}\n{"id": 3, "name": "Hogger"}\n',
+        encoding="utf-8")
+    (tmp_path / "forever_item.jsonl").write_text('{"id": 7, "name": ""}\n', encoding="utf-8")
+    assert read_nameless(tmp_path) == {"npc:1", "npc:2", "item:7"}
 
 def test_graph_ingest_builds_no_fact_nodes():
     # Faktknoten entstehen auf dem Server aus dessen confirmed_facts, siehe ADR-032.

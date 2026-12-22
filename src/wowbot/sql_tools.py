@@ -125,6 +125,17 @@ def uses_column(sql: str, name: str) -> bool:
     return any(column.name.lower() == name for column in statement.find_all(exp.Column))
 
 
+def filters_column(sql: str, name: str) -> bool:
+    """Spalte in WHERE, GROUP BY, HAVING oder einer Join-Bedingung. Nur ausgewählt zählt nicht."""
+    try:
+        statement = sqlglot.parse_one(sql, read="postgres")
+    except SqlglotError:
+        return False
+    clauses = [*statement.find_all(exp.Where, exp.Group, exp.Having)]
+    clauses += [join.args["on"] for join in statement.find_all(exp.Join) if join.args.get("on")]
+    return any(column.name.lower() == name for clause in clauses for column in clause.find_all(exp.Column))
+
+
 def uses_table(sql: str, name: str) -> bool:
     try:
         statement = sqlglot.parse_one(sql, read="postgres")
@@ -166,7 +177,11 @@ def check_zone_filters(sql: str, allowed: list[str]) -> None:
 
 
 # Gattungswörter stehen selten im Itemnamen, ein Filter darauf verliert Treffer wie Aquamarin.
-CATEGORY_WORDS = frozenset({"gem", "edelstein", "ore", "erz", "kraut", "herb", "stoff", "cloth"})
+# Einzahl und Mehrzahl, verglichen wird das ganze Muster ohne %.
+CATEGORY_WORDS = frozenset({
+    "gem", "gems", "edelstein", "edelsteine", "ore", "ores", "erz", "erze", "kraut", "kräuter", "herb", "herbs",
+    "stoff", "stoffe", "cloth", "cloths",
+})
 
 
 def check_category_filters(sql: str) -> None:

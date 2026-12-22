@@ -176,6 +176,9 @@ def add_fact_nodes(conn: psycopg.Connection, s: Schemas = Schemas()) -> dict[str
     # Der Bericht nennt Fakten, deren Owner der Nachtrag nicht finden konnte.
     counts["without_owner"] = conn.execute(_sql(
         "SELECT count(*) FROM {next}.kg_nodes WHERE type = 'fact' AND NOT props ? 'owner'", next=s.next)).fetchone()[0]
+    # Aktive Fakten ohne entity_id bekommen keinen Knoten, der Bericht zeigt sie trotzdem.
+    counts["unlinked"] = conn.execute(
+        "SELECT count(*) FROM public.confirmed_facts WHERE active AND entity_id IS NULL").fetchone()[0]
     return counts
 
 

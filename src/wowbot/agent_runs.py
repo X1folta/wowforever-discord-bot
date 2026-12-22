@@ -149,7 +149,7 @@ class RunRecord:
 class RunStore(Protocol):
     async def spent_since(self, user_id: int, since: datetime) -> float: ...
 
-    async def rejections_since(self, user_id: int, since: datetime) -> int: ...
+    async def budget_refusals_since(self, user_id: int, since: datetime) -> int: ...
 
     async def record(self, run: RunRecord) -> int: ...
 
@@ -184,9 +184,9 @@ async def run_question(
     action = {"question": question}
     today = day_start(now)
     if not is_admin and await store.spent_since(user_id, today) >= budget_usd:
-        quiet = quiet_after_refusal and await store.rejections_since(user_id, today) > 0
+        quiet = quiet_after_refusal and await store.budget_refusals_since(user_id, today) > 0
         result = "Budget erreicht, ohne Antwort" if quiet else BUDGET_TEXT
-        run_id = await store.record(RunRecord("question", "rejected", user_id, action, result))
+        run_id = await store.record(RunRecord("question", "over_budget", user_id, action, result))
         return QuestionOutcome(run_id, message=None if quiet else BUDGET_TEXT)
 
     meter = meter or Meter()
@@ -227,7 +227,7 @@ RECORD_RUN = """
     INSERT INTO agent_runs (kind, requested_by, status, action, result, input_tokens, output_tokens, cost_usd,
                             errors, decided_at, executed_at, trace)
     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s,
-            CASE WHEN %s IN ('rejected', 'executed', 'failed') THEN now() END,
+            CASE WHEN %s IN ('rejected', 'over_budget', 'executed', 'failed') THEN now() END,
             CASE WHEN %s = 'executed' THEN now() END, %s)
     RETURNING id
 """
@@ -262,11 +262,11 @@ class PostgresRunStore:
             )).fetchone()
         return float(row[0])
 
-    async def rejections_since(self, user_id: int, since: datetime) -> int:
+    async def budget_refusals_since(self, user_id: int, since: datetime) -> int:
         async with self.pool.connection() as conn:
             row = await (await conn.execute(
                 """SELECT count(*) FROM agent_runs
-                   WHERE requested_by = %s AND kind = 'question' AND status = 'rejected' AND created_at >= %s""",
+                   WHERE requested_by = %s AND kind = 'question' AND status = 'over_budget' AND created_at >= %s""",
                 (user_id, since),
             )).fetchone()
         return row[0]

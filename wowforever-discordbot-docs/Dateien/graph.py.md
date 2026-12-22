@@ -15,10 +15,12 @@ Herz der Abfrage, siehe [[Abfrage-Ablauf]] und [[LangGraph-Zustandsgraph]].
 
 - Zustand: [[QueryState]]
 - Schnittstellen: `Searcher`, `Linker`, `Carder`, `SqlExecutor`, siehe [[Protocol-Schnittstellen]]
-- Knoten in `build_graph`: `analyze`, `resolve_places`, `run_sql`, `run_graph`, `retrieve`, `generate`, `refuse`
+- Knoten in `build_graph`: `analyze`, `resolve_places`, `run_sql`, `run_graph`, `use_previous`, `retrieve`, `generate`, `refuse`
+- `use_previous`: Nachfrage mit `previous` im Zustand, nimmt das gespeicherte Ergebnis als `graph_result` und geht direkt zu `generate`, siehe [[ADR-041 Nachfragen aus dem gespeicherten Graph-Ergebnis]]
 - Router: `after_analyze`, `after_places`, `after_sql`, `after_graph`, `after_retrieve`
 - `run_graph`: führt eine [[GraphQuery]] über den [[GraphRunner]] aus. Ungültige Werte, Fehler und leere Ergebnisse führen auf die bisherigen Routen zurück, siehe [[ADR-022 Feste Graph-Muster statt freier Abfragen]]. `GRAPH_HEADER` beschreibt pro Muster die Felder für das Modell.
 - `ANALYZE_SYSTEM` nennt jedes Muster aus [[GraphQuery]] auf einer eigenen Zeile mit Anwendungsfall und Abgrenzung zu sql. Die Fraktion gilt für `item_sources` und `material_sources`. Farmfragen gehen nur mit genanntem Gegenstand an `item_sources`, Ruf farmen bleibt sql. Der Kopftext der Farmmuster gibt den Erklärsatz für Stück pro 100 Kills und den Stufenbereich der Mobs vor. `compare_to_family` greift nur bei Werten eines mit Namen genannten Tiers oder NPCs, auch ohne das Wort Pet. Ohne Namen bleiben Pet-Fragen bei sql, ein NPC ohne Tierwerte ergibt ein leeres Ergebnis und damit die Suche.
+- `run_sql` holt mit `items` (Protokoll `ItemNames`, im Bot [[items.py]]) die englischen Namen deutscher Items aus der Frage und gibt sie dem SQL-Prompt mit.
 - Hilfen: `format_context`, `format_notes`, `small_text`, `_readable_places`
 
 Regeln, die im Code statt im Prompt liegen:
@@ -28,3 +30,5 @@ Regeln, die im Code statt im Prompt liegen:
 - `run_trace` fasst Route, Graph-Muster mit Parametern und Status sowie jeden SQL-Versuch mit Zeilenzahl oder Fehler zusammen, siehe [[ADR-027 Spur pro Frage in agent_runs]].
 - Scheitert SQL in drei Versuchen, bleibt die Suche als zweiter Weg. Nach einem Zeitlimit (`QueryCanceled`) gibt es nur noch einen Versuch, im Log steht dann „SQL zu langsam“.
 - Eine Antwort aus dem Graphen nennt die Quellen der benutzten Kanten, in der Sprache der Frage. Ohne zitiertes Graph-Ergebnis gilt sie als unbelegt.
+- `ANSWER_SYSTEM` verbietet gebeugte Zonennamen: „Zone: Verwüstete Lande“ oder ein Listenpunkt statt „in den Verwüsteten Landen“. Eine Grammatik-Tabelle für deutsche Zonen gibt es bewusst nicht. Farmantworten beginnen nach dem Kopftext mit „**Gegenstand** farmst du hier:“ und gleich der Liste, weil das Modell im Goldset trotz der Regel den Einleitungssatz „in den Verwüsteten Landen“ schrieb. Leere farm_zones, etwa bei Erzen, sind laut Kopftext keine Absage, die Antwort nennt dann die Vorkommen.
+- `ANSWER_SYSTEM` nennt ein Tier nur zähmbar, wenn `tameable` true ist. NULL heisst „nicht in meinen Daten“, nie aus Familie oder Name abgeleitet. `tameable` kommt aus CMaNGOS und fehlt bei allen Forever-Tieren.

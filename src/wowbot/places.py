@@ -27,6 +27,19 @@ AREA_SQL = """
 """
 # Nur Zonen mit Quests, sonst macht etwa Stormwind Harbor Forever den Namen Stormwind mehrdeutig.
 PREFIX_SQL = f"SELECT z.name FROM zones z WHERE bot_read.name_key(z.name) LIKE bot_read.name_key(%s) AND {HAS_QUESTS} ORDER BY z.name LIMIT 2"
+# Teilname eines Gebiets, etwa Silverwind für Silverwind Refuge. Gilt nur, wenn alle Treffer in einer Zone liegen.
+AREA_PREFIX_SQL = """
+    WITH RECURSIVE chain AS (
+        SELECT a.id, a.parent_id, a.id AS start_id, v.label FROM areas a
+        CROSS JOIN LATERAL (VALUES (a.name_en), (a.name_de), (a.name_de_alt)) AS v(label)
+        WHERE v.label IS NOT NULL AND bot_read.name_key(v.label) LIKE bot_read.name_key(%(pattern)s)
+        UNION
+        SELECT a.id, a.parent_id, c.start_id, c.label FROM areas a JOIN chain c ON a.id = c.parent_id
+    )
+    SELECT DISTINCT z.name, c.label, c.start_id <> c.id AS is_part
+    FROM chain c JOIN zones z ON z.id = c.id
+    WHERE c.parent_id = 0
+"""
 FUZZY_SQL = f"""
     WITH RECURSIVE labels AS (
         SELECT id, name AS label FROM zones
@@ -89,6 +102,16 @@ def choose_fuzzy(place: str, rows: list[tuple[str, str, bool, float]]) -> PlaceM
     return PlaceMatch(place, suggestions=[r[0] for r in ranked if r[3] >= SUGGEST_MIN_SCORE][:3])
 
 
+def choose_prefix(place: str, rows: list[tuple[str, str, bool]]) -> PlaceMatch | None:
+    """Eine Zone: Treffer, bei genau einem Gebietsnamen auch als Korrektur. Mehrere Zonen: kein Treffer."""
+    zones = {row[0] for row in rows}
+    if len(zones) != 1:
+        return None
+    labels = sorted({row[1] for row in rows})
+    return PlaceMatch(place, zones.pop(), any(row[2] for row in rows),
+                      corrected_to=labels[0] if len(labels) == 1 else None)
+
+
 def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -114,6 +137,11 @@ class PlaceResolver:
             prefix = await (await conn.execute(PREFIX_SQL, (f"{_escape_like(place)} %",))).fetchall()
             if len(prefix) == 1:
                 return PlaceMatch(place, prefix[0][0])
+
+            parts = await (await conn.execute(AREA_PREFIX_SQL, {"pattern": f"{_escape_like(place)} %"})).fetchall()
+            match = choose_prefix(place, parts)
+            if match:
+                return match
 
             rows = await (await conn.execute(FUZZY_SQL, {"place": place})).fetchall()
         return choose_fuzzy(place, rows)

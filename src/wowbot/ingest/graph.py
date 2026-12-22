@@ -17,12 +17,17 @@ from psycopg.types.json import Jsonb
 from wowbot.config import Settings
 from wowbot.db import apply_schema, connect
 from wowbot.ingest.cmangos_loot import COMMIT as CMANGOS_COMMIT, DUMP_NAME, as_dicts, read_dump
+from wowbot.ingest.documents import INTERNAL_NAME
 from wowbot.factions import NOT_ATTACKABLE_FLAGS, Faction, Template, attackable_by
 from wowbot.kg import SOURCE_PRIORITY, Edge, Node, NodeType, Relation, Source, node_id
 
 log = logging.getLogger(__name__)
 
 PET_NOTE = "Classic-Daten, Forever kann abweichen"
+# Gleicher Export wie in local_update.sh, daraus kommen die namenlosen Platzhalter.
+QUESTIE_EXPORT = Path("data/questiedb/forever")
+# SPELL_AURA_MOD_INVISIBILITY: Ein NPC mit dieser Aura in creature_template_addon ist ohne Hilfsmittel unsichtbar.
+AURA_INVISIBILITY = 18
 # Quelle einer Dropchance -> Knotentyp der Quelle.
 DROP_SOURCE_TYPE = {"npc": NodeType.NPC, "pickpocket": NodeType.NPC, "skinning": NodeType.NPC,
                     "object": NodeType.OBJECT, "container": NodeType.ITEM, "disenchant": NodeType.ITEM,
@@ -46,6 +51,8 @@ class SourceData:
     trainer_spells: list[tuple]  # npc_id, spell_id, spell_name, cost, req_level
     item_teaches: list[tuple]    # item_id, spell_id
     unit_flags: dict[int, int] = field(default_factory=dict)  # npc_id -> creature_template.UnitFlags
+    invisible: frozenset[int] = frozenset()  # NPCs mit Unsichtbarkeitsaura aus CMaNGOS
+    nameless: frozenset[str] = frozenset()  # Knoten-IDs, die QuestieDB nur ohne Namen kennt
     faction_templates: dict[int, Template] = field(default_factory=dict)  # Forever-Client
     factions: dict[int, Faction] = field(default_factory=dict)
     cmangos_version: str | None = None  # Commit des classic-db-Dumps
@@ -95,7 +102,7 @@ class _Builder:
         edge = Edge(src, rel, dst, source, props, source_version)
         self.edges.setdefault(edge.key, edge)
 
-    def finish(self) -> Graph:
+    def finish(self, nameless: frozenset[str] = frozenset()) -> Graph:
         nodes = []
         for nid, by_source in self.candidates.items():
             ordered = sorted(by_source, key=SOURCE_PRIORITY.index)
@@ -111,7 +118,9 @@ class _Builder:
         for edge in self.edges.values():
             missing = tuple(end for end in (edge.src, edge.dst) if end not in ids)
             if missing:
-                skipped.append(Skipped(edge.key, "missing_node", missing))
+                # Platzhalter ohne Namen sind keine Lücke in unseren Daten, sondern in QuestieDB.
+                reason = "nameless_node" if all(end in nameless for end in missing) else "missing_node"
+                skipped.append(Skipped(edge.key, reason, missing))
             else:
                 edges.append(edge)
         return Graph(sorted(nodes, key=lambda n: n.id), sorted(edges, key=lambda e: e.key),
@@ -157,7 +166,8 @@ def _add_entities(b: _Builder, data: SourceData) -> None:
             b.node(NodeType.NPC, game_id, name_en, name_de, Q, commit, source_version=commit,
                    min_level=d.get("minLevel"), max_level=d.get("maxLevel"), rank=d.get("rank"), zone_id=d.get("zoneID"),
                    health=d.get("minLevelHealth"), faction_template=d.get("factionID"),
-                   attackable_by=_attackable_by(data, game_id, d.get("factionID")))
+                   attackable_by=_attackable_by(data, game_id, d.get("factionID")),
+                   invisible=True if game_id in data.invisible else None)
         elif kind == "quest":
             b.node(NodeType.QUEST, game_id, name_en, name_de, Q, commit, source_version=commit,
                    level=d.get("questLevel"), required_level=d.get("requiredLevel"), zone_id=d.get("zoneOrSort"))
@@ -274,7 +284,7 @@ def build(data: SourceData) -> Graph:
             b.node(NodeType.SPELL, spell, name_en, name_de, C, "SpellName")
 
     # Faktknoten entstehen auf dem Server aus dessen confirmed_facts, siehe ADR-032.
-    return b.finish()
+    return b.finish(data.nameless)
 
 
 # Gespeicherte Form: Knoten id -> Werte, Kanten Schlüssel -> Werte. JSON sortiert, damit Vergleiche stabil sind.
@@ -352,24 +362,51 @@ READ_SQL = {
 PET_FIELDS = ("Entry", "MinMeleeDmg", "MaxMeleeDmg", "Armor", "MeleeBaseAttackTime", "MinLevelHealth")
 
 
-def read_creatures(dump: Path) -> tuple[dict[int, dict], dict[int, int]]:
-    """Werte zähmbarer Tiere und UnitFlags aller NPCs. Alles andere liegt schon in cm_npcs."""
+def invisible_npcs(addons: list[dict], spells: list[dict]) -> frozenset[int]:
+    """NPCs, deren Grundauren eine Unsichtbarkeit enthalten, etwa Greater Invisibility (16380)."""
+    hiding = {row["Id"] for row in spells
+              if AURA_INVISIBILITY in (row["EffectApplyAuraName1"], row["EffectApplyAuraName2"], row["EffectApplyAuraName3"])}
+    return frozenset(row["entry"] for row in addons
+                     if any(int(aura) in hiding for aura in (row["auras"] or "").split() if aura.isdigit()))
+
+
+def read_creatures(dump: Path) -> tuple[dict[int, dict], dict[int, int], frozenset[int]]:
+    """Werte zähmbarer Tiere, UnitFlags und Unsichtbarkeit aller NPCs. Alles andere liegt schon in cm_npcs."""
     with gzip.open(dump, "rt", encoding="utf-8", errors="replace") as lines:
-        columns, rows = read_dump(lines, {"creature_template"})
-    creatures = list(as_dicts(columns["creature_template"], rows["creature_template"]))
+        columns, rows = read_dump(lines, {"creature_template", "creature_template_addon", "spell_template"})
+    table = {name: list(as_dicts(columns[name], rows[name])) for name in columns}
+    creatures = table["creature_template"]
     pets = {row["Entry"]: {key: row[key] for key in PET_FIELDS} for row in creatures if row["CreatureTypeFlags"] & 1}
-    return pets, {row["Entry"]: row["UnitFlags"] for row in creatures}
+    hidden = invisible_npcs(table["creature_template_addon"], table["spell_template"])
+    return pets, {row["Entry"]: row["UnitFlags"] for row in creatures}, hidden
 
 
-def read_sources(conn, dump: Path) -> SourceData:
+def read_nameless(directory: Path) -> frozenset[str]:
+    """Zeilen des Questie-Exports, die documents.py verwirft: ohne Namen oder mit internem Platzhalter."""
+    found = set()
+    for kind, node_type in (("npc", NodeType.NPC), ("item", NodeType.ITEM), ("object", NodeType.OBJECT),
+                            ("quest", NodeType.QUEST)):
+        path = directory / f"forever_{kind}.jsonl"
+        if not path.exists():
+            continue
+        with path.open(encoding="utf-8") as file:
+            for line in file:
+                row = json.loads(line)
+                if not row.get("name") or INTERNAL_NAME.search(row["name"]):
+                    found.add(node_id(node_type, row["id"]))
+    return frozenset(found)
+
+
+def read_sources(conn, dump: Path, questie: Path = QUESTIE_EXPORT) -> SourceData:
     values = {name: conn.execute(sql).fetchall() for name, sql in READ_SQL.items()}
     values["spell_names"] = {row[0]: (row[1], row[2]) for row in values["spell_names"]}
     templates = {row[0]: Template(*row[1:5], tuple(row[5]), tuple(row[6])) for row in values.pop("faction_templates")}
     factions = {row[0]: Faction(row[1], *(tuple(column) for column in row[2:])) for row in values.pop("factions")}
-    creatures, unit_flags = read_creatures(dump)
+    creatures, unit_flags, invisible = read_creatures(dump)
     # Der Dump kommt aus diesem festen Commit, siehe cmangos_loot.download.
-    return SourceData(**values, creatures=creatures, unit_flags=unit_flags, faction_templates=templates,
-                      factions=factions, cmangos_version=CMANGOS_COMMIT)
+    return SourceData(**values, creatures=creatures, unit_flags=unit_flags, invisible=invisible,
+                      nameless=read_nameless(questie), faction_templates=templates, factions=factions,
+                      cmangos_version=CMANGOS_COMMIT)
 
 
 def read_graph(conn) -> tuple[dict, dict, dict]:
