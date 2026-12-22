@@ -2,7 +2,7 @@ import asyncio
 import importlib.util
 from pathlib import Path
 
-from wowbot.goldset import case_start
+from wowbot.goldset import case_start, plain
 from wowbot.kg_queries import GraphResult
 from wowbot.llm import Completion, FollowUp, GraphQuery
 
@@ -13,6 +13,14 @@ spec.loader.exec_module(run_eval)
 
 def checks(case, answer):
     return run_eval.score(case, {"answer": answer, "answered": True}, None)
+
+
+def test_contains_ignores_markdown_and_spacing():
+    case = {"contains": [["Platz 4", "Rang 4"]], "not_contains": ["Platz 5", "Rang 5"]}
+    for answer in ("den **Rang** 4", "den Rang **4**", "auf `Platz`\n  4", "_Rang_ 4"):
+        assert checks(case, answer) == {"refusal": True, "contains": True, "not_contains": True}, answer
+    assert not checks(case, "auf **Platz 5**")["not_contains"]
+    assert plain("a **b**  __c__\n`d` *e*") == "a b c d e"
 
 
 def test_contains_accepts_alternatives():

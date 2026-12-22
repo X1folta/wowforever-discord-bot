@@ -21,9 +21,18 @@ def ratio(values: list[bool]) -> float | None:
     return round(sum(values) / len(values), 3) if values else None
 
 
+MARKDOWN = re.compile(r"\*\*|__|[*_`]")
+SPACE = re.compile(r"\s+")
+
+
+def plain(text: str) -> str:
+    """Ohne Markdown-Zeichen und mit einfachem Leerraum, sonst trennt etwa „den Rang **4**“ den Fakt."""
+    return SPACE.sub(" ", MARKDOWN.sub("", text)).strip()
+
+
 def mentions(answer: str, fact: str | list[str]) -> bool:
     """Ein Fakt ist ein Wort oder eine Liste gleichwertiger Schreibweisen (DE und EN)."""
-    return any(text in answer for text in ([fact] if isinstance(fact, str) else fact))
+    return any(plain(text) in plain(answer) for text in ([fact] if isinstance(fact, str) else fact))
 
 
 def contains_entry(data, wanted: dict) -> bool:
@@ -77,7 +86,7 @@ def score(case: dict, state: dict, expected_count: int | None) -> dict:
         facts, needed = (spec, 1) if isinstance(spec, list) else (spec["facts"], spec.get("min", 1))
         checks["contains_any"] = sum(mentions(answer, fact) for fact in facts) >= needed
     if "not_contains" in case:
-        checks["not_contains"] = not any(text in answer for text in case["not_contains"])
+        checks["not_contains"] = not any(mentions(answer, text) for text in case["not_contains"])
     if "sql_contains" in case:
         checks["sql"] = all(text.lower() in (state.get("sql") or "").lower() for text in case["sql_contains"])
     if "not_sql_contains" in case:
