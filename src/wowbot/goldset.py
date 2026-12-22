@@ -9,11 +9,12 @@ from typing import Any
 
 from wowbot.agent_runs import Meter, current_meter
 from wowbot.followup import rewrite_followup
+from wowbot.kg_queries import GraphResult
 
 log = logging.getLogger(__name__)
 
 # Bei jeder Änderung an Fällen oder Prüfregeln erhöhen, ältere Läufe behalten ihre Version.
-GOLDSET_VERSION = 5
+GOLDSET_VERSION = 6
 
 
 def ratio(values: list[bool]) -> float | None:
@@ -36,13 +37,26 @@ def contains_entry(data, wanted: dict) -> bool:
     return False
 
 
-async def case_question(llm, case: dict) -> str | None:
-    """Mit Verlauf schreibt der Bot die Nachricht erst um. None heisst, er hätte nicht geantwortet."""
+async def case_start(llm, case: dict) -> dict | None:
+    """Startzustand wie im Bot: Verlauf wird erst umgeschrieben, None heisst, er hätte nicht geantwortet.
+    previous ist ein gespeichertes Graph-Ergebnis wie in answers.graph_result."""
     if not case.get("history"):
-        return case["question"]
+        return {"question": case["question"]}
     rewritten = await rewrite_followup(llm, [tuple(pair) for pair in case["history"]], case["question"])
     question = rewritten.parsed.question.strip()
-    return question if rewritten.parsed.is_question and question else None
+    if not rewritten.parsed.is_question or not question:
+        return None
+    start: dict = {"question": question}
+    if rewritten.parsed.from_previous and case.get("previous"):
+        start["previous"] = GraphResult.from_stored(case["previous"])
+    return start
+
+
+async def case_state(graph: Any, llm: Any, case: dict) -> dict:
+    start = await case_start(llm, case)
+    state = {"answer": "", "answered": False, "sources": []} if start is None else await graph.ainvoke(start)
+    state["rewritten"] = start["question"] if start and case.get("history") else None
+    return state
 
 
 def score(case: dict, state: dict, expected_count: int | None) -> dict:
@@ -83,6 +97,9 @@ def score(case: dict, state: dict, expected_count: int | None) -> dict:
         checks["graph_contains"] = all(contains_entry(data, wanted) for wanted in case["graph_contains"])
     if "history" in case:
         checks["followup"] = bool(state.get("rewritten"))
+    if "previous" in case:
+        # Die Antwort kommt aus dem gespeicherten Ergebnis, ohne neue Abfrage.
+        checks["previous"] = (state.get("graph_status") or {}).get("status") == "vorherig"
     return checks
 
 
@@ -91,8 +108,9 @@ def load_cases(path: Path) -> list[dict]:
 
 
 def graph_cases(cases: list[dict]) -> list[dict]:
-    """Fälle, die über den Wissensgraphen laufen sollen. Nur diese prüft ein Graph-Update."""
-    return [case for case in cases if "graph" in case.get("route", [])]
+    """Fälle, die über den Wissensgraphen laufen sollen. Nur diese prüft ein Graph-Update.
+    graph_update false nimmt einen Fall heraus, der nicht in 5 von 5 Läufen besteht."""
+    return [case for case in cases if "graph" in case.get("route", []) and case.get("graph_update", True)]
 
 
 STAMP = re.compile(r"_(\d{8}T\d{6}Z)\.json$")
@@ -145,10 +163,7 @@ async def _attempt(graph: Any, llm: Any, case: dict) -> tuple[dict, float]:
     token = current_meter.set(meter)
     entry: dict = {"id": case["id"]}
     try:
-        question = await case_question(llm, case)
-        state = ({"answer": "", "answered": False, "sources": []} if question is None
-                 else await graph.ainvoke({"question": question}))
-        state["rewritten"] = question if case.get("history") else None
+        state = await case_state(graph, llm, case)
         entry["checks"] = score(case, state, None)
         entry["passed"] = all(entry["checks"].values())
     except Exception as error:
