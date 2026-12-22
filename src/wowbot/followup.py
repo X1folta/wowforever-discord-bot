@@ -12,7 +12,11 @@ Falls ja: Formuliere sie so um, dass sie ohne den Verlauf verständlich ist. Ers
 "dort" oder "die zweite" durch die konkreten Namen aus dem Verlauf. Behalte das Thema des Verlaufs
 bei, wenn die Nachricht daran anschliesst, etwa dass es um ein Jäger-Pet, eine Fraktion, einen Beruf
 oder einen Ort geht. Behalte die Sprache der neuen Nachricht bei und erfinde nichts dazu, das nicht
-im Verlauf steht."""
+im Verlauf steht.
+
+Setze from_previous nur, wenn die Frage etwas zum Ergebnis der letzten Antwort wissen will, etwa den
+Rang, den Wert oder die Position eines dort genannten Eintrags. Fragt sie nach einem neuen Ding, einer
+anderen Fraktion oder anderen Bedingungen, setze es nicht."""
 MAX_ANSWER = 600
 
 

@@ -12,6 +12,7 @@ tags:
 | Datei | Prüft |
 |---|---|
 | `test_documents.py` | Texte, Sprachen, Mischmarkierung, Auswahl seltener Tiere im Wiki-Lauf |
+| `test_followup_previous.py` | gespeichertes Graph-Ergebnis mit Grenze, Nachfrage ohne neue Abfrage und Suche, `from_previous` nur mit gespeichertem Ergebnis, Antwortzeile mit `graph_result` |
 | `test_graph.py`, `test_graph_route.py` | Routen, Absagen, Karte, Quellenstatus, SQL-Rückfall, nur ein Versuch nach Zeitlimit, Route `graph` mit Rückfall und zitierten Kantenquellen, Ablauf, Kopftext und Beschreibung im Analyse-Prompt für jedes Muster, Spur mit SQL-Versuchen und Graph-Status, Regeln zu Itemstufen und Spawnpunkten in den Prompts |
 | `test_sql_tools.py` | Angriffe, erlaubte Abfragen, Limit, `NULLS LAST`, gesperrte Graph-Views |
 | `test_names.py` | Apostroph-Varianten, gleiche Regel in Python und SQL, Umschreiben von `ILIKE` inklusive `NOT`, `ESCAPE` und Platzhaltern |

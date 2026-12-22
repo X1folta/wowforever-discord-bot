@@ -1,5 +1,6 @@
 """Feste, geprüfte Abfragemuster im Wissensgraphen. Das Modell wählt nur Muster und Werte, nie das SQL."""
 
+import json
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -282,6 +283,25 @@ class GraphResult:
     @property
     def empty(self) -> bool:
         return not self.data.get("found", True)
+
+    @classmethod
+    def from_stored(cls, value: dict) -> "GraphResult":
+        return cls(value["pattern"], value["data"], Counter(value.get("edge_sources") or {}),
+                   set(value.get("notes") or []))
+
+
+# Gemessen bis rund 12,5 KB (zone_quests mit 50 Quests), grössere speichert die Antwort nicht.
+MAX_STORED_BYTES = 32_000
+
+
+def stored_result(result: GraphResult | None) -> dict | None:
+    """Ergebnis als JSON für answers.graph_result, damit Nachfragen ohne neue Abfrage auskommen."""
+    if result is None:
+        return None
+    # default=str wie im Antwortkontext, das Modell sieht bei der Nachfrage dieselben Werte.
+    text = json.dumps({"pattern": result.pattern, "data": result.data, "edge_sources": dict(result.edge_sources),
+                       "notes": sorted(result.notes)}, ensure_ascii=False, default=str)
+    return json.loads(text) if len(text.encode()) <= MAX_STORED_BYTES else None
 
 
 @dataclass(frozen=True)

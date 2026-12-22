@@ -26,7 +26,7 @@ Feste, geprüfte Abfragemuster im [[Wissensgraph]]. Das Modell wählt nur Muster
 - `check_query`: prüft alle Werte vor der Ausführung, wirft `InvalidGraphQuery`.
 - `resolve`: exakte Treffer vor ähnlichen, Apostrophe egal über `name_key`, siehe [[names.py]].
 - `read_only`: Transaktion mit Leserolle, `READ ONLY`, `search_path` aus `READ_PATH` (`bot_read, public`) und 2 s Zeitlimit. Mit `SHADOW_PATH` liest der [[GraphRunner]] zuerst den Schattengraphen `bot_next`, siehe [[ADR-034 Schattentabellen und Tausch per SQL]]. Genutzt vom [[GraphRunner]] und vom [[Knowledge-MCP-Server]].
-- `GraphResult`: Daten, gezählte Kantenquellen und Hinweise wie `classic`.
+- `GraphResult`: Daten, gezählte Kantenquellen und Hinweise wie `classic`. `stored_result` macht daraus JSON für `answers.graph_result`, höchstens `MAX_STORED_BYTES` (32 KB), `GraphResult.from_stored` liest es zurück.
 - `_sources`: Händler, Herstellung und Farmorte pro Item, gemeinsam für `material_sources` und `item_sources`.
 - `gather_spots`: Spawnpunkte von Vorkommen wie Erzadern pro Zone, Truhen unter 10 % ausgenommen. Eine Zone zählt erst ab zusammen 20 Spawnpunkten (`MIN_FARM_SPAWNS`), wie bei `farm_spots`.
 - `rank_zones`: ordnet Farmzonen streng nach Stück pro 100 Kills, Spawns nur bei gleichem Wert. `with_close_zones` nimmt Zonen nah an der letzten gezeigten mit, siehe [[ADR-028 Farmzonen nach Stück pro 100 Kills]].

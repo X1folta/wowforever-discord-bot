@@ -13,6 +13,7 @@ code: "src/wowbot/llm.py"
 LLM-Aufrufe hinter einer kleinen Schnittstelle.
 
 - Ausgabeformate: [[QuestionAnalysis]], [[GraphQuery]], [[SqlPlan]], [[GeneratedAnswer]]
+- `FollowUp`: umgeschriebene Nachfrage, mit `from_previous`, wenn das letzte Graph-Ergebnis reicht, siehe [[ADR-041 Nachfragen aus dem gespeicherten Graph-Ergebnis]]
 - Ergebnis: [[Completion]]
 - Implementierung: [[AnthropicLLM]]
 - Schnittstelle: `LLM`, siehe [[Protocol-Schnittstellen]]

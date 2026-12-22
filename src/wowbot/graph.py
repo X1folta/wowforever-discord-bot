@@ -348,6 +348,8 @@ class QueryState(TypedDict, total=False):
     sql_attempts: list[dict[str, Any]]
     graph_query: GraphQuery | None
     graph_result: GraphResult | None
+    # Gespeichertes Ergebnis der letzten Antwort, wenn die Nachfrage sich nur darauf bezieht.
+    previous: GraphResult | None
     graph_status: dict[str, str | None]
     hits: list[Hit]
     facts: list[Hit]
@@ -516,6 +518,8 @@ def run_trace(state: dict) -> dict[str, Any]:
     graph = None
     if query is not None:
         graph = {"query": query.model_dump(), **(state.get("graph_status") or {"status": None, "detail": None})}
+    elif state.get("previous") is not None:
+        graph = {"query": None, **_graph_status("vorherig")}
     return {"question": state.get("question"), "route": state.get("route"), "graph": graph,
             "sql": state.get("sql_attempts") or [], "answered": state.get("answered")}
 
@@ -643,6 +647,11 @@ def build_graph(
             return {"graph_status": _graph_status("leer")}
         return {"graph_result": result, "graph_status": _graph_status("ok")}
 
+    async def use_previous(state: QueryState) -> QueryState:
+        # Nachfrage auf die letzte Antwort: dasselbe Ergebnis, keine neue Abfrage und keine Suche.
+        return {"route": "graph", "graph_query": None, "graph_result": state["previous"],
+                "graph_status": _graph_status("vorherig")}
+
     async def retrieve(state: QueryState) -> QueryState:
         found = await searcher.search(state["queries"], state["language"], top_k)
         known = {hit.key for hit in state.get("hits") or []}
@@ -731,6 +740,8 @@ def build_graph(
         return state["route"] == "graph" and kg is not None and state.get("graph_query") is not None
 
     def after_analyze(state: QueryState) -> str:
+        if state.get("previous") is not None:
+            return "use_previous"
         if state["route"] == "graph" and not graph_ready(state):
             # Ohne Muster oder Runner bleibt nur die Suche.
             return "retrieve"
@@ -773,11 +784,13 @@ def build_graph(
     graph.add_node("refuse_place", refuse_place)
     graph.add_node("run_sql", run_sql)
     graph.add_node("run_graph", run_graph)
+    graph.add_node("use_previous", use_previous)
     graph.add_node("retrieve", retrieve)
     graph.add_node("generate", generate)
     graph.add_node("refuse", refuse)
     graph.add_edge(START, "analyze")
-    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "resolve_places", "run_graph"])
+    graph.add_conditional_edges("analyze", after_analyze, ["retrieve", "resolve_places", "run_graph", "use_previous"])
+    graph.add_edge("use_previous", "generate")
     graph.add_conditional_edges("resolve_places", after_places, ["run_sql", "retrieve", "refuse_place", "run_graph"])
     graph.add_conditional_edges("run_graph", after_graph, ["generate", "retrieve"])
     graph.add_conditional_edges("run_sql", after_sql, ["retrieve", "generate"])

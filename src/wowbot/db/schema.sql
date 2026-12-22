@@ -586,6 +586,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 CREATE INDEX IF NOT EXISTS agent_runs_budget ON agent_runs (requested_by, created_at);
 CREATE INDEX IF NOT EXISTS agent_runs_open ON agent_runs (created_at) WHERE status = 'proposed';
 ALTER TABLE answers ADD COLUMN IF NOT EXISTS run_id bigint REFERENCES agent_runs (id);
+-- Graph-Ergebnis der Antwort für Nachfragen, siehe kg_queries.stored_result.
+ALTER TABLE answers ADD COLUMN IF NOT EXISTS graph_result jsonb;
 -- Route, Graph-Muster und SQL mit Zeilenzahl pro Frage (graph.run_trace), ohne Discord-IDs.
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS trace jsonb;
 -- Budget-Absagen als eigener Status statt rejected, das bleibt dem Admin. Alte Absagen ziehen mit um.

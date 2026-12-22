@@ -45,7 +45,7 @@ from wowbot.graph import build_graph, run_trace
 from wowbot.haiku import HaikuStore, format_haiku, is_due
 from wowbot.ingest.client_items import load_items
 from wowbot.items import ItemLookup, find_mentions, without_mentions
-from wowbot.kg_queries import SHADOW_PATH, GraphRunner
+from wowbot.kg_queries import SHADOW_PATH, GraphResult, GraphRunner, stored_result
 from wowbot.links import LinkResolver
 from wowbot.llm import AnthropicLLM
 from wowbot.retrieval import Retriever
@@ -64,8 +64,8 @@ MAX_QUESTION_LENGTH = 500
 
 INSERT_ANSWER = """
     INSERT INTO answers (message_id, channel_id, user_id, question, answer, lang, sources,
-                         input_tokens, output_tokens, latency_ms, run_id)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         input_tokens, output_tokens, latency_ms, run_id, graph_result)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """
 UPSERT_FEEDBACK = """
     INSERT INTO feedback (message_id, user_id, value)
@@ -74,7 +74,7 @@ UPSERT_FEEDBACK = """
     ON CONFLICT (message_id, user_id) DO UPDATE SET value = EXCLUDED.value, created_at = now()
 """
 THREAD_HISTORY = """
-    SELECT question, answer FROM answers WHERE channel_id = %s ORDER BY created_at DESC LIMIT %s
+    SELECT question, answer, graph_result FROM answers WHERE channel_id = %s ORDER BY created_at DESC LIMIT %s
 """
 DELETE_FEEDBACK = """
     DELETE FROM feedback WHERE message_id = %(message)s AND user_id = %(user)s AND value = %(value)s
@@ -469,15 +469,19 @@ class WowBot(discord.Client):
         async with lock, message.channel.typing():
             async with self.pool.connection() as conn:
                 rows = await (await conn.execute(THREAD_HISTORY, (message.channel.id, HISTORY_SIZE))).fetchall()
-            history = [tuple(row) for row in reversed(rows)]
+            # Die Abfrage liefert das Neueste zuerst, das Modell liest den Verlauf von oben nach unten.
+            history = [(question, answer) for question, answer, _ in reversed(rows)]
+            stored = rows[0][2] if rows else None
 
             async def work() -> dict | None:
-                # Die Abfrage liefert das Neueste zuerst, das Modell liest den Verlauf von oben nach unten.
                 rewritten = await rewrite_followup(self.llm, history, text)
                 question = rewritten.parsed.question.strip()
                 if not rewritten.parsed.is_question or not question:
                     return None
-                state = await self.graph.ainvoke({"question": question})
+                start: dict = {"question": question}
+                if rewritten.parsed.from_previous and stored:
+                    start["previous"] = GraphResult.from_stored(stored)
+                state = await self.graph.ainvoke(start)
                 state["question"] = question
                 state["input_tokens"] += rewritten.input_tokens
                 state["output_tokens"] += rewritten.output_tokens
@@ -604,6 +608,7 @@ async def post_answer(
                 message.id, message.channel.id, user_id, question, state["answer"],
                 state["language"], Jsonb(state["sources"]),
                 state["input_tokens"], state["output_tokens"], latency_ms, run_id,
+                Jsonb(stored) if (stored := stored_result(state.get("graph_result"))) else None,
             ),
         )
     for emoji in FEEDBACK:
