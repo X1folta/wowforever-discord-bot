@@ -21,7 +21,7 @@ Jeder Knoten und jede Kante im [[Wissensgraph]] trägt vier Angaben. Regeln: [[A
 Liefern Questie und CMaNGOS dieselbe Kante, etwa einen Drop, stehen beide da. Questie sagt, dass es den Drop gibt, CMaNGOS liefert die Chancen. So bleibt sichtbar, wer was behauptet.
 
 ## Übersprungene Kanten
-Fehlt ein Endpunkt, landet die Kante mit Grund `missing_node` in `kg_skipped`. Beim ersten Lauf waren es 1610, etwa Lehrerzauber ohne Namen im Client.
+Fehlt ein Endpunkt, landet die Kante in `kg_skipped`. Der Grund `nameless_node` heisst, jeder fehlende Endpunkt steht im Questie-Export nur ohne Namen oder als interner Platzhalter wie „(Only GM can see it)“. Diese Zeilen verwirft schon [[documents.py]], es ist keine Lücke in unseren Daten. `missing_node` bleibt für echte Lücken. Beim ersten Lauf waren es 1610 Kanten, etwa Lehrerzauber ohne Namen im Client. Am 2026-12-22 waren von 2585 übersprungenen Kanten 1331 `nameless_node`.
 
 ## Unterschied zum [[Quellenstatus]]
 Der Quellenstatus beschreibt eine ganze Antwort für Nutzer. Herkunft und Vertrauen gelten pro Zeile und sind für Prüfungen und Werkzeuge gedacht.

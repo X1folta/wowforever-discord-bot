@@ -158,7 +158,7 @@ Auf dem Server, in `/opt/wowbot`:
    ```bash
    bash scripts/deploy.sh
    ```
-   Das muss vor Schritt 4 geschehen. Die Faktknoten im Schattengraphen übernehmen den Owner beim Einspielen aus `confirmed_facts`, ein späterer Nachtrag erreicht sie erst beim nächsten Update. Im Log steht danach, wie viele Namen nachgetragen wurden:
+   Das muss vor Schritt 4 geschehen. Die Schattentabellen übernehmen die CHECK-Regeln der laufenden Tabellen, ein Dump mit neuen Werten wie dem Grund `nameless_node` in `kg_skipped` braucht deshalb zuerst das neue Schema. Die Faktknoten im Schattengraphen übernehmen den Owner beim Einspielen aus `confirmed_facts`, ein späterer Nachtrag erreicht sie erst beim nächsten Update. Im Log steht danach, wie viele Namen nachgetragen wurden:
    ```bash
    docker compose logs bot | grep Anzeigenamen
    ```

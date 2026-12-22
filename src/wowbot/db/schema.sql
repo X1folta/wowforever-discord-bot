@@ -637,7 +637,7 @@ CREATE TABLE IF NOT EXISTS kg_skipped (
     rel        text NOT NULL,
     dst        text NOT NULL,
     source     text NOT NULL,
-    reason     text NOT NULL CHECK (reason IN ('missing_node')),
+    reason     text NOT NULL CHECK (reason IN ('missing_node', 'nameless_node')),
     missing    text[] NOT NULL,
     ingest_run timestamptz NOT NULL,
     PRIMARY KEY (src, rel, dst, source)
@@ -656,6 +656,9 @@ ALTER TABLE kg_edges ADD CONSTRAINT kg_edges_rel_check CHECK (rel IN ('starts_qu
     'part_of_zone', 'pet_family', 'describes'));
 ALTER TABLE kg_edges DROP CONSTRAINT IF EXISTS kg_edges_source_check;
 ALTER TABLE kg_edges ADD CONSTRAINT kg_edges_source_check CHECK (source IN ('confirmed', 'client', 'questie', 'cmangos', 'wiki', 'derived'));
+-- nameless_node: Ziel steht in QuestieDB nur ohne Namen, missing_node: Ziel fehlt ganz.
+ALTER TABLE kg_skipped DROP CONSTRAINT IF EXISTS kg_skipped_reason_check;
+ALTER TABLE kg_skipped ADD CONSTRAINT kg_skipped_reason_check CHECK (reason IN ('missing_node', 'nameless_node'));
 ALTER TABLE kg_edges DROP CONSTRAINT IF EXISTS kg_edges_trust_check;
 ALTER TABLE kg_edges ADD CONSTRAINT kg_edges_trust_check CHECK (trust IN ('confirmed', 'game_data', 'wiki', 'derived'));
 ALTER TABLE kg_skipped DROP CONSTRAINT IF EXISTS kg_skipped_source_check;
