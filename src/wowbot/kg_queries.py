@@ -160,6 +160,8 @@ SQL = {
             ) best
             WHERE e.rel = 'drops' AND e.dst = ANY(%(items)s) AND e.src LIKE 'npc:%%'
               AND coalesce(n.props->'attackable_by'->>'value', '') <> 'none'
+              -- Unsichtbare NPCs wie die Lordaeron Citizens sieht man ohne Hilfsmittel nicht.
+              AND NOT coalesce((n.props->>'invisible')::boolean, false)
               AND (%(faction)s = 'any'
                    OR coalesce(n.props->'attackable_by'->>'value', 'both') IN (%(faction)s, 'both'))
         ), placed AS (

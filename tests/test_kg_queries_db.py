@@ -147,7 +147,10 @@ def _faction_graph():
 
 
 def _farm(faction):
-    nodes, edges = _faction_graph()
+    return _farm_with(*_faction_graph(), faction)
+
+
+def _farm_with(nodes, edges, faction):
     query = GraphQuery(pattern="material_sources", entity="Bandage Item", faction=faction)
     reagent = _run(_with_graph(nodes, edges, query)).data["recipes"][0]["reagents"][0]
     singles = [(n["id"], n["attackable_by"]) for n in reagent["single_npcs"]]
@@ -172,6 +175,15 @@ def test_db_farm_spots_without_faction_mark_both_sides():
     assert singles == [("npc:1245", "horde"), ("npc:22", "both"), ("npc:23", None)]
     # Marines und Bluffwatcher erreichen zusammen 20 Spawns, die schwächeren Kolkar zählen nicht mehr.
     assert sorted(mobs) == [("npc:30", "horde"), ("npc:32", "alliance")]
+
+
+def test_db_farm_spots_leave_out_invisible_npcs():
+    nodes, edges = _faction_graph()
+    nodes = [(nid, name, {**props, "invisible": True}) if nid in ("npc:30", "npc:22") else (nid, name, props)
+             for nid, name, props in nodes]
+    singles, mobs, _ = _farm_with(nodes, edges, "any")
+    assert "npc:22" not in [nid for nid, _ in singles] and "npc:30" not in [nid for nid, _ in mobs]
+    assert "npc:1245" in [nid for nid, _ in singles]
 
 
 def test_db_item_sources_farm_the_item_itself():

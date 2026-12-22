@@ -32,6 +32,6 @@ Feste, geprüfte Abfragemuster im [[Wissensgraph]]. Das Modell wählt nur Muster
 - `rank_zones`: ordnet Farmzonen streng nach Stück pro 100 Kills, Spawns nur bei gleichem Wert. `with_close_zones` nimmt Zonen nah an der letzten gezeigten mit, siehe [[ADR-028 Farmzonen nach Stück pro 100 Kills]].
 
 ## Farmorte
-Pro Drop zählt der ergiebigste Weg: Chance mal mittlere Menge ergibt die Stückzahl pro Kill. Pro Zone werden die Stückzahlen über alle Spawns summiert, die drei besten Zonen kommen mit ihren drei besten Mobs. NPCs mit nur einem Spawn stehen ab 25 % getrennt. NPCs, die niemand angreifen kann, fehlen, mit Fraktion nur die für sie angreifbaren, siehe [[Angreifbarkeit nach Fraktion]].
+Pro Drop zählt der ergiebigste Weg: Chance mal mittlere Menge ergibt die Stückzahl pro Kill. Pro Zone werden die Stückzahlen über alle Spawns summiert, die drei besten Zonen kommen mit ihren drei besten Mobs. NPCs mit nur einem Spawn stehen ab 25 % getrennt. NPCs, die niemand angreifen kann, fehlen, mit Fraktion nur die für sie angreifbaren, siehe [[Angreifbarkeit nach Fraktion]]. Unsichtbare NPCs (`invisible`) fehlen immer, etwa die Lordaeron Citizens in Undercity.
 
 Tests: `test_kg_queries.py` mit Attrappen, `test_kg_queries_db.py` gegen Postgres, siehe [[Testsuite]].

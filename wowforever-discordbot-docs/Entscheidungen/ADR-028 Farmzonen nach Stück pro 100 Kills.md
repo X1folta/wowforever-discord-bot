@@ -31,6 +31,6 @@ tags:
 **Grenzen:**
 - Keine Dichte: Zonengrössen in Yards fehlen in der Datenbank.
 - Respawn-Zeiten und Wege zwischen den Spawns zählen nicht.
-- Mobs, die nur mit Hilfsmitteln sichtbar sind, zählen mit. Die Lordaeron Citizens in Undercity tragen die Aura Greater Invisibility (16380), sind laut Fraktion aber für beide Seiten angreifbar und erscheinen deshalb mit 78 pro 100 Kills.
+- Mobs, die nur mit Hilfsmitteln sichtbar sind, zählten bis zum 22.12.2026 mit, etwa die Lordaeron Citizens in Undercity mit 78 pro 100 Kills. Seitdem fehlen NPCs mit einer Unsichtbarkeitsaura in `creature_template_addon` (25 Templates). Auren einzelner Spawns aus `creature_addon` sind nicht ausgewertet.
 
 Code: `src/wowbot/kg_queries.py`, `src/wowbot/graph.py`, Tests in `tests/test_kg_queries.py`, `tests/test_kg_queries_db.py`, `tests/test_graph_route.py`

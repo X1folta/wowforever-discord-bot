@@ -1,7 +1,7 @@
 from dataclasses import fields, replace
 
 from wowbot.factions import Faction, Template
-from wowbot.ingest.graph import PET_NOTE, READ_SQL, SourceData, build, plan_changes, rows_of
+from wowbot.ingest.graph import PET_NOTE, READ_SQL, SourceData, build, invisible_npcs, plan_changes, rows_of
 from wowbot.kg import NodeType, Relation, Source, Trust
 
 
@@ -126,6 +126,22 @@ def test_npc_attackable_by_from_client_factions_and_cmangos_flags():
     # Template nicht im Client: unbekannt, kein Feld.
     assert "attackable_by" not in nodes["npc:8"].props
     assert nodes["npc:9"].props["faction_template"] == 57
+
+
+def test_invisible_npcs_come_from_their_base_auras():
+    spells = [{"Id": 16380, "EffectApplyAuraName1": 18, "EffectApplyAuraName2": 0, "EffectApplyAuraName3": 0},
+              {"Id": 18950, "EffectApplyAuraName1": 19, "EffectApplyAuraName2": 0, "EffectApplyAuraName3": 0},
+              {"Id": 500, "EffectApplyAuraName1": 0, "EffectApplyAuraName2": 0, "EffectApplyAuraName3": 18}]
+    addons = [{"entry": 3617, "auras": "16380"}, {"entry": 1, "auras": "18950"}, {"entry": 2, "auras": "18950 500"},
+              {"entry": 3, "auras": None}, {"entry": 4, "auras": ""}]
+    # 18950 erkennt Unsichtbares, macht aber nicht unsichtbar.
+    assert invisible_npcs(addons, spells) == {3617, 2}
+
+
+def test_invisible_npc_is_marked_on_its_node():
+    nodes = {n.id: n for n in build(data(invisible=frozenset({9}))).nodes}
+    assert nodes["npc:9"].props["invisible"] is True
+    assert "invisible" not in nodes["npc:10200"].props
 
 
 def test_source_version_from_each_source():
