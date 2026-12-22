@@ -25,7 +25,7 @@ RUN = {
                    "kg_skipped": {"live": 10, "next": 12},
                    "client_items": {"live": 19307, "next": 19466}},
         "removed_share": {"kg_nodes": 0.0012, "kg_edges": 0.0613}, "flagged": ["kg_edges"],
-        "facts": {"nodes": 3, "edges": 2, "skipped": 1, "without_owner": 1},
+        "facts": {"nodes": 3, "edges": 2, "skipped": 1, "without_owner": 1, "unlinked": 2},
         "drift": {"changed": 1, "missing": 0, "unchanged": 2},
     },
     "goldset": {"passed": 5, "total": 6, "regressions": ["graph-02"], "skipped": [], "cost_usd": 0.0061},
@@ -38,9 +38,15 @@ def test_report_names_versions_counts_warning_drift_and_goldset():
     assert "31cc4af5a7f1 → 4f2e9b1c0d3e" in text and "cmangos: 28ef6259 (unverändert)" in text
     assert "53.011 → 53.200" in text and "+250" in text and "−61" in text
     assert "5 %" in text and "Kanten" in text and "6,1 %" in text
-    assert "1 ohne Owner" in text and "/drift" in text
+    assert "1 ohne Owner" in text and "Fakten ohne Bezug: 2" in text and "/drift" in text
     assert "client_items: 19.307 → 19.466" in text
     assert "5/6" in text and "Rückschritt, auch in der Wiederholung gescheitert: graph-02" in text
+
+
+def test_older_report_without_the_unlinked_count_leaves_the_line_out():
+    facts = {key: value for key, value in RUN["counts"]["facts"].items() if key != "unlinked"}
+    text = format_report({**RUN, "counts": {**RUN["counts"], "facts": facts}})
+    assert "ohne Bezug" not in text and "1 ohne Owner" in text
 
 
 def test_report_names_retried_and_unconfirmed_cases():

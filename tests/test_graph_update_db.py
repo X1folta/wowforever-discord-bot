@@ -219,6 +219,8 @@ def test_db_fact_nodes_come_from_the_server_facts_with_owner(graph):
     skipped = graph.execute("SELECT missing FROM t_next.kg_skipped WHERE src = %s", (f"fact:{missing}",)).fetchone()
     assert skipped == (["npc:999"],)
     assert counts["facts"]["edges"] >= 1 and counts["facts"]["without_owner"] >= 1 and status(graph, run) == "held"
+    # Der Fakt ohne entity_id bekommt keinen Knoten, zählt aber als ohne Bezug.
+    assert counts["facts"]["unlinked"] >= 1
 
 
 def test_db_check_flags_more_than_five_percent_removed(graph):

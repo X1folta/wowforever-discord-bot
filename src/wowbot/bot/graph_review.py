@@ -96,6 +96,8 @@ def format_report(run: dict) -> str:
     if facts:
         lines.append(f"Fakten: {facts['nodes']} Knoten, {facts['edges']} Kanten, {facts['skipped']} ohne Ziel, "
                      f"{facts.get('without_owner', 0)} ohne Owner")
+        if "unlinked" in facts:  # fehlt in Berichten von vor dem Zähler
+            lines.append(f"Fakten ohne Bezug: {facts['unlinked']}")
     drift = counts.get("drift") or {}
     if drift:
         lines.append(f"Drift: {drift['changed']} geändert, {drift['missing']} fehlen, {drift['unchanged']} unverändert"
