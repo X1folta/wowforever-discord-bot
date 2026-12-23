@@ -250,3 +250,8 @@ def test_empty_farm_zones_are_no_refusal():
     # Erze haben nur gather_zones, die Pflicht zur Zonenliste führte sonst zu Absagen.
     from wowbot.graph import SOURCES_HEADER
     assert "Ist farm_zones leer, etwa bei Erzen, ist das keine Absage" in SOURCES_HEADER
+
+
+def test_farm_rank_is_read_not_counted():
+    from wowbot.graph import SOURCES_HEADER
+    assert "nimm rank und zähle nicht selbst" in SOURCES_HEADER

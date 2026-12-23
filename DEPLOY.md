@@ -55,7 +55,7 @@ cd /opt/wowbot && cp .env.example .env && chmod 600 .env && nano .env
 ### 4. Vom PC: Dump hochladen
 
 ```bash
-scp backups/wowbot-voll-DATUM.dump root@SERVER:/opt/wowbot/
+scp backups/wowbot-voll-DATUM.dump <server>:/opt/wowbot/
 ```
 
 ### 5. Lokalen Bot stoppen
@@ -115,7 +115,7 @@ scripts/db_dump.sh wissen
 ```
 
 ```bash
-scp backups/wowbot-wissen-DATUM.dump root@SERVER:/opt/wowbot/
+scp backups/wowbot-wissen-DATUM.dump <server>:/opt/wowbot/
 ```
 
 ```bash

@@ -163,17 +163,18 @@ Ein Eintrag in `contains` darf gleichwertige Schreibweisen in DE und EN haben, o
 
 Ein einzelner Rückschritt gegenüber der Baseline zählt erst, wenn er sich in einer Nachprüfung mit je 5 Läufen auf main und auf dem Branch bestätigt. Bestätigt ist er, wenn der Branch mindestens 2 Fehlschläge mehr hat als main. Darunter gilt er als Schwankung des Modells, siehe [ADR-026](<wowforever-discordbot-docs/Entscheidungen/ADR-026 Goldset Version 3 mit Graph-Fällen.md>).
 
-Baseline (Goldset Version 4, 15.12.2026, `eval/baselines/baseline_v4_20261215T233841Z.json`):
+Baseline (Goldset Version 6, 22.12.2026, `eval/baselines/baseline_v6_20261222T143256Z.json`):
 
 | Kennzahl | Wert |
 |---|---|
-| Alle Prüfungen bestanden | 80 von 85 (94.1 %) |
+| Alle Prüfungen bestanden | 82 von 87 (94.3 %) |
 | Route | 100 % |
 | Recall der erwarteten Entitäten | 87.5 % |
-| Absage korrekt | 97.5 % |
+| Absage korrekt | 100 % |
 | Graph-Muster korrekt | 100 % |
-| Latenz im Schnitt | 3.6 s |
-| Kosten für den ganzen Lauf | 0.103 USD |
+| Nachfrage aus gespeichertem Ergebnis | 100 % |
+| Latenz im Schnitt | 3.1 s |
+| Kosten für den ganzen Lauf | 0.106 USD |
 
 Das Set ist klein und teilweise selbst geschrieben. Grenzen und offene Punkte: [Evaluation mit Goldset](<wowforever-discordbot-docs/Konzepte/Evaluation mit Goldset.md>).
 

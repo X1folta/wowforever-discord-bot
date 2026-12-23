@@ -14,7 +14,7 @@ from wowbot.cards import CardBuilder
 from wowbot.config import Settings
 from wowbot.corrections import CorrectionStore
 from wowbot.db import apply_schema, configure_async
-from wowbot.goldset import GOLDSET_VERSION, case_question, load_cases, ratio, score
+from wowbot.goldset import GOLDSET_VERSION, case_state, load_cases, ratio, score
 from wowbot.graph import build_graph
 from wowbot.items import ItemLookup
 from wowbot.kg_queries import GraphRunner
@@ -60,12 +60,7 @@ async def main() -> None:
         meter = Meter()
         token = current_meter.set(meter)
         try:
-            question = await case_question(llm, case)
-            if question is None:
-                state = {"answer": "", "answered": False, "sources": []}
-            else:
-                state = await graph.ainvoke({"question": question})
-            state["rewritten"] = question if case.get("history") else None
+            state = await case_state(graph, llm, case)
         finally:
             current_meter.reset(token)
         latency = time.monotonic() - started
@@ -87,7 +82,7 @@ async def main() -> None:
     summary = {
         name: ratio([r["checks"][name] for r in results if name in r["checks"]])
         for name in ("route", "recall", "refusal", "contains", "contains_any", "not_contains", "sql", "not_sql", "count",
-                     "graph_pattern", "graph_faction", "graph_used", "graph_contains", "followup")
+                     "graph_pattern", "graph_faction", "graph_used", "graph_contains", "followup", "previous")
     }
     summary["goldset_version"] = GOLDSET_VERSION
     summary["all_checks"] = ratio([all(r["checks"].values()) for r in results])

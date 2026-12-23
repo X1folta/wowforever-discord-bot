@@ -2,6 +2,7 @@ import asyncio
 import importlib.util
 from pathlib import Path
 
+from wowbot.goldset import case_start, plain
 from wowbot.kg_queries import GraphResult
 from wowbot.llm import Completion, FollowUp, GraphQuery
 
@@ -12,6 +13,14 @@ spec.loader.exec_module(run_eval)
 
 def checks(case, answer):
     return run_eval.score(case, {"answer": answer, "answered": True}, None)
+
+
+def test_contains_ignores_markdown_and_spacing():
+    case = {"contains": [["Platz 4", "Rang 4"]], "not_contains": ["Platz 5", "Rang 5"]}
+    for answer in ("den **Rang** 4", "den Rang **4**", "auf `Platz`\n  4", "_Rang_ 4"):
+        assert checks(case, answer) == {"refusal": True, "contains": True, "not_contains": True}, answer
+    assert not checks(case, "auf **Platz 5**")["not_contains"]
+    assert plain("a **b**  __c__\n`d` *e*") == "a b c d e"
 
 
 def test_contains_accepts_alternatives():
@@ -85,12 +94,35 @@ class FollowUpLLM:
 def test_history_rewrites_the_question_like_the_bot():
     llm = FollowUpLLM(FollowUp(is_question=True, question="Was sind die Stats von Rak'shiri?"))
     case = {"question": "Was sind seine Stats", "history": [["Gibt es ein Pet in Winterspring?", "Ja, Rak'shiri"]]}
-    assert asyncio.run(run_eval.case_question(llm, case)) == "Was sind die Stats von Rak'shiri?"
+    assert asyncio.run(case_start(llm, case)) == {"question": "Was sind die Stats von Rak'shiri?"}
     assert "Ja, Rak'shiri" in llm.prompts[0] and "Was sind seine Stats" in llm.prompts[0]
-    assert asyncio.run(run_eval.case_question(llm, {"question": "Wer ist Thrall?"})) == "Wer ist Thrall?"
+    assert asyncio.run(case_start(llm, {"question": "Wer ist Thrall?"})) == {"question": "Wer ist Thrall?"}
     assert len(llm.prompts) == 1
     ignored = FollowUpLLM(FollowUp(is_question=False))
-    assert asyncio.run(run_eval.case_question(ignored, case)) is None
+    assert asyncio.run(case_start(ignored, case)) is None
+
+
+STORED = {"pattern": "item_sources", "data": {"found": True, "farm_zones": [{"zone_de": "Hinterland"}]},
+          "edge_sources": {"cmangos": 2}, "notes": ["classic"]}
+
+
+def test_stored_result_comes_along_only_when_the_rewrite_asks_for_it():
+    case = {"question": "Welche Mobs dort?", "history": [["Wo farme ich Magiestoff?", "Hinterland"]],
+            "previous": STORED}
+    asked = FollowUpLLM(FollowUp(is_question=True, question="Welche Mobs im Hinterland?", from_previous=True))
+    start = asyncio.run(case_start(asked, case))
+    assert start["previous"] == GraphResult.from_stored(STORED)
+    fresh = FollowUpLLM(FollowUp(is_question=True, question="Welche Mobs im Hinterland?"))
+    assert "previous" not in asyncio.run(case_start(fresh, case))
+
+
+def test_previous_check_needs_the_stored_result():
+    case = {"previous": STORED, "refusal_open": True}
+    used = {"answer": "", "graph_status": {"status": "vorherig", "detail": None}}
+    assert run_eval.score(case, used, None) == {"previous": True}
+    queried = {"answer": "", "graph_status": {"status": "ok", "detail": None}}
+    assert run_eval.score(case, queried, None) == {"previous": False}
+    assert run_eval.score(case, {"answer": ""}, None) == {"previous": False}
 
 
 def test_followup_check_needs_a_rewritten_question():

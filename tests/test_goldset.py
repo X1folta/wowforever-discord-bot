@@ -37,6 +37,7 @@ def baseline(passed: dict[str, bool], cost=0.01):
 def test_graph_cases_are_the_ones_routed_to_the_graph():
     cases = [case("a", "x"), {"id": "b", "question": "?", "route": ["sql", "both"]}, {"id": "c", "question": "?"}]
     assert [c["id"] for c in graph_cases(cases)] == ["a"]
+    assert graph_cases([{**case("d", "x"), "graph_update": False}]) == []
     real = graph_cases(load_cases(Path(__file__).parent.parent / "eval" / "goldset.jsonl"))
     assert real and all("graph" in c["route"] for c in real)
 

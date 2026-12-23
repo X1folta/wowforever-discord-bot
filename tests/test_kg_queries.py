@@ -137,6 +137,7 @@ def test_farm_zones_ranked_per_100_kills():
     reagent = result.data["recipes"][0]["reagents"][0]
     zones = reagent["farm_zones"]
     assert [z["zone_id"] for z in zones] == ["zone:12", "zone:40"]
+    assert [z["rank"] for z in zones] == [1, 2]
     assert (zones[1]["per_100_kills"], zones[1]["spawns"], zones[1]["mob_levels"]) == (17.0, 20, {"min": 8, "max": 11})
     assert "expected_per_round" not in zones[1]
     assert [m["id"] for m in zones[1]["mobs"]] == ["npc:7", "npc:8"]
@@ -200,6 +201,7 @@ def test_zones_close_to_the_last_shown_come_along():
     result = run(GraphQuery(pattern="item_sources", entity="Linen Cloth"),
                  FakeFetch(resolve=[found("item:2589", "Linen Cloth")], farm_spots=rows))
     assert [z["zone_id"] for z in result.data["farm_zones"]] == ["zone:0", "zone:1", "zone:2", "zone:3"]
+    assert [z["rank"] for z in result.data["farm_zones"]] == [1, 2, 3, 4]
 
 
 def _zones(rows):
