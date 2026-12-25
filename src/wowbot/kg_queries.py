@@ -55,8 +55,6 @@ GEAR_QUALITIES = ["uncommon", "rare", "epic", "legendary"]
 MIN_GEAR_CHANCE = 1.0
 MAIN_TYPE_ITEMS = 10
 OTHER_TYPE_ITEMS = 5
-GEAR_STATS = ("armor", "strength", "agility", "stamina", "intellect", "spirit", "fire_res", "nature_res",
-              "frost_res", "shadow_res", "arcane_res")
 ALL_TYPES = ["npc", "quest", "item", "object", "zone", "family", "spell"]
 
 SQL = {
@@ -276,8 +274,7 @@ SQL = {
         )
         SELECT b.item_id, i.name_en, i.name_de, i.slot, i.armor_type, i.quality, i.item_level, i.required_level,
                b.source_id, b.source_name_en, b.source_name_de, b.rank, b.chance_percent, b.conditional,
-               s.armor, s.strength, s.agility, s.stamina, s.intellect, s.spirit, s.fire_res, s.nature_res,
-               s.frost_res, s.shadow_res, s.arcane_res, s.set_name_en, s.set_name_de
+               s.set_name_en, s.set_name_de
         FROM best b
         JOIN items i ON i.id = b.item_id
         LEFT JOIN item_stats s ON s.item_id = b.item_id
@@ -593,13 +590,13 @@ async def zone_quests(fetch: Fetch, query: CheckedQuery) -> GraphResult:
 
 
 def _gear_item(row: dict, main_type: str | None) -> dict:
+    # Ohne Itemwerte: Die Classic-Werte aus CMaNGOS weichen in Forever meist ab.
     deviates = (main_type is not None and row["armor_type"] in ARMOR_ORDER and row["armor_type"] != main_type
                 and row["slot"] != "back")
     return {
         "id": f"item:{row['item_id']}", "name_en": row["name_en"], "name_de": row["name_de"], "slot": row["slot"],
         "armor_type": row["armor_type"], "quality": row["quality"], "item_level": row["item_level"],
         "required_level": row["required_level"],
-        "stats": {key: row[key] for key in GEAR_STATS if row[key]},
         "set_en": row["set_name_en"], "set_de": row["set_name_de"],
         "dropped_by": {"id": f"npc:{row['source_id']}", "name_en": row["source_name_en"],
                        "name_de": row["source_name_de"], "rank": row["rank"]},

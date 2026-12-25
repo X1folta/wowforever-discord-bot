@@ -1,4 +1,4 @@
-"""Itemkarten nur aus der Datenbank. Das Modell nennt IDs, Werte und Namen liest der Code."""
+"""Itemkarten nur aus der Datenbank. Das Modell nennt IDs, Namen und Drops liest der Code."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -10,15 +10,11 @@ from wowbot.kg import parse_id
 from wowbot.retrieval import Hit
 
 MAX_ITEM_CARDS = 10
-STATS = ("armor", "strength", "agility", "stamina", "intellect", "spirit", "fire_res", "nature_res", "frost_res",
-         "shadow_res", "arcane_res")
-CARDS_SQL = f"""
+CARDS_SQL = """
     SELECT i.id, i.name_en, i.name_de, i.quality, i.slot, i.armor_type, i.weapon_type, i.item_level,
-           i.required_level, s.item_id IS NOT NULL AS has_stats, s.dmg_min, s.dmg_max, s.speed_s, s.dps,
-           {", ".join(f"s.{stat}" for stat in STATS)}, s.set_name_en, s.set_name_de, w.url
+           i.required_level, w.url
     FROM unnest(%(ids)s::bigint[]) WITH ORDINALITY AS t(id, pos)
     JOIN bot_read.items i ON i.id = t.id
-    LEFT JOIN bot_read.item_stats s ON s.item_id = t.id
     LEFT JOIN wiki_links w ON w.kind = 'item' AND w.entity_id = t.id
     ORDER BY t.pos
 """
@@ -47,7 +43,7 @@ class ItemCard:
     dps: float | None = None
     set_name: str | None = None
     url: str | None = None
-    # cmangos, wenn die Werte aus item_stats stammen, sonst stehen keine Werte in den Daten.
+    # Bleibt leer, bis eine Quelle Forever-Werte liefert. Die Classic-Werte weichen in Forever meist ab.
     stats_source: str | None = None
     drop: ItemDrop | None = None
     deviates_from: str | None = None
@@ -108,17 +104,11 @@ def _drop(entry: dict, lang: str) -> ItemDrop | None:
 
 
 def card_from_row(row: dict, lang: str, entry: dict) -> ItemCard:
-    has_stats = row["has_stats"]
-    damage = (row["dmg_min"], row["dmg_max"], row["speed_s"]) if has_stats and row["speed_s"] else None
     return ItemCard(
         id=row["id"],
         name=(row["name_de"] if lang == "de" else None) or row["name_en"],
         quality=row["quality"], slot=row["slot"], armor_type=row["armor_type"], weapon_type=row["weapon_type"],
-        item_level=row["item_level"], required_level=row["required_level"],
-        stats={stat: row[stat] for stat in STATS if has_stats and row[stat]},
-        damage=damage, dps=row["dps"] if damage else None,
-        set_name=(row["set_name_de"] if lang == "de" else None) or row["set_name_en"],
-        url=row["url"], stats_source="cmangos" if has_stats else None,
+        item_level=row["item_level"], required_level=row["required_level"], url=row["url"],
         drop=_drop(entry, lang), deviates_from=entry.get("deviates_from"),
     )
 

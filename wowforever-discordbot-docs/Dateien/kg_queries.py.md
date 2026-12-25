@@ -21,7 +21,7 @@ Feste, geprüfte Abfragemuster im [[Wissensgraph]]. Das Modell wählt nur Muster
 | `item_sources` | Dasselbe für den genannten Gegenstand selbst, etwa einen Rohstoff ohne Rezept, siehe [[ADR-025 Farmorte eines Gegenstands als eigenes Muster]]. Dazu Zonen mit Spawnpunkten von Vorkommen, siehe [[ADR-029 Vorkommen als Spawnpunkte pro Zone]] |
 | `zone_quests` | Quests einer geprüften Zone nach Stufe, optional nur mit Gegenstand |
 | `compare_to_family` | Werte eines zähmbaren Tiers gegen wilde Tiere derselben Familie, leer bei NPCs ohne Tierwerte, Rang als Wort statt Questie-Zahl |
-| `instance_gear` | Rüstung, Schilde, Umhänge und Schmuck einer geprüften Zone samt Teilzonen für Klasse und Stufe, Haupttyp zuerst, andere Typen mit `deviates_from`, Drops unter 1 % nur gezählt, siehe [[ADR-042 Ausrüstung einer Instanz als festes Muster]] |
+| `instance_gear` | Rüstung, Schilde, Umhänge und Schmuck einer geprüften Zone samt Teilzonen für Klasse und Stufe, Haupttyp zuerst, andere Typen mit `deviates_from`, Drops unter 1 % nur gezählt, ohne Itemwerte, siehe [[ADR-042 Ausrüstung einer Instanz als festes Muster]] und [[ADR-044 Itemkarten ohne Classic-Werte]] |
 
 ## Bausteine
 - `check_query`: prüft alle Werte vor der Ausführung, wirft `InvalidGraphQuery`. Muster in `ZONE_PATTERNS` (`zone_quests`, `instance_gear`) brauchen genau eine geprüfte Zone.

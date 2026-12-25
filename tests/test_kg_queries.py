@@ -404,14 +404,11 @@ WARRIOR = [{"armor_type": "cloth", "from_level": 1}, {"armor_type": "mail", "fro
            {"armor_type": "shield", "from_level": 1}, {"armor_type": "plate", "from_level": 40}]
 
 
-def gear_row(item_id, armor_type, slot, chance=20.0, **stats):
+def gear_row(item_id, armor_type, slot, chance=20.0):
     return {"item_id": item_id, "name_en": f"Item {item_id}", "name_de": None, "slot": slot,
             "armor_type": armor_type, "quality": "rare", "item_level": 55, "required_level": 50,
             "source_id": 9, "source_name_en": "Boss", "source_name_de": None, "rank": "boss",
-            "chance_percent": chance, "conditional": False, "set_name_en": None, "set_name_de": None,
-            **{key: stats.get(key, 0) for key in ("armor", "strength", "agility", "stamina", "intellect", "spirit",
-                                                   "fire_res", "nature_res", "frost_res", "shadow_res",
-                                                   "arcane_res")}}
+            "chance_percent": chance, "conditional": False, "set_name_en": None, "set_name_de": None}
 
 
 def gear(rows, **query):
@@ -420,7 +417,7 @@ def gear(rows, **query):
 
 
 def test_instance_gear_main_type_first_and_marks_other_types():
-    rows = [gear_row(1, "cloth", "back"), gear_row(2, "mail", "chest"), gear_row(3, "plate", "chest", armor=500),
+    rows = [gear_row(1, "cloth", "back"), gear_row(2, "mail", "chest"), gear_row(3, "plate", "chest"),
             gear_row(4, "shield", "shield"), gear_row(5, None, "finger"), gear_row(6, "cloth", "chest"),
             gear_row(7, "plate", "wrist", chance=0.5)]
     result, fetch = gear(rows, player_class="warrior")
@@ -430,7 +427,8 @@ def test_instance_gear_main_type_first_and_marks_other_types():
     # Umhang, Schild und Schmuck weichen nie ab.
     assert deviations == {"item:3": None, "item:2": "plate", "item:6": "plate", "item:4": None, "item:1": None,
                           "item:5": None}
-    assert groups[0]["items"][0]["stats"] == {"armor": 500}
+    # Keine Itemwerte im Ergebnis, die Classic-Werte weichen in Forever ab.
+    assert all("stats" not in item for group in groups for item in group["items"])
     assert result.data["below_min_chance"] == 1 and result.data["level"] == 60
     params = dict(fetch.calls)["instance_gear"]
     assert params["zone"] == "Blackrock Depths" and params["armor_types"] == ["cloth", "mail", "shield", "plate"]

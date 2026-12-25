@@ -127,7 +127,7 @@ def test_db_instance_gear_before_plate_level():
     assert list(items(result)) == ["mail", "accessories"]
 
 
-def test_db_item_cards_read_values_in_the_requested_order():
+def test_db_item_cards_read_facts_in_the_requested_order():
     async def work(conn):
         await conn.execute("SET LOCAL search_path = bot_read, public")
         result = await execute(check_query(GraphQuery(pattern="instance_gear", player_class="warrior"),
@@ -136,8 +136,8 @@ def test_db_item_cards_read_values_in_the_requested_order():
         return await ItemCardBuilder(OneConnection(conn)).build([990302, 990301, 990399], "de", entries)
 
     gurt, brust = seeded(work)
-    # Unbekannte IDs fehlen, die Werte kommen aus cm_items, Chance und Abweichung aus dem Graph-Ergebnis.
+    # Unbekannte IDs fehlen, Chance und Abweichung kommen aus dem Graph-Ergebnis, Itemwerte gar nicht.
     assert (gurt.name, gurt.armor_type, gurt.slot, gurt.quality) == ("Quellgurt", "mail", "waist", "rare")
-    assert gurt.stats == {"armor": 100, "strength": 10, "stamina": 5} and gurt.stats_source == "cmangos"
+    assert gurt.stats == {} and gurt.stats_source is None
     assert gurt.deviates_from == "plate" and gurt.drop.npc == "Quellfürst" and gurt.drop.chance_percent == 15.0
     assert brust.deviates_from is None and brust.required_level == 30

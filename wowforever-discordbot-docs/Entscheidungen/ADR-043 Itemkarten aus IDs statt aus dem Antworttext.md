@@ -19,6 +19,6 @@ tags:
 **Folgen:**
 - Keine Zahl aus dem Antworttext landet in einer Karte.
 - Pro Antwort mit Items eine zusätzliche Abfrage über höchstens 10 IDs.
-- Werte stehen nur für Items mit CMaNGOS-Zeile, `stats_source` sagt das. Neue Forever-Items haben deshalb Karten ohne Werte.
+- Werte zeigen die Karten vorerst nicht, siehe [[ADR-044 Itemkarten ohne Classic-Werte]].
 
 Code: `src/wowbot/item_cards.py`, `src/wowbot/llm.py`, `src/wowbot/graph.py`, `src/wowbot/bot/main.py`, `eval/run_eval.py`, Tests in `tests/test_item_cards.py`, `tests/test_graph_route.py`, `tests/test_instance_gear_db.py`

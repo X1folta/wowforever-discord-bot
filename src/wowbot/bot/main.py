@@ -27,6 +27,7 @@ from wowbot.bot.chat import (
 from wowbot.bot.commands import correction_commands, protocol_command
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.graph_review import UpdateButton, UpdateStore, review_pending, status_command
+from wowbot.bot.item_view import card_views
 from wowbot.bot.messages import card_embed, split_message
 from wowbot.bot.progress import EditThrottle, StepStatus, stream_answer
 from wowbot.bot.roles import RolePanel, who_command
@@ -586,6 +587,25 @@ async def open_answer_thread(channel, header: discord.abc.Snowflake, name: str) 
         return None
 
 
+def rare_world_drops(state: dict) -> int:
+    """Seltene Drops nur zählen, wenn die Karten aus einem Gear-Ergebnis stammen."""
+    result, cards = state.get("graph_result"), state.get("item_cards") or []
+    if not isinstance(result, GraphResult) or result.pattern != "instance_gear" or not any(c.drop for c in cards):
+        return 0
+    return result.data.get("below_min_chance") or 0
+
+
+async def send_item_cards(send: Callable[..., Awaitable[discord.Message]], state: dict) -> None:
+    cards = state.get("item_cards") or []
+    lang = "de" if state.get("language") == "de" else "en"
+    try:
+        for view in card_views(cards, lang, rare_world_drops(state)):
+            await send(view=view)
+    except discord.HTTPException:
+        # Die Antwort steht schon im Thread, fehlende Karten sollen sie nicht abbrechen.
+        log.exception("Itemkarten konnten nicht gesendet werden")
+
+
 async def post_answer(
     bot: WowBot,
     state: dict,
@@ -603,6 +623,7 @@ async def post_answer(
         if index == len(parts) - 1 and state.get("card"):
             extra["embed"] = card_embed(state["card"])
         message = await send(part, **extra)
+    await send_item_cards(send, state)
 
     async with bot.pool.connection() as conn:
         await conn.execute(

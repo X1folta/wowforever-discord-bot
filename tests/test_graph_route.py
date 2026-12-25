@@ -8,6 +8,7 @@ import pytest
 from test_graph import FakeCarder, FakeCorrections, FakeLinker, FakePlaces, FakeSearcher, FakeSql, hit
 
 from wowbot.graph import ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph, run_trace
+from wowbot.bot.item_view import card_text
 from wowbot.item_cards import ItemCard
 from wowbot.kg_queries import PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.llm import Completion, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
@@ -60,7 +61,7 @@ class CountingSearcher(FakeSearcher):
 
 
 class FakeItemCards:
-    """Steht für die Datenbank: Werte kommen nur von hier, nie aus dem Antworttext."""
+    """Steht für die Datenbank: Karteninhalte kommen nur von hier, nie aus dem Antworttext."""
 
     def __init__(self):
         self.calls = []
@@ -68,7 +69,7 @@ class FakeItemCards:
     async def build(self, ids, lang, entries):
         self.calls.append((ids, lang, entries))
         return [ItemCard(id=i, name=f"DB {i}", quality="rare", slot="wrist", armor_type="plate", weapon_type=None,
-                         item_level=57, required_level=52, stats={"strength": 10}) for i in ids]
+                         item_level=57, required_level=52) for i in ids]
 
 
 def run(llm, kg, hits=(), sql=None, places=(), item_cards=None):
@@ -292,7 +293,9 @@ def test_item_cards_only_for_items_in_the_used_result():
     result, _ = run(llm, FakeKg(result=GEAR), item_cards=cards)
     # Erfundene IDs fallen weg, der Eintrag aus dem Graph-Ergebnis geht mit, der Antworttext nicht.
     assert cards.calls == [([22205], "de", {22205: GEAR_ENTRY})]
-    assert [(card.name, card.stats) for card in result["item_cards"]] == [("DB 22205", {"strength": 10})]
+    assert [(card.name, card.stats) for card in result["item_cards"]] == [("DB 22205", {})]
+    rendered = card_text(result["item_cards"][0], "de")
+    assert "99" not in rendered and "Stärke" not in rendered
 
 
 def test_no_item_cards_without_ids_or_uncited_result():

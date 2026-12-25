@@ -12,28 +12,19 @@ import sys
 import discord
 from discord import ui
 
+from wowbot.bot.item_view import card_views
 from wowbot.config import Settings
+from wowbot.item_cards import ItemCard, ItemDrop
 
-EPIC_PURPLE = 0xA335EE
+CARD = ItemCard(id=11726, name="Wilde Gladiatorenkette", quality="epic", slot="chest", armor_type="mail",
+                weapon_type=None, item_level=57, required_level=52,
+                url="https://warcraft.wiki.gg/wiki/Savage_Gladiator_Chain",
+                drop=ItemDrop("Gorosh der Derwisch", 15.0), deviates_from="plate")
 
 
-class TestCard(ui.LayoutView):
-    def __init__(self, footer: str):
-        super().__init__(timeout=None)
-        self.add_item(ui.Container(
-            ui.Section(
-                ui.TextDisplay("### Wilde Gladiatorenkette\nEpisch, Brust, Kette"),
-                ui.TextDisplay("Itemlevel 57, benötigt Stufe 52"),
-                accessory=ui.Button(label="Wiki", url="https://warcraft.wiki.gg/wiki/Savage_Gladiator_Chain"),
-            ),
-            ui.Separator(),
-            ui.TextDisplay("369 Rüstung\n+13 Stärke\n+14 Beweglichkeit\n+13 Ausdauer\nSet: Der Gladiator"),
-            ui.TextDisplay("Droppt bei Gorosh der Derwisch, 15 %"),
-            ui.TextDisplay("Kette, nicht Platte: tragbar, Wahl nur wegen der Werte"),
-            ui.Separator(visible=False),
-            ui.TextDisplay(f"-# {footer}"),
-            accent_colour=EPIC_PURPLE,
-        ))
+def sample_card(rare_drops: int) -> ui.LayoutView:
+    # Dieselbe Darstellung wie im Bot, damit der Test genau das prüft, was /frag sendet.
+    return card_views([CARD], "de", rare_drops)[0]
 
 
 async def check(client: discord.Client, channel_id: int) -> list[tuple[str, str]]:
@@ -60,12 +51,12 @@ async def check(client: discord.Client, channel_id: int) -> list[tuple[str, str]
         return results
     await step("Text im Thread", lambda: thread.send("Normaler Antworttext vor der Karte."))
     card = await step("Karte mit Components V2 im Thread",
-                      lambda: thread.send(view=TestCard("Werte aus CMaNGOS (Classic), Test")))
+                      lambda: thread.send(view=sample_card(239)))
     if card is None:
         return results
     for emoji in ("👍", "👎"):
         await step(f"Reaktion {emoji} an der Karte", lambda emoji=emoji: card.add_reaction(emoji))
-    await step("Karte bearbeiten", lambda: card.edit(view=TestCard("Werte aus CMaNGOS (Classic), bearbeitet")))
+    await step("Karte bearbeiten", lambda: card.edit(view=sample_card(240)))
     print(f"Thread: {thread.jump_url}")
     return results
 

@@ -22,7 +22,7 @@ tags:
 - Waffen, Nebenhandgegenstände und Relikte fehlen. Ihre Fertigkeiten stehen nicht in den Daten.
 
 **Folgen:**
-- Der LLM-SQL-Weg für Gearfragen entfällt. Die Werte im Ergebnis kommen aus `item_stats` (CMaNGOS, Classic) und können in Forever abweichen. Effekte wie Anlegen und Set-Boni fehlen.
+- Der LLM-SQL-Weg für Gearfragen entfällt. Itemwerte liefert das Muster nicht mehr, siehe [[ADR-044 Itemkarten ohne Classic-Werte]]. Effekte wie Anlegen und Set-Boni fehlen.
 - Der Kopftext verbietet Wertungen wie Best in Slot, Meta oder „das beste“. Die Daten enthalten keine Ranglisten, die Wertung macht der Spieler.
 - Krieger in BRD auf Stufe 60 ergibt rund 16 KB JSON, unter der Grenze von 32 KB für `answers.graph_result`, siehe [[ADR-041 Nachfragen aus dem gespeicherten Graph-Ergebnis]].
 - Ohne gefüllte Tabelle `cm_class_armor` lehnt das Muster Fragen mit Klasse ab.

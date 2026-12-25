@@ -45,7 +45,9 @@ Neue Mitglieder begrüsst Findus in `lions-pride-inn` mit einer zufälligen Szen
 `scripts/upload_emojis.py` lädt Warcraft-3-Icons einmalig zu Discord: Bot-Emojis für die sprechenden Einheiten und Reaktionen, Server-Emojis für den Chat. Der Bot lädt beim Start nur die Liste seiner Emojis. Fehlt sie, spricht er seine Sätze als reinen Text. `LINE_UNITS` in `src/wowbot/bot/chat.py` ordnet jedem Spruch seine Einheit zu.
 
 ## Components V2
-`scripts/components_v2_check.py <kanal-id>` prüft vor der Umstellung der Itemkarten, ob Components V2 in Antwort-Threads funktionieren. Es geht wie `/frag` vor: Kopfzeile im Kanal, Thread daran, Text, eine Testkarte mit Container, Section, Trennern und Fusszeile, dann die Reaktionen 👍 und 👎 und eine Bearbeitung der Karte. Pro Schritt meldet es ok oder den Fehler von Discord. Läuft vom PC aus mit dem Token aus der `.env`, den Testthread löschst du danach von Hand.
+`scripts/components_v2_check.py <kanal-id>` prüft vor der Umstellung der Itemkarten, ob Components V2 in Antwort-Threads funktionieren. Es geht wie `/frag` vor: Kopfzeile im Kanal, Thread daran, Text, eine Testkarte mit Container, Section, Trennern und Fusszeile, dann die Reaktionen 👍 und 👎 und eine Bearbeitung der Karte. Pro Schritt meldet es ok oder den Fehler von Discord. Läuft vom PC aus mit dem Token aus der `.env`, den Testthread löschst du danach von Hand. Die Testkarte baut das Skript mit [[item_view.py]], also genau so wie `/frag`.
+
+Im Thread folgen die Itemkarten dem Antworttext, siehe [[ADR-044 Itemkarten ohne Classic-Werte]].
 
 ## Haiku des Tages
 `src/wowbot/haiku.py` erzeugt pro Tag ein Haiku und speichert es in `daily_haikus`. Die Prüfung läuft halbstündlich statt zu einer festen Zeit, damit ein Neustart nichts verpasst und nichts doppelt postet.
