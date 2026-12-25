@@ -150,7 +150,7 @@ Startet Claude Code den Server in einem anderen Verzeichnis, `DATABASE_URL` mit 
 
 ## Evaluation
 
-`eval/goldset.jsonl` enthält 85 Fragen (Goldset Version 4). Pro Frage sind erwartete Route, erwartete Treffer und erwartete Absage festgelegt, dazu Inhalte und Zählwerte, die in der Antwort stehen müssen oder nicht stehen dürfen. Graph-Fälle prüfen zusätzlich Muster, Fraktion und Einträge im Graph-Ergebnis.
+`eval/goldset.jsonl` enthält 88 Fragen (Goldset Version 7). Pro Frage sind erwartete Route, erwartete Treffer und erwartete Absage festgelegt, dazu Inhalte und Zählwerte, die in der Antwort stehen müssen oder nicht stehen dürfen. Graph-Fälle prüfen zusätzlich Muster, Fraktion und Einträge im Graph-Ergebnis.
 
 ```bash
 python eval/run_eval.py    # Lauf gegen API und Datenbank, Ergebnis in eval/results/

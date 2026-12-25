@@ -73,7 +73,8 @@ async def main() -> None:
             "route": state.get("route"), "sql": state.get("sql"), "answered": state.get("answered"),
             "rewritten": state["rewritten"],
             "graph_query": state["graph_query"].model_dump() if state.get("graph_query") else None,
-            "answer": state["answer"], "hits": [hit.key for hit in state.get("hits") or []],
+            "answer": state["answer"], "cards": [card.name for card in state.get("item_cards") or []],
+            "hits": [hit.key for hit in state.get("hits") or []],
             "checks": checks, "expected_count": expected_count,
             "latency_s": round(latency, 2), "cost_usd": round(cost, 6), "llm_errors": meter.errors,
         })

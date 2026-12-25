@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 
 from wowbot.goldset import case_start, plain
+from wowbot.item_cards import ItemCard, ItemDrop
 from wowbot.kg_queries import GraphResult
 from wowbot.llm import Completion, FollowUp, GraphQuery
 
@@ -21,6 +22,18 @@ def test_contains_ignores_markdown_and_spacing():
         assert checks(case, answer) == {"refusal": True, "contains": True, "not_contains": True}, answer
     assert not checks(case, "auf **Platz 5**")["not_contains"]
     assert plain("a **b**  __c__\n`d` *e*") == "a b c d e"
+
+
+def test_text_checks_include_item_cards_but_count_does_not():
+    card = ItemCard(id=1, name="Quellgurt", quality="rare", slot="waist", armor_type="mail", weapon_type=None,
+                    item_level=55, required_level=50, drop=ItemDrop("Quellfürst", 15.0), deviates_from="plate")
+    case = {"contains": ["Kette, nicht Platte"], "contains_any": ["Quellgurt"], "not_contains": ["Best in Slot"]}
+    state = {"answer": "Kette (nicht Platte): Gurt", "answered": True, "language": "de", "item_cards": [card]}
+    assert run_eval.score(case, state, None) == {"refusal": True, "contains": True, "contains_any": True,
+                                                  "not_contains": True}
+    assert not run_eval.score(case, {**state, "item_cards": []}, None)["contains"]
+    # Die Chance in der Karte zählt nicht als genannte Anzahl.
+    assert not run_eval.score({}, state, 15)["count"]
 
 
 def test_contains_accepts_alternatives():
