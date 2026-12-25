@@ -126,7 +126,8 @@ def test_stored_result_comes_along_only_when_the_rewrite_asks_for_it():
     start = asyncio.run(case_start(asked, case))
     assert start["previous"] == GraphResult.from_stored(STORED)
     fresh = FollowUpLLM(FollowUp(is_question=True, question="Welche Mobs im Hinterland?"))
-    assert "previous" not in asyncio.run(case_start(fresh, case))
+    start = asyncio.run(case_start(fresh, case))
+    assert "previous" not in start and start["last_graph"] == GraphResult.from_stored(STORED)
 
 
 def test_previous_check_needs_the_stored_result():

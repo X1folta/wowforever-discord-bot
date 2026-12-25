@@ -22,6 +22,7 @@ tags:
 | `test_factions.py` | Angreifbarkeit mit echten Zeilen aus dem Forever-Client, Loader |
 | `test_mcp_server.py` | fünf Tools im selben Prozess, Herkunft und Owner pro Element, Limits, `find_path`, Richtungen von `quest_chain` |
 | `test_links.py`, `test_cards.py` | Verlinkung, Questbox, Fakten, Geld |
+| `test_gear_intent.py` | Gearfragen im Code: Klasse mit Kurzformen, Ort und Gear- oder Slotwort als Treffer, Werte-, Quest-, Pet- und Farmfragen als Nicht-Treffer, Nachfrage mit nur einer Klasse |
 | `test_item_view.py` | Kartentext deutsch und englisch, keine Werte, Farbe der Qualität, Aufteilung an den Grenzen von Discord, Senden nur als View, Discord-Fehler ohne Abbruch |
 | `test_messages.py`, `test_bot.py` | Aufteilung, Thread-Rückfall, Parameter `entitaet`, Anzeigename und Nachtrag des Owners, Prüfaufgaben aus der Drift, Modellwarnung einmal im Report-Kanal |
 | `test_graph_update.py` | Statuswechsel der Graph-Updates, gleiche Liste wie der Trigger, Drift-Fälle, gleiche Tabellenliste in `db_dump.sh` und `db_update_graph.sh` |

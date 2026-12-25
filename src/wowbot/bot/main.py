@@ -483,8 +483,10 @@ class WowBot(discord.Client):
                 if not rewritten.parsed.is_question or not question:
                     return None
                 start: dict = {"question": question}
-                if rewritten.parsed.from_previous and stored:
-                    start["previous"] = GraphResult.from_stored(stored)
+                if stored:
+                    # Neue Daten brauchen den letzten Lauf nur für Nachfragen wie „und für einen Magier?“.
+                    key = "previous" if rewritten.parsed.from_previous else "last_graph"
+                    start[key] = GraphResult.from_stored(stored)
                 state = await self.graph.ainvoke(start)
                 state["question"] = question
                 state["input_tokens"] += rewritten.input_tokens

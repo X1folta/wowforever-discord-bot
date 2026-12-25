@@ -63,8 +63,9 @@ async def case_start(llm, case: dict) -> dict | None:
     if not rewritten.parsed.is_question or not question:
         return None
     start: dict = {"question": question}
-    if rewritten.parsed.from_previous and case.get("previous"):
-        start["previous"] = GraphResult.from_stored(case["previous"])
+    if case.get("previous"):
+        key = "previous" if rewritten.parsed.from_previous else "last_graph"
+        start[key] = GraphResult.from_stored(case["previous"])
     return start
 
 

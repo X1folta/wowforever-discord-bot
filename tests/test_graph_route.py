@@ -73,11 +73,11 @@ class FakeItemCards:
                          item_level=57, required_level=52) for i in ids]
 
 
-def run(llm, kg, hits=(), sql=None, places=(), item_cards=None):
+def run(llm, kg, hits=(), sql=None, places=(), item_cards=None, question="Welche Werte hat Rak'shiri?", **start):
     searcher = CountingSearcher(list(hits))
     graph = build_graph(llm, searcher, FakeLinker(), FakeCarder(), sql or FakeSql([]), FakePlaces(places),
                         FakeCorrections(), 8, kg=kg, item_cards=item_cards)
-    return asyncio.run(graph.ainvoke({"question": "Welche Werte hat Rak'shiri?"})), searcher
+    return asyncio.run(graph.ainvoke({"question": question, **start})), searcher
 
 
 def test_graph_route_chosen_for_multi_hop():
@@ -323,6 +323,7 @@ def test_farm_rank_is_read_not_counted():
 GEAR_ENTRY = {"id": "item:22205", "name_en": "Black Steel Bindings", "chance_percent": 1.83, "deviates_from": None,
               "dropped_by": {"id": "npc:9476", "name_en": "Watchman Doomgrip", "name_de": None}}
 BRD = [PlaceMatch("BRD", "Blackrock Depths")]
+GEAR_QUESTION = "Welches Gear bekommt ein Krieger in BRD?"
 GEAR = GraphResult("instance_gear", {"groups": [{"group": "plate", "items": [GEAR_ENTRY]}], "found": True},
                    Counter({"cmangos": 1, "questie": 1}), {"classic"})
 
@@ -332,7 +333,7 @@ def test_item_cards_only_for_items_in_the_used_result():
     llm = GraphLLM(graph=query, item_ids=("item:22205", "item:99999", "npc:9476", "item:22205"),
                    answer="**Schwarzstahlbindungen** mit +99 Stärke", places=["BRD"])
     cards = FakeItemCards()
-    result, _ = run(llm, FakeKg(result=GEAR), places=BRD, item_cards=cards)
+    result, _ = run(llm, FakeKg(result=GEAR), places=BRD, item_cards=cards, question=GEAR_QUESTION)
     # Erfundene IDs fallen weg, der Eintrag aus dem Graph-Ergebnis geht mit, der Antworttext nicht.
     assert cards.calls == [([22205], "de", {22205: GEAR_ENTRY})]
     assert [(card.name, card.stats) for card in result["item_cards"]] == [("DB 22205", {})]
@@ -343,8 +344,33 @@ def test_item_cards_only_for_items_in_the_used_result():
 def test_no_item_cards_without_ids_or_uncited_result():
     query = GraphQuery(pattern="instance_gear", player_class="warrior")
     cards = FakeItemCards()
-    result, _ = run(GraphLLM(graph=query, places=["BRD"]), FakeKg(result=GEAR), places=BRD, item_cards=cards)
+    result, _ = run(GraphLLM(graph=query, places=["BRD"]), FakeKg(result=GEAR), places=BRD, item_cards=cards,
+                    question=GEAR_QUESTION)
     assert cards.calls == [] and result["item_cards"] == []
     result, _ = run(GraphLLM(graph=query, ids=("quest:2",), item_ids=("item:22205",), places=["BRD"]),
-                    FakeKg(result=GEAR), hits=[hit()], places=BRD, item_cards=cards)
+                    FakeKg(result=GEAR), hits=[hit()], places=BRD, item_cards=cards, question=GEAR_QUESTION)
     assert cards.calls == [] and not result.get("item_cards")
+
+
+def test_code_picks_instance_gear_even_when_the_model_does_not():
+    kg = FakeKg(result=GEAR)
+    run(GraphLLM(route="search", graph=None, places=["BRD"]), kg, places=BRD, question=GEAR_QUESTION)
+    assert kg.calls == [(GraphQuery(pattern="instance_gear", player_class="warrior"), ["Blackrock Depths"])]
+
+
+def test_instance_gear_from_the_model_without_the_code_rule_goes_to_sql():
+    kg, sql = FakeKg(result=GEAR), FakeSql([[{"item_id": 1, "name_en": "Helm of Might"}]])
+    query = GraphQuery(pattern="instance_gear", player_class="warrior")
+    llm = GraphLLM(graph=query, ids=("sql:result",), places=["BRD"], answer="**Helm der Macht**")
+    result, _ = run(llm, kg, sql=sql, places=BRD, question="Welche Werte hat der Helm der Macht?")
+    assert kg.calls == [] and result["route"] == "sql" and result["graph_query"] is None
+
+
+def test_class_only_followup_reuses_zone_level_and_slot_of_the_last_gear_run():
+    last = GraphResult("instance_gear", {"zone": "Blackrock Depths", "class": "warrior", "level": 58,
+                                         "slot": "chest", "groups": [], "found": True})
+    kg = FakeKg(result=GEAR)
+    run(GraphLLM(route="search", graph=None), kg, places=[PlaceMatch("Blackrock Depths", "Blackrock Depths")],
+        question="und für einen Magier?", last_graph=last)
+    query = GraphQuery(pattern="instance_gear", player_class="mage", player_level=58, slot="chest")
+    assert kg.calls == [(query, ["Blackrock Depths"])]

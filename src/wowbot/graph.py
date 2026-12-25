@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from psycopg.errors import QueryCanceled
 
 from wowbot.cards import QuestCard, facts_text, format_money
+from wowbot.gear_intent import gear_query
 from wowbot.item_cards import ItemCard, allowed_items, chosen_items
 from wowbot.kg_queries import ZONE_PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.links import LinkTarget, apply_links, clean_url, format_wiki_list, prioritize
@@ -363,6 +364,8 @@ class QueryState(TypedDict, total=False):
     graph_result: GraphResult | None
     # Gespeichertes Ergebnis der letzten Antwort, wenn die Nachfrage sich nur darauf bezieht.
     previous: GraphResult | None
+    # Graph-Ergebnis der letzten Antwort im Thread, wenn die Nachfrage neue Daten braucht.
+    last_graph: GraphResult | None
     graph_status: dict[str, str | None]
     hits: list[Hit]
     facts: list[Hit]
@@ -564,7 +567,13 @@ def build_graph(
         queries = queries or [state["question"]]
         places = [place for place in result.parsed.places if place.strip()]
         route, graph_query = result.parsed.route, result.parsed.graph if result.parsed.route == "graph" else None
-        if graph_query is not None and graph_query.pattern in ZONE_PATTERNS and not places:
+        gear = gear_query(state["question"], places, state.get("last_graph"))
+        if gear is not None:
+            # instance_gear wählt nur der Code, jeder Satz dazu im Prompt verschob andere Fälle.
+            (graph_query, places), route = gear, "graph"
+        elif graph_query is not None and graph_query.pattern == "instance_gear":
+            route, graph_query = "sql", None
+        elif graph_query is not None and graph_query.pattern in ZONE_PATTERNS and not places:
             # Zonenmuster brauchen einen Ort, ohne ihn bleibt die Frage bei SQL, etwa ein Trinket für Stufe 55.
             route, graph_query = "sql", None
         return {

@@ -18,7 +18,7 @@ tags:
 - Drops unter 1 % (`MIN_GEAR_CHANCE`), meist Weltdrops, zählt das Ergebnis nur als `below_min_chance`.
 - Höchstens 10 Items im Haupttyp und 5 in jeder anderen Gruppe, `total` nennt die volle Zahl. Sortiert nach Itemlevel, nicht nach einer Wertung.
 - Ohne Klasse stehen alle Typen nebeneinander, ohne Haupttyp und ohne Klassenitems.
-- Das Muster steht nicht im Analyse-Prompt. Jeder Satz dort verschob andere Fälle im Goldset: die Musterzeile graph-04, ein abgrenzender Satz pack-11 und syn-07.
+- Das Muster steht nicht im Analyse-Prompt. Jeder Satz dort verschob andere Fälle im Goldset: die Musterzeile graph-04, ein abgrenzender Satz pack-11 und syn-07. Die Wahl trifft der Code, siehe [[ADR-045 Gearfragen im Code erkennen]].
 - Waffen, Nebenhandgegenstände und Relikte fehlen. Ihre Fertigkeiten stehen nicht in den Daten.
 
 **Folgen:**
