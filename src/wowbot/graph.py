@@ -9,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from psycopg.errors import QueryCanceled
 
 from wowbot.cards import QuestCard, facts_text, format_money
-from wowbot.kg_queries import GraphResult, InvalidGraphQuery
+from wowbot.kg_queries import ZONE_PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.links import LinkTarget, apply_links, clean_url, format_wiki_list, prioritize
 from wowbot.llm import LLM, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch, ZoneInfo
@@ -229,6 +229,7 @@ GRAPH_HEADER = {
     "material_sources": f"Muster material_sources: Rezepte mit Materialien, count pro Herstellung. {SOURCES_HEADER}",
     "item_sources": f"Muster item_sources: Woher man den Gegenstand item selbst bekommt. {SOURCES_HEADER}",
     "zone_quests": "Muster zone_quests: Quests der Zone im Stufenbereich, rewards sind Gegenstandsbelohnungen.",
+    "instance_gear": "Muster instance_gear: Rüstung, Schilde, Umhänge und Schmuck, die in der Zone mit mindestens min_chance_percent droppen und die die Klasse auf der Stufe tragen darf. Waffen fehlen (not_covered), sag das bei allgemeinen Gearfragen in einem Satz. groups beginnt mit dem Haupttyp main_type, ohne Klasse ist main_type null, danach die anderen tragbaren Typen, dann shield und accessories. Nenne die Gruppen in dieser Reihenfolge, pro Item Werte aus stats, Slot, Stufe und wer es mit welcher Chance droppt. Hat ein Item deviates_from, schreib direkt darunter eine eigene Zeile wie „Kette, nicht Platte: tragbar, Wahl nur wegen der Werte“. total ist die Zahl der Items der Gruppe, sind es mehr als gezeigt, nenne die Zahl. below_min_chance zählt seltenere Drops, meist Weltdrops, nenne sie nur als Zahl. Werte nie, welches Item besser ist, und schreib nie Best in Slot, Meta oder das beste. Classic-Werte aus CMaNGOS.",
     "compare_to_family": "Muster compare_to_family: Werte des Tiers gegen wilde Tiere derselben Familie, Kampfwerte nur gegen ähnliche Stufe (level_window), Angriffstempo gegen die ganze Familie. Nenne die Vergleichsgruppe mit dem Familiennamen, etwa Katzen ähnlicher Stufe, nie Gegner. rank ist normal, elite, rare, rare_elite oder boss: nenne ihn in der Antwortsprache (selten, Elite, seltene Elite, Boss) oder lass ihn weg. Classic-Werte aus CMaNGOS.",
 }
 SQL_NOTICE = {
@@ -755,7 +756,7 @@ def build_graph(
     def after_places(state: QueryState) -> str:
         if state["route"] == "graph":
             # Wie bei SQL: Ein unbekannter Ort darf nie zu einer geratenen Zone führen.
-            if state["graph_query"].pattern == "zone_quests" and state["unknown_places"]:
+            if state["graph_query"].pattern in ZONE_PATTERNS and state["unknown_places"]:
                 return "refuse_place"
             return "run_graph"
         if state["route"] == "search":

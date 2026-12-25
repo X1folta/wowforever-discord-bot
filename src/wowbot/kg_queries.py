@@ -44,6 +44,19 @@ TYPES = {
     "entity_details": None, "quest_chain": ["quest"], "material_sources": ["item", "spell"],
     "item_sources": ["item"], "compare_to_family": ["npc"],
 }
+# Muster ohne Namen, sie brauchen genau eine geprüfte Zone.
+ZONE_PATTERNS = ("zone_quests", "instance_gear")
+# Ausrüstung: Rüstungstypen vom schwersten zum leichtesten, der schwerste tragbare ist der Haupttyp.
+ARMOR_ORDER = ("plate", "mail", "leather", "cloth")
+# Ohne Rüstungstyp oder für alle gleich. Waffen fehlen, ihre Fertigkeiten stehen nicht in den Daten.
+ACCESSORY_SLOTS = ("back", "neck", "finger", "trinket")
+GEAR_QUALITIES = ["uncommon", "rare", "epic", "legendary"]
+# Seltenere Drops, meist Weltdrops, zählt das Ergebnis nur.
+MIN_GEAR_CHANCE = 1.0
+MAIN_TYPE_ITEMS = 10
+OTHER_TYPE_ITEMS = 5
+GEAR_STATS = ("armor", "strength", "agility", "stamina", "intellect", "spirit", "fire_res", "nature_res",
+              "frost_res", "shadow_res", "arcane_res")
 ALL_TYPES = ["npc", "quest", "item", "object", "zone", "family", "spell"]
 
 SQL = {
@@ -249,6 +262,31 @@ SQL = {
         ORDER BY level, n.id
         LIMIT %(limit)s
     """,
+    "class_armor": "SELECT armor_type, from_level FROM class_armor WHERE class = %(class)s",
+    # Pro Item der NPC mit der besten Chance in der Zone samt Teilzonen. Questitems fehlen,
+    # Klassenitems nur für ihre Klasse.
+    "instance_gear": """
+        WITH best AS (
+            SELECT DISTINCT ON (d.item_id) d.item_id, d.source_id, d.source_name_en, d.source_name_de,
+                   d.chance_percent, d.conditional, n.rank
+            FROM drop_chances d JOIN npcs n ON n.id = d.source_id
+            WHERE d.source_kind = 'npc' AND NOT d.quest_only
+              AND n.zone IN (SELECT member FROM zone_family WHERE zone = %(zone)s)
+            ORDER BY d.item_id, d.chance_percent DESC, d.source_id
+        )
+        SELECT b.item_id, i.name_en, i.name_de, i.slot, i.armor_type, i.quality, i.item_level, i.required_level,
+               b.source_id, b.source_name_en, b.source_name_de, b.rank, b.chance_percent, b.conditional,
+               s.armor, s.strength, s.agility, s.stamina, s.intellect, s.spirit, s.fire_res, s.nature_res,
+               s.frost_res, s.shadow_res, s.arcane_res, s.set_name_en, s.set_name_de
+        FROM best b
+        JOIN items i ON i.id = b.item_id
+        LEFT JOIN item_stats s ON s.item_id = b.item_id
+        WHERE i.quality = ANY(%(qualities)s) AND coalesce(i.required_level, 0) <= %(level)s
+          AND (s.only_for_classes IS NULL OR %(class)s = ANY(string_to_array(s.only_for_classes, ',')))
+          AND (%(slot)s = 'any' OR i.slot = %(slot)s)
+          AND (i.armor_type = ANY(%(armor_types)s) OR (i.armor_type IS NULL AND i.slot = ANY(%(accessories)s)))
+        ORDER BY i.item_level DESC NULLS LAST, i.required_level DESC NULLS LAST, b.chance_percent DESC, b.item_id
+    """,
     "pet": """
         SELECT n.id, n.name_en, n.name_de, n.props, n.source, n.trust, f.dst AS family, fn.name_en AS family_en,
                fn.name_de AS family_de, f.source AS family_source, f.trust AS family_trust
@@ -315,12 +353,15 @@ class CheckedQuery:
     with_item: bool
     zones: list[str]
     faction: str = "any"
+    player_class: str = "any"
+    player_level: int = MAX_LEVEL
+    slot: str = "any"
 
 
 def check_query(query: GraphQuery, zones: list[str]) -> CheckedQuery:
     """Prüft alle Werte vor der Ausführung. Zonen kommen nur aus der Ortsprüfung, nie vom Modell."""
     entity = " ".join(query.entity.split())
-    if query.pattern != "zone_quests" and not entity:
+    if query.pattern not in ZONE_PATTERNS and not entity:
         raise InvalidGraphQuery("Kein Name angegeben")
     if len(entity) > 100:
         raise InvalidGraphQuery("Name zu lang")
@@ -330,13 +371,17 @@ def check_query(query: GraphQuery, zones: list[str]) -> CheckedQuery:
     level_max = MAX_LEVEL if query.level_max is None else query.level_max
     if not 1 <= level_min <= level_max <= MAX_LEVEL:
         raise InvalidGraphQuery(f"Stufen {level_min} bis {level_max} ungültig")
-    if query.pattern == "zone_quests" and len(zones) != 1:
-        raise InvalidGraphQuery("zone_quests braucht genau eine geprüfte Zone")
+    if query.pattern in ZONE_PATTERNS and len(zones) != 1:
+        raise InvalidGraphQuery(f"{query.pattern} braucht genau eine geprüfte Zone")
+    player_level = MAX_LEVEL if query.player_level is None else query.player_level
+    if not 1 <= player_level <= MAX_LEVEL:
+        raise InvalidGraphQuery(f"Stufe {player_level} ungültig")
     types = TYPES.get(query.pattern)
     if types is None:
         types = ALL_TYPES if query.entity_type == "any" else [query.entity_type]
     return CheckedQuery(query.pattern, entity, types, query.max_depth, level_min, level_max,
-                        query.reward == "item", list(zones), query.faction)
+                        query.reward == "item", list(zones), query.faction, query.player_class, player_level,
+                        query.slot)
 
 
 async def resolve(fetch: Fetch, name: str, types: list[str]) -> list[dict]:
@@ -547,6 +592,66 @@ async def zone_quests(fetch: Fetch, query: CheckedQuery) -> GraphResult:
     return result
 
 
+def _gear_item(row: dict, main_type: str | None) -> dict:
+    deviates = (main_type is not None and row["armor_type"] in ARMOR_ORDER and row["armor_type"] != main_type
+                and row["slot"] != "back")
+    return {
+        "id": f"item:{row['item_id']}", "name_en": row["name_en"], "name_de": row["name_de"], "slot": row["slot"],
+        "armor_type": row["armor_type"], "quality": row["quality"], "item_level": row["item_level"],
+        "required_level": row["required_level"],
+        "stats": {key: row[key] for key in GEAR_STATS if row[key]},
+        "set_en": row["set_name_en"], "set_de": row["set_name_de"],
+        "dropped_by": {"id": f"npc:{row['source_id']}", "name_en": row["source_name_en"],
+                       "name_de": row["source_name_de"], "rank": row["rank"]},
+        "chance_percent": row["chance_percent"], "conditional": row["conditional"],
+        "deviates_from": main_type if deviates else None,
+    }
+
+
+def gear_group(row: dict) -> str:
+    """Umhang und Schmuck für alle Klassen gleich, Schilde eigene Gruppe, sonst der Rüstungstyp."""
+    return "accessories" if row["slot"] in ACCESSORY_SLOTS else row["armor_type"]
+
+
+async def instance_gear(fetch: Fetch, query: CheckedQuery) -> GraphResult:
+    level = query.player_level
+    if query.player_class == "any":
+        # Ohne Klasse alle Typen nebeneinander, ohne Haupttyp und ohne Klassenitems.
+        wearable, main_type = [*ARMOR_ORDER, "shield"], None
+    else:
+        wearable = [row["armor_type"] for row in await fetch("class_armor", {"class": query.player_class})
+                    if row["from_level"] <= level]
+        if not wearable:
+            raise InvalidGraphQuery(f"Keine Rüstungsdaten für {query.player_class}")
+        main_type = next(armor for armor in ARMOR_ORDER if armor in wearable)
+    rows = await fetch("instance_gear", {"zone": query.zones[0], "class": query.player_class, "level": level,
+                                         "slot": query.slot, "qualities": GEAR_QUALITIES,
+                                         "armor_types": wearable, "accessories": list(ACCESSORY_SLOTS)})
+    shown = [row for row in rows if row["chance_percent"] >= MIN_GEAR_CHANCE]
+    order = sorted((armor for armor in ARMOR_ORDER if armor in wearable), key=lambda armor: armor != main_type)
+    order += ["shield", "accessories"]
+    groups = []
+    for name in order:
+        members = [row for row in shown if gear_group(row) == name]
+        if not members:
+            continue
+        limit = MAIN_TYPE_ITEMS if name == main_type else OTHER_TYPE_ITEMS
+        groups.append({"group": name, "main_type": name == main_type, "total": len(members),
+                       "items": [_gear_item(row, main_type) for row in members[:limit]]})
+    result = GraphResult("instance_gear", {
+        "zone": query.zones[0], "class": query.player_class, "level": level, "slot": query.slot,
+        "wearable_armor": [armor for armor in order if armor in wearable], "main_type": main_type,
+        "groups": groups, "below_min_chance": len(rows) - len(shown), "min_chance_percent": MIN_GEAR_CHANCE,
+        "not_covered": "weapons, off-hand items and relics", "found": bool(groups),
+    })
+    count = sum(len(group["items"]) for group in groups)
+    if count:
+        # Drops und Werte aus CMaNGOS, die Zone des NPCs aus Questie.
+        result.edge_sources.update(cmangos=count, questie=count)
+        result.notes.add("classic")
+    return result
+
+
 def _stat_summary(values: list[float]) -> dict | None:
     if not values:
         return None
@@ -585,7 +690,8 @@ async def compare_to_family(fetch: Fetch, query: CheckedQuery) -> GraphResult:
 
 
 PATTERNS = {"entity_details": entity_details, "quest_chain": quest_chain, "material_sources": material_sources,
-            "item_sources": item_sources, "zone_quests": zone_quests, "compare_to_family": compare_to_family}
+            "item_sources": item_sources, "zone_quests": zone_quests, "compare_to_family": compare_to_family,
+            "instance_gear": instance_gear}
 
 
 async def execute(query: CheckedQuery, fetch: Fetch) -> GraphResult:

@@ -3,6 +3,8 @@ import re
 from collections import Counter
 from typing import get_args
 
+import pytest
+
 from test_graph import FakeCarder, FakeCorrections, FakeLinker, FakePlaces, FakeSearcher, FakeSql, hit
 
 from wowbot.graph import ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph, run_trace
@@ -145,8 +147,9 @@ def test_zone_pattern_gets_only_resolved_zones():
     assert kg.calls == [(query, ["Ashenvale"])]
 
 
-def test_unknown_place_on_zone_pattern_refuses_without_graph():
-    query = GraphQuery(pattern="zone_quests")
+@pytest.mark.parametrize("query", [GraphQuery(pattern="zone_quests"),
+                                   GraphQuery(pattern="instance_gear", player_class="warrior")])
+def test_unknown_place_on_zone_pattern_refuses_without_graph(query):
     kg = FakeKg()
     result, _ = run(GraphLLM(graph=query, places=["Nirgendwo"]), kg)
     assert kg.calls == [] and not result["answered"] and "Nirgendwo" in result["answer"]
@@ -163,8 +166,11 @@ def test_every_pattern_has_runner_and_header():
 
 
 def test_analyze_prompt_describes_every_pattern():
-    # Ein Muster, das der Prompt nicht nennt, wählt das Modell nie.
+    # Ein Muster, das der Prompt nicht nennt, wählt das Modell nie. instance_gear fehlt dort mit Absicht.
     for pattern in get_args(GraphQuery.model_fields["pattern"].annotation):
+        if pattern == "instance_gear":
+            assert not re.search(rf"^  {pattern}:", ANALYZE_SYSTEM, re.MULTILINE)
+            continue
         assert re.search(rf"^  {pattern}: \S", ANALYZE_SYSTEM, re.MULTILINE), pattern
 
 
