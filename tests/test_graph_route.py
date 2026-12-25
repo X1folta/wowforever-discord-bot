@@ -7,7 +7,8 @@ import pytest
 
 from test_graph import FakeCarder, FakeCorrections, FakeLinker, FakePlaces, FakeSearcher, FakeSql, hit
 
-from wowbot.graph import ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph, run_trace
+from wowbot.graph import (ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, SQL_SOURCE, build_graph, graph_cited,
+                          run_trace)
 from wowbot.bot.item_view import card_text
 from wowbot.item_cards import ItemCard
 from wowbot.kg_queries import PATTERNS, GraphResult, InvalidGraphQuery
@@ -186,6 +187,29 @@ def test_zone_pattern_without_place_falls_back_to_sql(query):
     result, _ = run(llm, kg, sql=sql)
     assert kg.calls == [] and sql.received == ["SELECT 1"]
     assert result["route"] == "sql" and result["graph_query"] is None and result["answered"]
+
+
+def test_sql_citation_without_sql_run_counts_as_graph_result():
+    result, _ = run(GraphLLM(ids=("sql:result",)), FakeKg())
+    assert result["answered"] and result["sources"][0]["kind"] == "graph"
+    # Lief SQL, bleibt sql:result das SQL-Ergebnis und das Graph-Ergebnis gilt nicht als zitiert.
+    query = GraphQuery(pattern="zone_quests")
+    result, _ = run(GraphLLM(graph=query, ids=("sql:result",), answer="**Ring**"), FakeKg(),
+                    sql=FakeSql([[{"item_id": 1, "name_en": "Ring"}]]))
+    assert result["route"] == "sql" and all(source["kind"] != "graph" for source in result["sources"])
+
+
+@pytest.mark.parametrize(("cited", "has_graph", "sql_attempted", "expected"), [
+    ([SQL_SOURCE], True, False, True),
+    ([GRAPH_SOURCE], True, True, True),
+    ([SQL_SOURCE], True, True, False),
+    ([SQL_SOURCE], False, False, False),
+    ([GRAPH_SOURCE], False, False, False),
+    ([], True, False, False),
+])
+def test_sql_citation_counts_as_graph_only_without_sql_and_with_a_graph_result(cited, has_graph, sql_attempted,
+                                                                              expected):
+    assert graph_cited(cited, has_graph, sql_attempted) is expected
 
 
 def test_uncited_graph_result_is_a_refusal():

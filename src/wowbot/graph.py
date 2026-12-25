@@ -522,6 +522,13 @@ def _failed_attempt(sql: str, kind: str, error: Exception) -> dict[str, str]:
     return {"sql": sql, "error": kind, "detail": str(error)[:TRACE_DETAIL]}
 
 
+def graph_cited(cited: list[str], has_graph_result: bool, sql_attempted: bool) -> bool:
+    """Zählt das Graph-Ergebnis als zitiert? sql:result nur, wenn kein SQL versucht wurde."""
+    # Das Modell verwechselt die IDs teils. Lief SQL, auch erfolglos, bleibt sql:result das SQL-Ergebnis.
+    mixed_up = SQL_SOURCE in cited and not sql_attempted
+    return has_graph_result and (GRAPH_SOURCE in cited or mixed_up)
+
+
 def _graph_status(status: str, error: Exception | None = None) -> dict[str, str | None]:
     return {"status": status, "detail": str(error)[:TRACE_DETAIL] if error else None}
 
@@ -701,7 +708,7 @@ def build_graph(
         used_facts = [hit for hit in cited_hits if hit.kind == "fact"]
         used_sql = rows is not None and SQL_SOURCE in cited
         used_places = [info for info in infos if place_key(info) in cited]
-        used_graph = graph_result is not None and GRAPH_SOURCE in cited
+        used_graph = graph_cited(cited, graph_result is not None, bool(state.get("sql_attempts")))
         # Eine Antwort ohne belegbare Quelle gilt als nicht beantwortet.
         if not result.parsed.answerable or not (used or used_facts or used_sql or used_places or used_graph):
             reason = result.parsed.missing.strip().replace("deinen Daten", "meinen Daten")
