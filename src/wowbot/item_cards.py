@@ -85,14 +85,29 @@ def allowed_items(graph_data: dict | None, sql_rows: list[dict] | None, hits: li
     return allowed
 
 
-def chosen_items(item_ids: list[str], allowed: dict[int, dict]) -> list[int]:
+def _named(entry: dict, answer: str) -> bool:
+    return any(entry.get(key) and entry[key] in answer for key in ("name_de", "name_en"))
+
+
+def chosen_items(item_ids: list[str], allowed: dict[int, dict], answer: str = "") -> list[int]:
     """Die vom Modell genannten Items in seiner Reihenfolge, nur aus dem Kontext."""
     chosen = []
     for value in item_ids:
         number = _item_number(value)
         if number in allowed and number not in chosen:
             chosen.append(number)
-    return chosen[:MAX_ITEM_CARDS]
+    if len(chosen) <= MAX_ITEM_CARDS:
+        return chosen
+    # Zu viele IDs: im Text genannte zuerst, reihum je Rüstungstyp, damit kein Typ ohne Karte bleibt.
+    ranked = sorted(chosen, key=lambda number: not _named(allowed[number], answer))
+    seen: dict[Any, int] = {}
+    ranks = {}
+    for position, number in enumerate(ranked):
+        armor = allowed[number].get("armor_type")
+        ranks[number] = (seen.get(armor, 0), position)
+        seen[armor] = ranks[number][0] + 1
+    keep = set(sorted(ranked, key=ranks.__getitem__)[:MAX_ITEM_CARDS])
+    return [number for number in chosen if number in keep]
 
 
 def _drop(entry: dict, lang: str) -> ItemDrop | None:

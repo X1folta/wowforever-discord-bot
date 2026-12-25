@@ -27,6 +27,18 @@ def test_chosen_items_keep_order_and_drop_unknown_ids():
     assert len(chosen_items([f"item:{n}" for n in range(20)], many)) == MAX_ITEM_CARDS
 
 
+def test_items_named_in_the_answer_come_first_when_ids_exceed_the_cards():
+    allowed = {n: {"name_de": f"Teil {n:02}", "name_en": f"Piece {n:02}"} for n in range(20)}
+    chosen = chosen_items([f"item:{n}" for n in range(20)], allowed, "**Teil 15** und **Piece 03**")
+    assert 3 in chosen and 15 in chosen and len(chosen) == MAX_ITEM_CARDS and chosen == sorted(chosen)
+
+
+def test_every_armor_type_keeps_a_card_when_ids_exceed_the_cards():
+    allowed = {n: {"armor_type": "plate"} for n in range(12)} | {20: {"armor_type": "mail"}, 21: {}}
+    chosen = chosen_items([f"item:{n}" for n in [*range(12), 20, 21]], allowed)
+    assert 20 in chosen and 21 in chosen and len(chosen) == MAX_ITEM_CARDS and chosen[:8] == list(range(8))
+
+
 def test_card_facts_come_from_the_row_and_the_graph_entry():
     card = card_from_row(row(), "de", ENTRY)
     assert card.name == "Schwarzstahlbindungen" and card.item_level == 57 and card.required_level == 52

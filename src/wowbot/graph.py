@@ -749,7 +749,7 @@ def build_graph(
                             "edge_sources": dict(graph_result.edge_sources)})
         # Karten nur für Items aus dem benutzten Kontext, Werte liest der Code aus der Datenbank.
         allowed = allowed_items(graph_result.data if used_graph else None, rows if used_sql else None, used)
-        card_ids = chosen_items(result.parsed.item_ids, allowed)
+        card_ids = chosen_items(result.parsed.item_ids, allowed, result.parsed.answer)
         cards = await item_cards.build(card_ids, lang, allowed) if item_cards and card_ids else []
         return {
             "answered": True,
