@@ -15,6 +15,7 @@ tags:
 - Statt der Werte steht „Werte: Forever-Werte folgen, Classic-Daten weichen ab“.
 - Das Muster `instance_gear` liefert keine Itemwerte mehr, damit sie auch im Antworttext fehlen.
 - Die Felder für Werte in [[ItemCard]] bleiben, eine Forever-Quelle muss sie nur füllen.
+- Der Antwort-Prompt verlangt `item_ids` für genannte Gegenstände, nennt keine Effekte oder Set-Boni und verbietet Wertungen wie Best in Slot, Meta oder „das beste“.
 - Karten kommen als Components V2 nach dem Antworttext. Der Name ist ein Link statt eines Knopfs, so passen zehn Karten und die Zahl der Weltdrops unter 1 % in eine Nachricht.
 
 **Folgen:**

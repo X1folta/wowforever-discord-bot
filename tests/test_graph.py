@@ -338,7 +338,15 @@ def test_answer_prompt_names_required_level_and_item_level():
     assert "„benötigt Stufe X“" in rules and "„Itemlevel Y“" in rules and "nie nur „Stufe“" in rules
     assert "wörtlich „benötigt keine Stufe“" in rules and "„Quest ab Stufe X“" in rules
     assert "nur, wenn sie im Ergebnis steht" in rules and "required_level 0 heisst ohne" not in rules
-    assert "Effekte" in rules and "nicht bewertet" in rules
+
+
+def test_answer_prompt_asks_for_item_ids_without_ranking_or_effects():
+    from wowbot.graph import ANSWER_SYSTEM
+    rules = " ".join(ANSWER_SYSTEM.split())
+    assert "trage sie in item_ids ein" in rules and "nie zum Satzsubjekt" in rules
+    assert "Set-Boni stehen nicht in meinen Daten, nenne keine" in rules
+    assert "schreib nie Best in Slot, Meta oder das beste" in rules and "nicht bewertet" not in rules
+    assert "dem besten Gegenstand, sag nicht ab" in rules and "überlass die Wahl dem Spieler" in rules
 
 
 def test_answer_prompt_keeps_zone_names_uninflected():

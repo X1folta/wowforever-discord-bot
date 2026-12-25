@@ -57,7 +57,8 @@ class GeneratedAnswer(BaseModel):
     item_ids: list[str] = Field(
         default_factory=list,
         description="Gegenstände, die die Antwort nennt, in ihrer Reihenfolge, höchstens 10: id aus dem "
-        "Graph-Ergebnis oder item_id aus sql:result als item:<Zahl>. Die Karten dazu baut das System",
+        "Graph-Ergebnis, item_id aus sql:result oder eine Quellen-ID, immer als item:<Zahl>. Die Karten dazu "
+        "baut das System",
     )
     missing: str = Field(
         default="",
