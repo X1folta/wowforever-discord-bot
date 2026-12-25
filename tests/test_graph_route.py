@@ -8,6 +8,7 @@ import pytest
 from test_graph import FakeCarder, FakeCorrections, FakeLinker, FakePlaces, FakeSearcher, FakeSql, hit
 
 from wowbot.graph import ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph, run_trace
+from wowbot.item_cards import ItemCard
 from wowbot.kg_queries import PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.llm import Completion, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch
@@ -16,8 +17,10 @@ RAKSHIRI = GraphQuery(pattern="compare_to_family", entity="Rak'shiri", entity_ty
 
 
 class GraphLLM:
-    def __init__(self, route="graph", graph=RAKSHIRI, ids=(GRAPH_SOURCE,), places=(), language="de"):
+    def __init__(self, route="graph", graph=RAKSHIRI, ids=(GRAPH_SOURCE,), places=(), language="de", item_ids=(),
+                 answer="Rak'shiri greift alle **1,5 s** an."):
         self.route, self.graph, self.ids, self.places, self.language = route, graph, list(ids), list(places), language
+        self.item_ids, self.answer = list(item_ids), answer
         self.prompts = []
 
     async def complete(self, system, user, schema):
@@ -27,8 +30,8 @@ class GraphLLM:
                                                places=self.places, graph=self.graph), 10, 1)
         if schema is SqlPlan:
             return Completion(SqlPlan(sql="SELECT 1"), 1, 1)
-        return Completion(GeneratedAnswer(answerable=True, answer="Rak'shiri greift alle **1,5 s** an.",
-                                          source_ids=self.ids), 100, 20)
+        return Completion(GeneratedAnswer(answerable=True, answer=self.answer, source_ids=self.ids,
+                                          item_ids=self.item_ids), 100, 20)
 
 
 class FakeKg:
@@ -56,10 +59,22 @@ class CountingSearcher(FakeSearcher):
         return self.hits
 
 
-def run(llm, kg, hits=(), sql=None, places=()):
+class FakeItemCards:
+    """Steht für die Datenbank: Werte kommen nur von hier, nie aus dem Antworttext."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def build(self, ids, lang, entries):
+        self.calls.append((ids, lang, entries))
+        return [ItemCard(id=i, name=f"DB {i}", quality="rare", slot="wrist", armor_type="plate", weapon_type=None,
+                         item_level=57, required_level=52, stats={"strength": 10}) for i in ids]
+
+
+def run(llm, kg, hits=(), sql=None, places=(), item_cards=None):
     searcher = CountingSearcher(list(hits))
     graph = build_graph(llm, searcher, FakeLinker(), FakeCarder(), sql or FakeSql([]), FakePlaces(places),
-                        FakeCorrections(), 8, kg=kg)
+                        FakeCorrections(), 8, kg=kg, item_cards=item_cards)
     return asyncio.run(graph.ainvoke({"question": "Welche Werte hat Rak'shiri?"})), searcher
 
 
@@ -261,3 +276,30 @@ def test_empty_farm_zones_are_no_refusal():
 def test_farm_rank_is_read_not_counted():
     from wowbot.graph import SOURCES_HEADER
     assert "nimm rank und zähle nicht selbst" in SOURCES_HEADER
+
+
+GEAR_ENTRY = {"id": "item:22205", "name_en": "Black Steel Bindings", "chance_percent": 1.83, "deviates_from": None,
+              "dropped_by": {"id": "npc:9476", "name_en": "Watchman Doomgrip", "name_de": None}}
+GEAR = GraphResult("instance_gear", {"groups": [{"group": "plate", "items": [GEAR_ENTRY]}], "found": True},
+                   Counter({"cmangos": 1, "questie": 1}), {"classic"})
+
+
+def test_item_cards_only_for_items_in_the_used_result():
+    query = GraphQuery(pattern="instance_gear", player_class="warrior")
+    llm = GraphLLM(graph=query, item_ids=("item:22205", "item:99999", "npc:9476", "item:22205"),
+                   answer="**Schwarzstahlbindungen** mit +99 Stärke")
+    cards = FakeItemCards()
+    result, _ = run(llm, FakeKg(result=GEAR), item_cards=cards)
+    # Erfundene IDs fallen weg, der Eintrag aus dem Graph-Ergebnis geht mit, der Antworttext nicht.
+    assert cards.calls == [([22205], "de", {22205: GEAR_ENTRY})]
+    assert [(card.name, card.stats) for card in result["item_cards"]] == [("DB 22205", {"strength": 10})]
+
+
+def test_no_item_cards_without_ids_or_uncited_result():
+    query = GraphQuery(pattern="instance_gear", player_class="warrior")
+    cards = FakeItemCards()
+    result, _ = run(GraphLLM(graph=query), FakeKg(result=GEAR), item_cards=cards)
+    assert cards.calls == [] and result["item_cards"] == []
+    result, _ = run(GraphLLM(graph=query, ids=("quest:2",), item_ids=("item:22205",)), FakeKg(result=GEAR),
+                    hits=[hit()], item_cards=cards)
+    assert cards.calls == [] and not result.get("item_cards")

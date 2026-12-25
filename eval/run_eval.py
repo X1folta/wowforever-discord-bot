@@ -16,6 +16,7 @@ from wowbot.corrections import CorrectionStore
 from wowbot.db import apply_schema, configure_async
 from wowbot.goldset import GOLDSET_VERSION, case_state, load_cases, ratio, score
 from wowbot.graph import build_graph
+from wowbot.item_cards import ItemCardBuilder
 from wowbot.items import ItemLookup
 from wowbot.kg_queries import GraphRunner
 from wowbot.links import LinkResolver
@@ -47,6 +48,7 @@ async def main() -> None:
         settings.retrieval_top_k,
         kg=GraphRunner(pool),
         items=ItemLookup(pool),
+        item_cards=ItemCardBuilder(pool),
     )
     cases = load_cases(HERE / "goldset.jsonl")
     results = []

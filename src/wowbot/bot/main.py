@@ -44,6 +44,7 @@ from wowbot.goldset import GoldsetResult, graph_cases, latest_baseline, load_cas
 from wowbot.graph import build_graph, run_trace
 from wowbot.haiku import HaikuStore, format_haiku, is_due
 from wowbot.ingest.client_items import load_items
+from wowbot.item_cards import ItemCardBuilder
 from wowbot.items import ItemLookup, find_mentions, without_mentions
 from wowbot.kg_queries import SHADOW_PATH, GraphResult, GraphRunner, stored_result
 from wowbot.links import LinkResolver
@@ -173,9 +174,11 @@ class WowBot(discord.Client):
             corrections,
             self.settings.retrieval_top_k,
         )
-        self.graph = build_graph(*parts, kg=GraphRunner(self.pool), items=self.items)
+        cards = ItemCardBuilder(self.pool)
+        self.graph = build_graph(*parts, kg=GraphRunner(self.pool), items=self.items, item_cards=cards)
         # Das Goldset eines Graph-Updates liest zuerst den Schattengraphen bot_next (ADR-036).
-        self.shadow_graph = build_graph(*parts, kg=GraphRunner(self.pool, search_path=SHADOW_PATH), items=self.items)
+        self.shadow_graph = build_graph(*parts, kg=GraphRunner(self.pool, search_path=SHADOW_PATH), items=self.items,
+                                        item_cards=cards)
         self.graph_updates = UpdateStore(self.settings.database_url)
         # Knöpfe der Graph-Updates haben keine Frist und tragen die Lauf-ID wie beim Verwalter.
         self.add_dynamic_items(UpdateButton)

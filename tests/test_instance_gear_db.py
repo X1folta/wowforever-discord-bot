@@ -6,7 +6,8 @@ from importlib import resources
 import psycopg
 import pytest
 
-from conftest import database_url, run_async
+from conftest import OneConnection, database_url, run_async
+from wowbot.item_cards import ItemCardBuilder
 from wowbot.kg_queries import READER_ROLE, SQL, check_query, execute
 from wowbot.llm import GraphQuery
 
@@ -39,7 +40,8 @@ def statement(schema: str, start_text: str) -> str:
     return schema[start:schema.index(";", start) + 1]
 
 
-def gear(**query):
+def seeded(work):
+    """Legt Zonen, NPCs, Items und Drops an, ruft work(conn) und rollt alles zurück."""
     async def go():
         names = {npc[0]: npc[1] for npc in NPCS}
         schema = resources.files("wowbot.db").joinpath("schema.sql").read_text(encoding="utf-8")
@@ -78,19 +80,29 @@ def gear(**query):
                         "quest_only, conditional, min_count, max_count) "
                         "VALUES (%s, 'x', 'npc', %s, %s, %s, %s, false, 1, 1)",
                         [(item, npc, names[npc], chance, quest) for item, npc, chance, quest in DROPS])
-                await conn.execute(f"SET LOCAL ROLE {READER_ROLE}")
-                await conn.execute("SET LOCAL search_path = bot_read, public")
-
-                async def fetch(name, params):
-                    cursor = await conn.execute(SQL[name], params)
-                    columns = [column.name for column in cursor.description]
-                    return [dict(zip(columns, row)) for row in await cursor.fetchall()]
-
-                return await execute(check_query(GraphQuery(pattern="instance_gear", **query), ["Quellmark"]), fetch)
+                return await work(conn)
         finally:
             await conn.close()
 
     return run_async(go())
+
+
+def fetch_as(conn):
+    async def fetch(name, params):
+        cursor = await conn.execute(SQL[name], params)
+        columns = [column.name for column in cursor.description]
+        return [dict(zip(columns, row)) for row in await cursor.fetchall()]
+
+    return fetch
+
+
+def gear(**query):
+    async def work(conn):
+        await conn.execute(f"SET LOCAL ROLE {READER_ROLE}")
+        await conn.execute("SET LOCAL search_path = bot_read, public")
+        return await execute(check_query(GraphQuery(pattern="instance_gear", **query), ["Quellmark"]), fetch_as(conn))
+
+    return seeded(work)
 
 
 def items(result):
@@ -113,3 +125,19 @@ def test_db_instance_gear_before_plate_level():
     result = gear(player_class="warrior", player_level=39)
     assert result.data["main_type"] == "mail" and result.data["wearable_armor"] == ["mail", "cloth"]
     assert list(items(result)) == ["mail", "accessories"]
+
+
+def test_db_item_cards_read_values_in_the_requested_order():
+    async def work(conn):
+        await conn.execute("SET LOCAL search_path = bot_read, public")
+        result = await execute(check_query(GraphQuery(pattern="instance_gear", player_class="warrior"),
+                                           ["Quellmark"]), fetch_as(conn))
+        entries = {int(item["id"].split(":")[1]): item for group in result.data["groups"] for item in group["items"]}
+        return await ItemCardBuilder(OneConnection(conn)).build([990302, 990301, 990399], "de", entries)
+
+    gurt, brust = seeded(work)
+    # Unbekannte IDs fehlen, die Werte kommen aus cm_items, Chance und Abweichung aus dem Graph-Ergebnis.
+    assert (gurt.name, gurt.armor_type, gurt.slot, gurt.quality) == ("Quellgurt", "mail", "waist", "rare")
+    assert gurt.stats == {"armor": 100, "strength": 10, "stamina": 5} and gurt.stats_source == "cmangos"
+    assert gurt.deviates_from == "plate" and gurt.drop.npc == "Quellfürst" and gurt.drop.chance_percent == 15.0
+    assert brust.deviates_from is None and brust.required_level == 30

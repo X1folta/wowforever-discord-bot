@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from psycopg.errors import QueryCanceled
 
 from wowbot.cards import QuestCard, facts_text, format_money
+from wowbot.item_cards import ItemCard, allowed_items, chosen_items
 from wowbot.kg_queries import ZONE_PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.links import LinkTarget, apply_links, clean_url, format_wiki_list, prioritize
 from wowbot.llm import LLM, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
@@ -329,6 +330,10 @@ class ItemNames(Protocol):
     async def translations(self, text: str) -> list[tuple[str, str]]: ...
 
 
+class ItemCards(Protocol):
+    async def build(self, ids: list[int], lang: str, entries: dict[int, dict]) -> list[ItemCard]: ...
+
+
 class GraphRunnerProtocol(Protocol):
     async def run(self, query: GraphQuery, zones: list[str]) -> GraphResult: ...
 
@@ -360,6 +365,7 @@ class QueryState(TypedDict, total=False):
     answered: bool
     sources: list[dict]
     card: QuestCard | None
+    item_cards: list[ItemCard]
     input_tokens: int
     output_tokens: int
 
@@ -538,6 +544,7 @@ def build_graph(
     top_k: int,
     kg: "GraphRunnerProtocol | None" = None,
     items: ItemNames | None = None,
+    item_cards: ItemCards | None = None,
 ):
     async def analyze(state: QueryState) -> QueryState:
         result = await llm.complete(ANALYZE_SYSTEM, state["question"], QuestionAnalysis)
@@ -723,12 +730,17 @@ def build_graph(
         if used_graph:
             sources.append({"kind": "graph", "pattern": graph_result.pattern,
                             "edge_sources": dict(graph_result.edge_sources)})
+        # Karten nur für Items aus dem benutzten Kontext, Werte liest der Code aus der Datenbank.
+        allowed = allowed_items(graph_result.data if used_graph else None, rows if used_sql else None, used)
+        card_ids = chosen_items(result.parsed.item_ids, allowed)
+        cards = await item_cards.build(card_ids, lang, allowed) if item_cards and card_ids else []
         return {
             "answered": True,
             "answer": "\n\n".join(
                 part for part in (answer, "\n".join(small_text(note) for note in notes)) if part
             ),
             "card": await carder.build(primary, lang) if has_card else None,
+            "item_cards": cards,
             "sources": sources,
             **tokens,
         }
