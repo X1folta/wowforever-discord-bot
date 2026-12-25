@@ -23,5 +23,11 @@ tags:
 - Build-Nummer des Clients mitspeichern, damit auch Client-Zeilen eine `source_version` bekommen.
 - Itemwerte für Forever fehlen. Die Client-Tabellen bei wago (`ItemSparse`, Branch `wowf`) decken nur 2 von 88 BRD-Rüstungsteilen ab und gleichen sonst zu 88 % den CMaNGOS-Werten. Forever verteilt Itemänderungen vermutlich als Server-Hotfixes, belegt ist das nicht. Die Karten zeigen deshalb keine Werte, siehe [[ADR-044 Itemkarten ohne Classic-Werte]].
 - Datensammel-Addon (M4) soll Itemwerte im Spiel lesen (`C_Item.GetItemStats` oder Tooltip), dort sind Hotfixes enthalten. Alternative ist die Blizzard-API im eigenen Branch.
+- Graph-IDs wie `npc:10200` oder `item:3858` als Zitat von `graph:result` werten, sonst Absage. Betrifft graph-02, graph-10 und graph-04, nächster kleiner Branch vor der Blizzard-API.
+- Karten nur aus `item_ids`: Nennt das Modell ein Item im Text ohne ID, fehlt die Karte (gear-01 in der Baseline v7). Möglich wäre, im Text genannte Items aus dem Ergebnis dazuzunehmen.
+- Begriff für Mail im deutschen Client prüfen („Kette“ oder „Schwere Rüstung“), Karten und Antworten einheitlich machen.
+- Wertungsregel weiter beobachten, item-01 darf nicht wieder absagen.
+- Deutscher Name von „Emperor's Seal of Intellect“ in den Quelldaten falsch („Imperatorsiegel des Frostwiderstands“).
+- Herkunft der Teilzonen „Blackrock Depths Forever“ und „Blackrock Spire Forever“ ohne NPCs klären.
 
 Siehe auch [[Fehler und Lehren]].
