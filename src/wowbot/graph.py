@@ -555,16 +555,21 @@ def build_graph(
         result = await llm.complete(ANALYZE_SYSTEM, state["question"], QuestionAnalysis)
         queries = [q for q in result.parsed.search_queries if q.strip()][:3]
         queries = queries or [state["question"]]
+        places = [place for place in result.parsed.places if place.strip()]
+        route, graph_query = result.parsed.route, result.parsed.graph if result.parsed.route == "graph" else None
+        if graph_query is not None and graph_query.pattern in ZONE_PATTERNS and not places:
+            # Zonenmuster brauchen einen Ort, ohne ihn bleibt die Frage bei SQL, etwa ein Trinket für Stufe 55.
+            route, graph_query = "sql", None
         return {
             "language": result.parsed.language,
             "facts": await corrections.relevant(queries, result.parsed.language),
-            "route": result.parsed.route,
+            "route": route,
             "queries": queries,
-            "places": [place for place in result.parsed.places if place.strip()],
+            "places": places,
             "hits": [],
             "sql": None,
             "sql_rows": None,
-            "graph_query": result.parsed.graph if result.parsed.route == "graph" else None,
+            "graph_query": graph_query,
             "graph_result": None,
             "input_tokens": result.input_tokens,
             "output_tokens": result.output_tokens,

@@ -171,6 +171,16 @@ def test_unknown_place_on_zone_pattern_refuses_without_graph(query):
     assert kg.calls == [] and not result["answered"] and "Nirgendwo" in result["answer"]
 
 
+@pytest.mark.parametrize("query", [GraphQuery(pattern="zone_quests"),
+                                   GraphQuery(pattern="instance_gear", player_class="warrior", slot="trinket")])
+def test_zone_pattern_without_place_falls_back_to_sql(query):
+    kg, sql = FakeKg(), FakeSql([[{"item_id": 1, "name_en": "Ring"}]])
+    llm = GraphLLM(graph=query, ids=("sql:result",), answer="**Ring**")
+    result, _ = run(llm, kg, sql=sql)
+    assert kg.calls == [] and sql.received == ["SELECT 1"]
+    assert result["route"] == "sql" and result["graph_query"] is None and result["answered"]
+
+
 def test_uncited_graph_result_is_a_refusal():
     result, _ = run(GraphLLM(ids=()), FakeKg())
     assert not result["answered"] and result["answer"].startswith(REFUSALS["de"])
@@ -281,6 +291,7 @@ def test_farm_rank_is_read_not_counted():
 
 GEAR_ENTRY = {"id": "item:22205", "name_en": "Black Steel Bindings", "chance_percent": 1.83, "deviates_from": None,
               "dropped_by": {"id": "npc:9476", "name_en": "Watchman Doomgrip", "name_de": None}}
+BRD = [PlaceMatch("BRD", "Blackrock Depths")]
 GEAR = GraphResult("instance_gear", {"groups": [{"group": "plate", "items": [GEAR_ENTRY]}], "found": True},
                    Counter({"cmangos": 1, "questie": 1}), {"classic"})
 
@@ -288,9 +299,9 @@ GEAR = GraphResult("instance_gear", {"groups": [{"group": "plate", "items": [GEA
 def test_item_cards_only_for_items_in_the_used_result():
     query = GraphQuery(pattern="instance_gear", player_class="warrior")
     llm = GraphLLM(graph=query, item_ids=("item:22205", "item:99999", "npc:9476", "item:22205"),
-                   answer="**Schwarzstahlbindungen** mit +99 Stärke")
+                   answer="**Schwarzstahlbindungen** mit +99 Stärke", places=["BRD"])
     cards = FakeItemCards()
-    result, _ = run(llm, FakeKg(result=GEAR), item_cards=cards)
+    result, _ = run(llm, FakeKg(result=GEAR), places=BRD, item_cards=cards)
     # Erfundene IDs fallen weg, der Eintrag aus dem Graph-Ergebnis geht mit, der Antworttext nicht.
     assert cards.calls == [([22205], "de", {22205: GEAR_ENTRY})]
     assert [(card.name, card.stats) for card in result["item_cards"]] == [("DB 22205", {})]
@@ -301,8 +312,8 @@ def test_item_cards_only_for_items_in_the_used_result():
 def test_no_item_cards_without_ids_or_uncited_result():
     query = GraphQuery(pattern="instance_gear", player_class="warrior")
     cards = FakeItemCards()
-    result, _ = run(GraphLLM(graph=query), FakeKg(result=GEAR), item_cards=cards)
+    result, _ = run(GraphLLM(graph=query, places=["BRD"]), FakeKg(result=GEAR), places=BRD, item_cards=cards)
     assert cards.calls == [] and result["item_cards"] == []
-    result, _ = run(GraphLLM(graph=query, ids=("quest:2",), item_ids=("item:22205",)), FakeKg(result=GEAR),
-                    hits=[hit()], item_cards=cards)
+    result, _ = run(GraphLLM(graph=query, ids=("quest:2",), item_ids=("item:22205",), places=["BRD"]),
+                    FakeKg(result=GEAR), hits=[hit()], places=BRD, item_cards=cards)
     assert cards.calls == [] and not result.get("item_cards")
