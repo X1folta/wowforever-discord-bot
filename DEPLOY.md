@@ -94,6 +94,12 @@ Der Server führt ab jetzt Antworten, Feedback, Meldungen und Fakten. Einen voll
 cd /opt/wowbot && git pull && bash scripts/deploy.sh
 ```
 
+Bringt der neue Code eine neue `cm_`-Tabelle, etwa `cm_class_armor` für die Ausrüstung einer Instanz, direkt danach einmal die CMaNGOS-Spielwerte laden. Die `cm_`-Tabellen kommen nicht mit dem Graph-Dump, der Bot legt sie beim Start nur leer an. `deploy.sh` warnt, wenn `cm_class_armor` leer ist:
+
+```bash
+cd /opt/wowbot && docker compose exec bot python -m wowbot.ingest.cmangos_world
+```
+
 Oder ohne Anmeldung auf dem Server über GitHub Actions, siehe [Deployment über GitHub Actions](#deployment-über-github-actions).
 
 Fehlt bge-m3 in der Revision des neuen Codes im Volume, bricht `deploy.sh` vor dem Neustart ab und der alte Bot läuft weiter. Dann zuerst `bash scripts/fetch_model.sh`.
@@ -184,7 +190,7 @@ Schritt 2 führt nach dem Einspielen `VACUUM (ANALYZE)` aus und gibt die Dauer a
 
 Rezepte, Mounts, Namen und Items aus dem Forever-Client kommen mit dem Graph-Dump, siehe ADR-037 im Vault. Ein Lauf von `client_world` oder `client_items` auf dem Server würde beim nächsten Graph-Update überschrieben.
 
-Zähmbarkeit, Ruf, Lehrer, Itemwerte und Instanzen aus CMaNGOS, rund eine Minute:
+Zähmbarkeit, Ruf, Lehrer, Itemwerte, Instanzen und tragbare Rüstungstypen pro Klasse aus CMaNGOS, rund eine Minute. Nach einem Deploy mit neuer `cm_`-Tabelle einmal ausführen, sonst bleibt sie leer:
 
 ```bash
 cd /opt/wowbot && docker compose exec bot python -m wowbot.ingest.cmangos_world

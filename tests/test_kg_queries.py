@@ -3,7 +3,8 @@ import asyncio
 import pytest
 
 from wowbot.kg_queries import (
-    MAX_CHAIN_DEPTH, InvalidGraphQuery, check_query, execute, order_chain, rank_zones,
+    MAIN_TYPE_ITEMS, MAX_CHAIN_DEPTH, OTHER_TYPE_ITEMS, InvalidGraphQuery, check_query, execute, order_chain,
+    rank_zones,
 )
 from wowbot.llm import GraphQuery
 
@@ -45,6 +46,10 @@ def chain_row(quest, depth, level=10, cycle=False, source="questie"):
     (GraphQuery(pattern="zone_quests"), []),
     (GraphQuery(pattern="zone_quests"), ["Ashenvale", "Westfall"]),
     (GraphQuery(pattern="entity_details", entity="x" * 101), []),
+    (GraphQuery(pattern="instance_gear", player_class="warrior"), []),
+    (GraphQuery(pattern="instance_gear", player_class="warrior"), ["Blackrock Depths", "Westfall"]),
+    (GraphQuery(pattern="instance_gear", player_class="warrior", player_level=61), ["Blackrock Depths"]),
+    (GraphQuery(pattern="instance_gear", player_class="warrior", player_level=0), ["Blackrock Depths"]),
 ])
 def test_invalid_graph_params_rejected(query, zones):
     fetch = FakeFetch()
@@ -393,3 +398,70 @@ def test_read_only_can_read_the_shadow_graph_first():
     assert asyncio.run(session()) == ['SET LOCAL search_path = "bot_read", "public"']
     shadow = asyncio.run(session(search_path=("bot_next", "bot_read", "public")))
     assert shadow == ['SET LOCAL search_path = "bot_next", "bot_read", "public"']
+
+
+WARRIOR = [{"armor_type": "cloth", "from_level": 1}, {"armor_type": "mail", "from_level": 1},
+           {"armor_type": "shield", "from_level": 1}, {"armor_type": "plate", "from_level": 40}]
+
+
+def gear_row(item_id, armor_type, slot, chance=20.0):
+    return {"item_id": item_id, "name_en": f"Item {item_id}", "name_de": None, "slot": slot,
+            "armor_type": armor_type, "quality": "rare", "item_level": 55, "required_level": 50,
+            "source_id": 9, "source_name_en": "Boss", "source_name_de": None, "rank": "boss",
+            "chance_percent": chance, "conditional": False, "set_name_en": None, "set_name_de": None}
+
+
+def gear(rows, **query):
+    fetch = FakeFetch(class_armor=WARRIOR, instance_gear=rows)
+    return run(GraphQuery(pattern="instance_gear", **query), fetch, ["Blackrock Depths"]), fetch
+
+
+def test_instance_gear_main_type_first_and_marks_other_types():
+    rows = [gear_row(1, "cloth", "back"), gear_row(2, "mail", "chest"), gear_row(3, "plate", "chest"),
+            gear_row(4, "shield", "shield"), gear_row(5, None, "finger"), gear_row(6, "cloth", "chest"),
+            gear_row(7, "plate", "wrist", chance=0.5)]
+    result, fetch = gear(rows, player_class="warrior")
+    groups = result.data["groups"]
+    assert [group["group"] for group in groups] == ["plate", "mail", "cloth", "shield", "accessories"]
+    deviations = {item["id"]: item["deviates_from"] for group in groups for item in group["items"]}
+    # Umhang, Schild und Schmuck weichen nie ab.
+    assert deviations == {"item:3": None, "item:2": "plate", "item:6": "plate", "item:4": None, "item:1": None,
+                          "item:5": None}
+    # Keine Itemwerte im Ergebnis, die Classic-Werte weichen in Forever ab.
+    assert all("stats" not in item for group in groups for item in group["items"])
+    assert result.data["below_min_chance"] == 1 and result.data["level"] == 60
+    params = dict(fetch.calls)["instance_gear"]
+    assert params["zone"] == "Blackrock Depths" and params["armor_types"] == ["cloth", "mail", "shield", "plate"]
+    assert result.notes == {"classic"} and result.edge_sources == {"cmangos": 6, "questie": 6}
+
+
+def test_instance_gear_limits_items_per_group_and_keeps_total():
+    rows = [gear_row(n, "plate", "chest") for n in range(12)] + [gear_row(100 + n, "mail", "legs") for n in range(7)]
+    groups = gear(rows, player_class="warrior")[0].data["groups"]
+    assert [(len(group["items"]), group["total"]) for group in groups] == [(MAIN_TYPE_ITEMS, 12),
+                                                                           (OTHER_TYPE_ITEMS, 7)]
+
+
+def test_instance_gear_before_plate_level_uses_mail():
+    result, fetch = gear([gear_row(2, "mail", "chest")], player_class="warrior", player_level=39)
+    assert result.data["main_type"] == "mail" and "plate" not in dict(fetch.calls)["instance_gear"]["armor_types"]
+    assert result.data["groups"][0]["items"][0]["deviates_from"] is None
+
+
+def test_instance_gear_without_class_has_no_main_type():
+    result, fetch = gear([gear_row(2, "mail", "chest"), gear_row(3, "plate", "chest")])
+    assert [name for name, _ in fetch.calls] == ["instance_gear"]
+    assert result.data["main_type"] is None
+    assert [group["group"] for group in result.data["groups"]] == ["plate", "mail"]
+    assert all(item["deviates_from"] is None for group in result.data["groups"] for item in group["items"])
+
+
+def test_instance_gear_without_drops_is_empty():
+    result, _ = gear([gear_row(7, "plate", "wrist", chance=0.5)], player_class="warrior")
+    assert result.empty and result.edge_sources == {} and result.data["below_min_chance"] == 1
+
+
+def test_instance_gear_without_armor_data_is_rejected():
+    fetch = FakeFetch(class_armor=[])
+    with pytest.raises(InvalidGraphQuery):
+        run(GraphQuery(pattern="instance_gear", player_class="warrior"), fetch, ["Blackrock Depths"])

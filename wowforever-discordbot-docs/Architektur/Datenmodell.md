@@ -16,6 +16,7 @@ Definiert in [[schema.sql]].
 | `wiki_links` | Geprüfte Wiki-Seiten, `url` ist `NULL`, wenn keine passt |
 | `zones` | Zonen-ID und lesbarer Name |
 | `areas` | Gebiete aus dem Spielclient mit deutschem Namen und Hauptzone, nur für die [[Ortsprüfung]] |
+| `bot_read.zone_family` | View: Zone und ihre Questie-Teilzonen ohne Eintrag in `areas`, siehe [[Ortsprüfung]] |
 | `answers` | Frage, Antwort, Sprache, Quellen, Tokens, Latenz, `run_id` auf den Run, `graph_result` für Nachfragen |
 | `agent_runs` | Ein Eintrag pro Anfrage: Art, Status, Auftraggeber, Freigeber, Aktion mit Umkehrung, Tokens, Kosten, Fehlversuche, Spur mit Route und SQL (`trace`), siehe [[Agent-Läufe und Budget]] |
 | `checkpoint*` | Zustand des Verwalter-Graphen, angelegt von `langgraph-checkpoint-postgres`, siehe [[Freigabe mit Interrupt]] |
@@ -28,6 +29,7 @@ Definiert in [[schema.sql]].
 | `kg_drift` | Pro Lauf und Fakt: `changed`, `missing` oder `unchanged`, dazu Entscheidung `keep` oder `withdraw` mit Admin und Zeitpunkt, siehe [[ADR-035 Drift bestätigter Fakten]] |
 | `source_versions` | Lokaler Stand jeder Quelle: QuestieDB-Commit, CMaNGOS-Commit, Hash der CSVs von wago.tools mit Abrufdatum, siehe [[versions.py]] |
 | `ingest_runs` | Ein Eintrag pro Graph-Update mit Status, Quellversionen vorher und nachher, Zeilen und Differenzen, Goldset-Ergebnis, Kosten, Freigeber, Zeitpunkt des Berichts und wer zurückgenommen hat, siehe [[ADR-032 Graph lokal bauen und auf dem Server freigeben]] |
+| `cm_class_armor` | Rüstungstypen pro Klasse ab Stufe aus CMaNGOS, als View `bot_read.class_armor`, siehe [[cmangos_world.py]] |
 | `client_faction_templates`, `client_factions` | Fraktionen des Forever-Clients für die [[Angreifbarkeit nach Fraktion]] |
 
 ## Views in `bot_read`

@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 
 TABLES = {
     "creature_template", "creature_onkill_reputation", "npc_trainer", "npc_trainer_template",
-    "spell_template", "item_template", "instance_template",
+    "spell_template", "item_template", "instance_template", "playercreateinfo_spell",
 }
 TAMEABLE = 1
 LEARN_SPELL = 36
@@ -34,6 +34,10 @@ TRAINER_CLASSES = {1: "warrior", 2: "paladin", 3: "hunter", 4: "rogue", 5: "prie
 # ItemModType im Classic-Client.
 STATS = {3: "agility", 4: "strength", 5: "intellect", 6: "spirit", 7: "stamina"}
 RESISTANCES = ("fire_res", "nature_res", "frost_res", "shadow_res", "arcane_res")
+# Zaubereffekt für Waffen- und Rüstungsfertigkeiten, die Subklassen stehen als Bitmaske im Zauber.
+PROFICIENCY = 60
+ITEM_CLASS_ARMOR = 4
+ARMOR_BITS = ((2, "cloth"), (4, "leather"), (8, "mail"), (16, "plate"), (64, "shield"))
 
 
 def allowed(mask: int, bits: tuple, every: int) -> str | None:
@@ -105,6 +109,28 @@ def trainer_rows(creatures: list[dict], direct: list[dict], templates: list[dict
     return result
 
 
+def armor_types(spell: dict | None) -> list[str]:
+    if not spell or spell.get("EquippedItemClass") != ITEM_CLASS_ARMOR:
+        return []
+    if PROFICIENCY not in (effect for effect, _aura, _trigger, _points in _effects(spell)):
+        return []
+    return [name for bit, name in ARMOR_BITS if spell["EquippedItemSubClassMask"] & bit]
+
+
+def class_armor_rows(start: list[dict], trainer: list[tuple], spells: dict[int, dict]) -> list[tuple]:
+    """Startfertigkeiten gelten ab Stufe 1, Lehrer wie Plattenpanzer ab ihrer Mindeststufe."""
+    levels: dict[tuple[str, str], int] = {}
+    learned = [(TRAINER_CLASSES.get(row["class"]), row["Spell"], 1) for row in start]
+    learned += [(row[8], row[1], row[7]) for row in trainer]
+    for player_class, spell_id, level in learned:
+        if not player_class:
+            continue
+        for armor in armor_types(spells.get(spell_id)):
+            key = (player_class, armor)
+            levels[key] = min(levels.get(key, level), level)
+    return sorted((player_class, armor, level) for (player_class, armor), level in levels.items())
+
+
 # GM-Items (Artefakt-Qualität) und Platzhalter gibt es im Spiel nicht.
 ARTIFACT = 6
 PLACEHOLDER_PREFIXES = ("[PH]", "Monster - ", "Deprecated", "TEST ", "OLD")
@@ -146,11 +172,12 @@ def instance_rows(rows: list[dict]) -> list[tuple]:
 def build(columns: dict[str, list[str]], rows: dict[str, list[list]]) -> dict[str, list[tuple]]:
     table = {name: as_dicts(columns[name], rows[name]) for name in TABLES}
     spells = {row["Id"]: row for row in table["spell_template"]}
+    trainer = trainer_rows(table["creature_template"], table["npc_trainer"], table["npc_trainer_template"], spells)
     return {
         "cm_npcs": npc_rows(table["creature_template"]),
         "cm_kill_reputation": reputation_rows(table["creature_onkill_reputation"]),
-        "cm_trainer_spells": trainer_rows(table["creature_template"], table["npc_trainer"],
-                                          table["npc_trainer_template"], spells),
+        "cm_trainer_spells": trainer,
+        "cm_class_armor": class_armor_rows(table["playercreateinfo_spell"], trainer, spells),
         "cm_items": item_rows(table["item_template"], spells),
         "cm_instances": instance_rows(table["instance_template"]),
     }

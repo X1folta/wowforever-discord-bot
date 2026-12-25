@@ -123,7 +123,8 @@ def test_followup_passes_the_stored_result_when_the_model_says_so():
 def test_followup_queries_again_without_the_flag_or_without_a_stored_result():
     rows = [("Wo farme ich Magiestoff?", "…", stored_result(FARM))]
     start, _ = _followup(FollowUp(is_question=True, question="Und Runenstoff?"), rows)
-    assert start == {"question": "Und Runenstoff?"}
+    # Ohne Flag fragt der Graph neu, der letzte Lauf kommt nur für die Gear-Regel mit.
+    assert start == {"question": "Und Runenstoff?", "last_graph": FARM}
     start, _ = _followup(FollowUp(is_question=True, question="Rang?", from_previous=True), [("a", "b", None)])
     assert start == {"question": "Rang?"}
 

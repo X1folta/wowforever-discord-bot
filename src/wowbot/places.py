@@ -1,6 +1,6 @@
 """Löst Ortsnamen aus Fragen gegen die Daten auf, damit das Modell keine Zone raten muss."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from psycopg_pool import AsyncConnectionPool
 
@@ -57,6 +57,18 @@ FUZZY_SQL = f"""
     FROM chain c JOIN zones z ON z.id = c.id
     WHERE c.parent_id = 0 AND {HAS_QUESTS}
 """
+FAMILY_SQL = "SELECT member FROM bot_read.zone_family WHERE zone = %s ORDER BY member"
+# Gängige Kürzel für Instanzen, Ziel ist der Zonenname aus Questie. DM bleibt offen: Todesminen oder Düsterbruch.
+INSTANCE_ALIASES = {
+    "RFC": "Ragefire Chasm", "WC": "Wailing Caverns", "VC": "The Deadmines", "SFK": "Shadowfang Keep",
+    "BFD": "Blackfathom Deeps", "STOCKS": "The Stockade", "GNOMER": "Gnomeregan", "RFK": "Razorfen Kraul",
+    "SM": "Scarlet Monastery", "RFD": "Razorfen Downs", "ULDA": "Uldaman", "ZF": "Zul Farrak",
+    "MARA": "Maraudon", "ST": "The Temple of Atal Hakkar", "BRD": "Blackrock Depths", "LBRS": "Blackrock Spire",
+    "UBRS": "Blackrock Spire", "BRS": "Blackrock Spire", "DME": "Dire Maul", "DMW": "Dire Maul",
+    "DMN": "Dire Maul", "STRAT": "Stratholme", "SCHOLO": "Scholomance", "MC": "Molten Core",
+    "ONY": "Onyxias Lair", "BWL": "Blackwing Lair", "ZG": "Zul Gurub", "AQ20": "Ruins of Ahn Qiraj",
+    "AQ40": "Ahn Qiraj", "NAXX": "Naxxramas",
+}
 DESCRIBE_SQL = f"""
     SELECT z.id, a.name_de, a.name_de_alt, w.url,
            (SELECT count(*) FROM entities e WHERE e.kind = 'quest' AND e.data->>'zoneOrSort' = z.id::text)
@@ -74,10 +86,16 @@ class PlaceMatch:
     is_part: bool = False
     suggestions: list[str] = field(default_factory=list)
     corrected_to: str | None = None
+    # Die Zone und ihre Questie-Teilzonen, siehe bot_read.zone_family.
+    family: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:
         return self.corrected_to or self.mentioned
+
+    @property
+    def zones(self) -> tuple[str, ...]:
+        return self.family or ((self.zone,) if self.zone else ())
 
 
 @dataclass(frozen=True)
@@ -122,28 +140,40 @@ class PlaceResolver:
 
     async def resolve(self, place: str) -> PlaceMatch:
         async with self.pool.connection() as conn:
-            exact = await (await conn.execute(EXACT_ZONE_SQL, (place,))).fetchone()
-            if exact:
-                return PlaceMatch(place, exact[0])
+            match = await self._match(conn, place)
+            if match.zone:
+                rows = await (await conn.execute(FAMILY_SQL, (match.zone,))).fetchall()
+                match = replace(match, family=tuple(row[0] for row in rows))
+        return match
 
-            areas = await (await conn.execute(AREA_SQL, {"place": place})).fetchall()
-            names = sorted({row[0] for row in areas})
-            if len(names) == 1:
-                return PlaceMatch(place, names[0], is_part=any(row[1] for row in areas))
-            if names:
-                return PlaceMatch(place, suggestions=names[:3])
+    async def _match(self, conn, place: str) -> PlaceMatch:
+        alias = INSTANCE_ALIASES.get(place.strip().upper())
+        if alias:
+            found = await (await conn.execute(EXACT_ZONE_SQL, (alias,))).fetchone()
+            if found:
+                return PlaceMatch(place, found[0], corrected_to=found[0])
+        exact = await (await conn.execute(EXACT_ZONE_SQL, (place,))).fetchone()
+        if exact:
+            return PlaceMatch(place, exact[0])
 
-            # Etwa Stormwind für Stormwind City. Mehrdeutig zählt nicht als Treffer.
-            prefix = await (await conn.execute(PREFIX_SQL, (f"{_escape_like(place)} %",))).fetchall()
-            if len(prefix) == 1:
-                return PlaceMatch(place, prefix[0][0])
+        areas = await (await conn.execute(AREA_SQL, {"place": place})).fetchall()
+        names = sorted({row[0] for row in areas})
+        if len(names) == 1:
+            return PlaceMatch(place, names[0], is_part=any(row[1] for row in areas))
+        if names:
+            return PlaceMatch(place, suggestions=names[:3])
 
-            parts = await (await conn.execute(AREA_PREFIX_SQL, {"pattern": f"{_escape_like(place)} %"})).fetchall()
-            match = choose_prefix(place, parts)
-            if match:
-                return match
+        # Etwa Stormwind für Stormwind City. Mehrdeutig zählt nicht als Treffer.
+        prefix = await (await conn.execute(PREFIX_SQL, (f"{_escape_like(place)} %",))).fetchall()
+        if len(prefix) == 1:
+            return PlaceMatch(place, prefix[0][0])
 
-            rows = await (await conn.execute(FUZZY_SQL, {"place": place})).fetchall()
+        parts = await (await conn.execute(AREA_PREFIX_SQL, {"pattern": f"{_escape_like(place)} %"})).fetchall()
+        match = choose_prefix(place, parts)
+        if match:
+            return match
+
+        rows = await (await conn.execute(FUZZY_SQL, {"place": place})).fetchall()
         return choose_fuzzy(place, rows)
 
     async def describe(self, zone: str) -> ZoneInfo:

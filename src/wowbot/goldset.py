@@ -8,13 +8,14 @@ from pathlib import Path
 from typing import Any
 
 from wowbot.agent_runs import Meter, current_meter
+from wowbot.bot.item_view import card_text
 from wowbot.followup import rewrite_followup
 from wowbot.kg_queries import GraphResult
 
 log = logging.getLogger(__name__)
 
 # Bei jeder Änderung an Fällen oder Prüfregeln erhöhen, ältere Läufe behalten ihre Version.
-GOLDSET_VERSION = 6
+GOLDSET_VERSION = 7
 
 
 def ratio(values: list[bool]) -> float | None:
@@ -33,6 +34,12 @@ def plain(text: str) -> str:
 def mentions(answer: str, fact: str | list[str]) -> bool:
     """Ein Fakt ist ein Wort oder eine Liste gleichwertiger Schreibweisen (DE und EN)."""
     return any(plain(text) in plain(answer) for text in ([fact] if isinstance(fact, str) else fact))
+
+
+def shown_text(state: dict) -> str:
+    """Antwort samt Itemkarten, in Discord stehen die Karten direkt unter dem Text."""
+    lang = "de" if state.get("language") == "de" else "en"
+    return "\n".join([state["answer"], *(card_text(card, lang) for card in state.get("item_cards") or [])])
 
 
 def contains_entry(data, wanted: dict) -> bool:
@@ -56,8 +63,9 @@ async def case_start(llm, case: dict) -> dict | None:
     if not rewritten.parsed.is_question or not question:
         return None
     start: dict = {"question": question}
-    if rewritten.parsed.from_previous and case.get("previous"):
-        start["previous"] = GraphResult.from_stored(case["previous"])
+    if case.get("previous"):
+        key = "previous" if rewritten.parsed.from_previous else "last_graph"
+        start[key] = GraphResult.from_stored(case["previous"])
     return start
 
 
@@ -69,7 +77,7 @@ async def case_state(graph: Any, llm: Any, case: dict) -> dict:
 
 
 def score(case: dict, state: dict, expected_count: int | None) -> dict:
-    answer = state["answer"]
+    answer, shown = state["answer"], shown_text(state)
     hit_keys = {hit.key for hit in state.get("hits") or []}
     checks: dict[str, bool] = {}
     if "route" in case:
@@ -79,14 +87,14 @@ def score(case: dict, state: dict, expected_count: int | None) -> dict:
     if not case.get("refusal_open"):
         checks["refusal"] = bool(state.get("answered")) != bool(case.get("must_refuse"))
     if "contains" in case:
-        checks["contains"] = all(mentions(answer, fact) for fact in case["contains"])
+        checks["contains"] = all(mentions(shown, fact) for fact in case["contains"])
     if "contains_any" in case:
         # Liste von Fakten (min 1) oder {"min": n, "facts": [...]}.
         spec = case["contains_any"]
         facts, needed = (spec, 1) if isinstance(spec, list) else (spec["facts"], spec.get("min", 1))
-        checks["contains_any"] = sum(mentions(answer, fact) for fact in facts) >= needed
+        checks["contains_any"] = sum(mentions(shown, fact) for fact in facts) >= needed
     if "not_contains" in case:
-        checks["not_contains"] = not any(mentions(answer, text) for text in case["not_contains"])
+        checks["not_contains"] = not any(mentions(shown, text) for text in case["not_contains"])
     if "sql_contains" in case:
         checks["sql"] = all(text.lower() in (state.get("sql") or "").lower() for text in case["sql_contains"])
     if "not_sql_contains" in case:

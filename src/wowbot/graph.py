@@ -9,7 +9,9 @@ from langgraph.graph import END, START, StateGraph
 from psycopg.errors import QueryCanceled
 
 from wowbot.cards import QuestCard, facts_text, format_money
-from wowbot.kg_queries import GraphResult, InvalidGraphQuery
+from wowbot.gear_intent import gear_query
+from wowbot.item_cards import ItemCard, allowed_items, chosen_items
+from wowbot.kg_queries import ZONE_PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.links import LinkTarget, apply_links, clean_url, format_wiki_list, prioritize
 from wowbot.llm import LLM, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch, ZoneInfo
@@ -179,8 +181,13 @@ wörtlich „benötigt keine Stufe“, nicht „setzt keine Stufe voraus“, und
 quest_required_level als „Quest ab Stufe X“, required_skill mit required_skill_rank als Beruf mit
 Fertigkeit. Einen PvP-Rang oder andere Bedingungen enthalten die Daten nicht. Ein Tier nennst du nur zähmbar,
 wenn tameable im Ergebnis true ist. Ist tameable null oder fehlt es, sage, dass die Zähmbarkeit nicht in
-meinen Daten steht, und leite sie nie aus Familie, Name oder Tierart ab. Empfiehlst du Gegenstände, sage, dass Effekte wie Benutzen oder Anlegen nicht in
-den Daten stehen und nicht bewertet sind. Steht vor der Frage ein Hinweis zum Ort, nenne das Ergebnis für die dort genannte
+meinen Daten steht, und leite sie nie aus Familie, Name oder Tierart ab.
+Nennst du Gegenstände, trage sie in item_ids ein, das System zeigt dazu Karten. Itemnamen beugst du nie
+und machst sie nie zum Satzsubjekt: Nenne mehrere in einer Liste als „- **Name**: …“. Effekte wie Benutzen
+oder Anlegen und Set-Boni stehen nicht in meinen Daten, nenne keine. Die Daten enthalten keine Ranglisten:
+Werte nie, welcher Gegenstand besser ist, und schreib nie Best in Slot, Meta oder das beste. Fragt jemand nach
+einem guten oder dem besten Gegenstand, sag nicht ab: Nenne die passenden aus dem Kontext und überlass die
+Wahl dem Spieler. Steht vor der Frage ein Hinweis zum Ort, nenne das Ergebnis für die dort genannte
 Zone und nicht für das Teilgebiet.
 Die Quelle sql:result ist ein Abfrageergebnis, nenne deren Werte genau so. Ein Ergebnis von 0 oder
 eine leere Liste heisst nur, dass die Daten keinen Treffer haben, nicht dass es nichts gibt: Setze
@@ -229,6 +236,7 @@ GRAPH_HEADER = {
     "material_sources": f"Muster material_sources: Rezepte mit Materialien, count pro Herstellung. {SOURCES_HEADER}",
     "item_sources": f"Muster item_sources: Woher man den Gegenstand item selbst bekommt. {SOURCES_HEADER}",
     "zone_quests": "Muster zone_quests: Quests der Zone im Stufenbereich, rewards sind Gegenstandsbelohnungen.",
+    "instance_gear": "Muster instance_gear: Rüstung, Schilde, Umhänge und Schmuck, die in der Zone mit mindestens min_chance_percent droppen und die die Klasse auf der Stufe tragen darf. Waffen fehlen (not_covered), sag das bei allgemeinen Gearfragen in einem Satz. groups beginnt mit dem Haupttyp main_type, ohne Klasse ist main_type null, danach die anderen tragbaren Typen, dann shield und accessories. Schreib pro Gruppe in dieser Reihenfolge eine Listenzeile mit total und einem Itemnamen, beim Haupttyp bis zu drei, lass keine Gruppe aus und trage genau diese Items in item_ids ein. Slot, Dropper, Chance und die Zeile zum abweichenden Typ zeigen die Karten darunter, wiederhole sie nicht. Bei einer Gruppe mit deviates_from schreib hinter den Typ „nicht Platte“ oder den Haupttyp. below_min_chance ergänzt das System unter den Karten, nenne es nicht. Itemwerte stehen nicht in den Daten, weil die Classic-Werte in Forever meist abweichen, nenne keine. Werte nie, welches Item besser ist, und schreib nie Best in Slot, Meta oder das beste. Dropchancen aus Classic (CMaNGOS).",
     "compare_to_family": "Muster compare_to_family: Werte des Tiers gegen wilde Tiere derselben Familie, Kampfwerte nur gegen ähnliche Stufe (level_window), Angriffstempo gegen die ganze Familie. Nenne die Vergleichsgruppe mit dem Familiennamen, etwa Katzen ähnlicher Stufe, nie Gegner. rank ist normal, elite, rare, rare_elite oder boss: nenne ihn in der Antwortsprache (selten, Elite, seltene Elite, Boss) oder lass ihn weg. Classic-Werte aus CMaNGOS.",
 }
 SQL_NOTICE = {
@@ -328,6 +336,10 @@ class ItemNames(Protocol):
     async def translations(self, text: str) -> list[tuple[str, str]]: ...
 
 
+class ItemCards(Protocol):
+    async def build(self, ids: list[int], lang: str, entries: dict[int, dict]) -> list[ItemCard]: ...
+
+
 class GraphRunnerProtocol(Protocol):
     async def run(self, query: GraphQuery, zones: list[str]) -> GraphResult: ...
 
@@ -339,6 +351,8 @@ class QueryState(TypedDict, total=False):
     queries: list[str]
     places: list[str]
     zones: list[str]
+    # Zonen samt Questie-Teilzonen, für Filter in SQL.
+    zone_family: list[str]
     place_notes: list[str]
     part_names: list[str]
     place_infos: list[ZoneInfo]
@@ -350,6 +364,8 @@ class QueryState(TypedDict, total=False):
     graph_result: GraphResult | None
     # Gespeichertes Ergebnis der letzten Antwort, wenn die Nachfrage sich nur darauf bezieht.
     previous: GraphResult | None
+    # Graph-Ergebnis der letzten Antwort im Thread, wenn die Nachfrage neue Daten braucht.
+    last_graph: GraphResult | None
     graph_status: dict[str, str | None]
     hits: list[Hit]
     facts: list[Hit]
@@ -357,6 +373,7 @@ class QueryState(TypedDict, total=False):
     answered: bool
     sources: list[dict]
     card: QuestCard | None
+    item_cards: list[ItemCard]
     input_tokens: int
     output_tokens: int
 
@@ -508,6 +525,13 @@ def _failed_attempt(sql: str, kind: str, error: Exception) -> dict[str, str]:
     return {"sql": sql, "error": kind, "detail": str(error)[:TRACE_DETAIL]}
 
 
+def graph_cited(cited: list[str], has_graph_result: bool, sql_attempted: bool) -> bool:
+    """Zählt das Graph-Ergebnis als zitiert? sql:result nur, wenn kein SQL versucht wurde."""
+    # Das Modell verwechselt die IDs teils. Lief SQL, auch erfolglos, bleibt sql:result das SQL-Ergebnis.
+    mixed_up = SQL_SOURCE in cited and not sql_attempted
+    return has_graph_result and (GRAPH_SOURCE in cited or mixed_up)
+
+
 def _graph_status(status: str, error: Exception | None = None) -> dict[str, str | None]:
     return {"status": status, "detail": str(error)[:TRACE_DETAIL] if error else None}
 
@@ -535,21 +559,33 @@ def build_graph(
     top_k: int,
     kg: "GraphRunnerProtocol | None" = None,
     items: ItemNames | None = None,
+    item_cards: ItemCards | None = None,
 ):
     async def analyze(state: QueryState) -> QueryState:
         result = await llm.complete(ANALYZE_SYSTEM, state["question"], QuestionAnalysis)
         queries = [q for q in result.parsed.search_queries if q.strip()][:3]
         queries = queries or [state["question"]]
+        places = [place for place in result.parsed.places if place.strip()]
+        route, graph_query = result.parsed.route, result.parsed.graph if result.parsed.route == "graph" else None
+        gear = gear_query(state["question"], places, state.get("last_graph"))
+        if gear is not None:
+            # instance_gear wählt nur der Code, jeder Satz dazu im Prompt verschob andere Fälle.
+            (graph_query, places), route = gear, "graph"
+        elif graph_query is not None and graph_query.pattern == "instance_gear":
+            route, graph_query = "sql", None
+        elif graph_query is not None and graph_query.pattern in ZONE_PATTERNS and not places:
+            # Zonenmuster brauchen einen Ort, ohne ihn bleibt die Frage bei SQL, etwa ein Trinket für Stufe 55.
+            route, graph_query = "sql", None
         return {
             "language": result.parsed.language,
             "facts": await corrections.relevant(queries, result.parsed.language),
-            "route": result.parsed.route,
+            "route": route,
             "queries": queries,
-            "places": [place for place in result.parsed.places if place.strip()],
+            "places": places,
             "hits": [],
             "sql": None,
             "sql_rows": None,
-            "graph_query": result.parsed.graph if result.parsed.route == "graph" else None,
+            "graph_query": graph_query,
             "graph_result": None,
             "input_tokens": result.input_tokens,
             "output_tokens": result.output_tokens,
@@ -571,6 +607,7 @@ def build_graph(
         ]
         return {
             "zones": zones,
+            "zone_family": sorted({zone for match in matches for zone in match.zones}),
             "unknown_places": [match for match in matches if not match.zone],
             "part_names": [name for match in matches if match.is_part for name in (match.mentioned, match.name)],
             "place_notes": notes,
@@ -580,7 +617,7 @@ def build_graph(
 
     async def run_sql(state: QueryState) -> QueryState:
         input_tokens, output_tokens = state["input_tokens"], state["output_tokens"]
-        zones = state["zones"]
+        zones = state.get("zone_family") or state["zones"]
         base = f"Frage: {state['question']}"
         if zones:
             base += f"\nErlaubte Zonen: {', '.join(zones)}"
@@ -680,7 +717,7 @@ def build_graph(
         used_facts = [hit for hit in cited_hits if hit.kind == "fact"]
         used_sql = rows is not None and SQL_SOURCE in cited
         used_places = [info for info in infos if place_key(info) in cited]
-        used_graph = graph_result is not None and GRAPH_SOURCE in cited
+        used_graph = graph_cited(cited, graph_result is not None, bool(state.get("sql_attempts")))
         # Eine Antwort ohne belegbare Quelle gilt als nicht beantwortet.
         if not result.parsed.answerable or not (used or used_facts or used_sql or used_places or used_graph):
             reason = result.parsed.missing.strip().replace("deinen Daten", "meinen Daten")
@@ -719,12 +756,17 @@ def build_graph(
         if used_graph:
             sources.append({"kind": "graph", "pattern": graph_result.pattern,
                             "edge_sources": dict(graph_result.edge_sources)})
+        # Karten nur für Items aus dem benutzten Kontext, Werte liest der Code aus der Datenbank.
+        allowed = allowed_items(graph_result.data if used_graph else None, rows if used_sql else None, used)
+        card_ids = chosen_items(result.parsed.item_ids, allowed, result.parsed.answer)
+        cards = await item_cards.build(card_ids, lang, allowed) if item_cards and card_ids else []
         return {
             "answered": True,
             "answer": "\n\n".join(
                 part for part in (answer, "\n".join(small_text(note) for note in notes)) if part
             ),
             "card": await carder.build(primary, lang) if has_card else None,
+            "item_cards": cards,
             "sources": sources,
             **tokens,
         }
@@ -752,7 +794,7 @@ def build_graph(
     def after_places(state: QueryState) -> str:
         if state["route"] == "graph":
             # Wie bei SQL: Ein unbekannter Ort darf nie zu einer geratenen Zone führen.
-            if state["graph_query"].pattern == "zone_quests" and state["unknown_places"]:
+            if state["graph_query"].pattern in ZONE_PATTERNS and state["unknown_places"]:
                 return "refuse_place"
             return "run_graph"
         if state["route"] == "search":

@@ -13,7 +13,7 @@ class GraphQuery(BaseModel):
     """Festes Abfragemuster im Wissensgraphen. Der Code prüft alle Werte, bevor etwas ausgeführt wird."""
 
     pattern: Literal["entity_details", "quest_chain", "material_sources", "item_sources", "zone_quests",
-                     "compare_to_family"]
+                     "compare_to_family", "instance_gear"]
     entity: str = Field(default="", description="Name der Quest, des NPCs, Items oder Rezepts genau wie geschrieben")
     entity_type: Literal["any", "npc", "quest", "item", "spell", "object"] = "any"
     level_min: int | None = Field(default=None, description="Nur zone_quests: niedrigste Queststufe")
@@ -23,6 +23,11 @@ class GraphQuery(BaseModel):
     faction: Literal["any", "alliance", "horde"] = Field(
         default="any",
         description="Nur material_sources und item_sources: Fraktion, wenn die Frage Allianz oder Horde nennt")
+    player_class: Literal["any", "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock",
+                          "druid"] = Field(default="any", description="Nur instance_gear: Klasse aus der Frage")
+    player_level: int | None = Field(default=None, description="Nur instance_gear: Stufe des Charakters, sonst leer")
+    slot: Literal["any", "head", "neck", "shoulder", "back", "chest", "wrist", "hands", "waist", "legs", "feet",
+                  "finger", "trinket", "shield"] = Field(default="any", description="Nur instance_gear: gefragter Slot")
 
 
 class QuestionAnalysis(BaseModel):
@@ -49,6 +54,12 @@ class GeneratedAnswer(BaseModel):
     answerable: bool = Field(description="Nur true, wenn der Kontext die Frage beantwortet")
     answer: str = Field(description="Antwort in der geforderten Sprache, höchstens 1200 Zeichen")
     source_ids: list[str] = Field(description="IDs der genutzten Quellen, z.B. quest:123")
+    item_ids: list[str] = Field(
+        default_factory=list,
+        description="Gegenstände, die die Antwort nennt, in ihrer Reihenfolge, höchstens 10: id aus dem "
+        "Graph-Ergebnis, item_id aus sql:result oder eine Quellen-ID, immer als item:<Zahl>. Die Karten dazu "
+        "baut das System",
+    )
     missing: str = Field(
         default="",
         description="Wenn nicht beantwortbar: ein kurzer Satz in der Antwortsprache, was in den Daten "

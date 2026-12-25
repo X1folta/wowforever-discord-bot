@@ -25,6 +25,11 @@ echo "Warte auf den Login."
 for _ in $(seq 1 180); do
   if docker compose logs --since "$started" bot 2>&1 | grep -q "Eingeloggt als"; then
     docker compose logs --no-log-prefix --since "$started" bot 2>&1 | grep -E "Slash-Commands|Eingeloggt als"
+    # cm_-Tabellen kommen nicht mit dem Graph-Dump. Leer lehnt instance_gear jede Gearfrage mit Klasse ab.
+    armor=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM cm_class_armor"' 2>/dev/null || true)
+    if [ "${armor:-0}" = "0" ]; then
+      echo "Warnung: cm_class_armor ist leer. Ausführen: docker compose exec bot python -m wowbot.ingest.cmangos_world" >&2
+    fi
     echo "Deploy fertig, du kannst jetzt testen."
     exit 0
   fi

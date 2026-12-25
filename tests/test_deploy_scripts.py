@@ -18,6 +18,13 @@ def test_deploy_checks_the_model_before_the_bot_is_recreated():
     assert "scripts/fetch_model.sh" in text
 
 
+def test_deploy_warns_after_login_when_class_armor_is_empty():
+    text = (SCRIPTS / "deploy.sh").read_text(encoding="utf-8")
+    warning = text.index("SELECT count(*) FROM cm_class_armor")
+    assert text.index('grep -q "Eingeloggt als"') < warning < text.index("Deploy fertig")
+    assert "python -m wowbot.ingest.cmangos_world" in text[warning:]
+
+
 def test_fetch_model_downloads_without_touching_the_running_bot():
     text = (SCRIPTS / "fetch_model.sh").read_text(encoding="utf-8")
     assert "docker compose run --rm --no-deps -T bot python -m wowbot.encoder\n" in text

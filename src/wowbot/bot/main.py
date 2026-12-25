@@ -27,6 +27,7 @@ from wowbot.bot.chat import (
 from wowbot.bot.commands import correction_commands, protocol_command
 from wowbot.bot.fun import STATUSES, fun_commands, with_flavor
 from wowbot.bot.graph_review import UpdateButton, UpdateStore, review_pending, status_command
+from wowbot.bot.item_view import card_views
 from wowbot.bot.messages import card_embed, split_message
 from wowbot.bot.progress import EditThrottle, StepStatus, stream_answer
 from wowbot.bot.roles import RolePanel, who_command
@@ -44,6 +45,7 @@ from wowbot.goldset import GoldsetResult, graph_cases, latest_baseline, load_cas
 from wowbot.graph import build_graph, run_trace
 from wowbot.haiku import HaikuStore, format_haiku, is_due
 from wowbot.ingest.client_items import load_items
+from wowbot.item_cards import ItemCardBuilder
 from wowbot.items import ItemLookup, find_mentions, without_mentions
 from wowbot.kg_queries import SHADOW_PATH, GraphResult, GraphRunner, stored_result
 from wowbot.links import LinkResolver
@@ -173,9 +175,11 @@ class WowBot(discord.Client):
             corrections,
             self.settings.retrieval_top_k,
         )
-        self.graph = build_graph(*parts, kg=GraphRunner(self.pool), items=self.items)
+        cards = ItemCardBuilder(self.pool)
+        self.graph = build_graph(*parts, kg=GraphRunner(self.pool), items=self.items, item_cards=cards)
         # Das Goldset eines Graph-Updates liest zuerst den Schattengraphen bot_next (ADR-036).
-        self.shadow_graph = build_graph(*parts, kg=GraphRunner(self.pool, search_path=SHADOW_PATH), items=self.items)
+        self.shadow_graph = build_graph(*parts, kg=GraphRunner(self.pool, search_path=SHADOW_PATH), items=self.items,
+                                        item_cards=cards)
         self.graph_updates = UpdateStore(self.settings.database_url)
         # Knöpfe der Graph-Updates haben keine Frist und tragen die Lauf-ID wie beim Verwalter.
         self.add_dynamic_items(UpdateButton)
@@ -479,8 +483,10 @@ class WowBot(discord.Client):
                 if not rewritten.parsed.is_question or not question:
                     return None
                 start: dict = {"question": question}
-                if rewritten.parsed.from_previous and stored:
-                    start["previous"] = GraphResult.from_stored(stored)
+                if stored:
+                    # Neue Daten brauchen den letzten Lauf nur für Nachfragen wie „und für einen Magier?“.
+                    key = "previous" if rewritten.parsed.from_previous else "last_graph"
+                    start[key] = GraphResult.from_stored(stored)
                 state = await self.graph.ainvoke(start)
                 state["question"] = question
                 state["input_tokens"] += rewritten.input_tokens
@@ -583,6 +589,25 @@ async def open_answer_thread(channel, header: discord.abc.Snowflake, name: str) 
         return None
 
 
+def rare_world_drops(state: dict) -> int:
+    """Seltene Drops nur zählen, wenn die Karten aus einem Gear-Ergebnis stammen."""
+    result, cards = state.get("graph_result"), state.get("item_cards") or []
+    if not isinstance(result, GraphResult) or result.pattern != "instance_gear" or not any(c.drop for c in cards):
+        return 0
+    return result.data.get("below_min_chance") or 0
+
+
+async def send_item_cards(send: Callable[..., Awaitable[discord.Message]], state: dict) -> None:
+    cards = state.get("item_cards") or []
+    lang = "de" if state.get("language") == "de" else "en"
+    try:
+        for view in card_views(cards, lang, rare_world_drops(state)):
+            await send(view=view)
+    except discord.HTTPException:
+        # Die Antwort steht schon im Thread, fehlende Karten sollen sie nicht abbrechen.
+        log.exception("Itemkarten konnten nicht gesendet werden")
+
+
 async def post_answer(
     bot: WowBot,
     state: dict,
@@ -600,6 +625,7 @@ async def post_answer(
         if index == len(parts) - 1 and state.get("card"):
             extra["embed"] = card_embed(state["card"])
         message = await send(part, **extra)
+    await send_item_cards(send, state)
 
     async with bot.pool.connection() as conn:
         await conn.execute(

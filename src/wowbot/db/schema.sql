@@ -184,6 +184,13 @@ CREATE TABLE IF NOT EXISTS cm_items (
     mount_speed     integer,
     teaches_spell   bigint
 );
+-- Rüstungstypen, die eine Klasse tragen darf, ab Stufe. Aus Startzaubern und Lehrern in CMaNGOS.
+CREATE TABLE IF NOT EXISTS cm_class_armor (
+    class      text    NOT NULL,
+    armor_type text    NOT NULL,
+    from_level integer NOT NULL,
+    PRIMARY KEY (class, armor_type)
+);
 CREATE TABLE IF NOT EXISTS cm_instances (
     map_id      bigint PRIMARY KEY,
     min_level   integer NOT NULL,
@@ -448,6 +455,19 @@ FROM cm_instances i
 LEFT JOIN client_names n ON n.kind = 'map' AND n.id = i.map_id
 JOIN client_maps m ON m.id = i.map_id
 WHERE i.min_level > 0;
+
+CREATE OR REPLACE VIEW bot_read.class_armor AS
+SELECT class, armor_type, from_level FROM cm_class_armor;
+
+-- Questie teilt manche Instanzen in eigene Zonen ohne Gegenstück im Client, etwa Blackrock Depths
+-- Shadowforge City mit allen Bossen. Sie gehören zur Zone, deren Namen sie fortsetzen.
+CREATE OR REPLACE VIEW bot_read.zone_family AS
+SELECT z.name AS zone, z.name AS member FROM zones z
+UNION ALL
+SELECT p.name, c.name
+FROM zones p
+JOIN zones c ON starts_with(c.name, p.name || ' ')
+WHERE EXISTS (SELECT FROM areas a WHERE a.id = p.id) AND NOT EXISTS (SELECT FROM areas a WHERE a.id = c.id);
 
 DO $$
 BEGIN

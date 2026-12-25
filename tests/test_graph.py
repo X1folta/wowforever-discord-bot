@@ -338,7 +338,15 @@ def test_answer_prompt_names_required_level_and_item_level():
     assert "„benötigt Stufe X“" in rules and "„Itemlevel Y“" in rules and "nie nur „Stufe“" in rules
     assert "wörtlich „benötigt keine Stufe“" in rules and "„Quest ab Stufe X“" in rules
     assert "nur, wenn sie im Ergebnis steht" in rules and "required_level 0 heisst ohne" not in rules
-    assert "Effekte" in rules and "nicht bewertet" in rules
+
+
+def test_answer_prompt_asks_for_item_ids_without_ranking_or_effects():
+    from wowbot.graph import ANSWER_SYSTEM
+    rules = " ".join(ANSWER_SYSTEM.split())
+    assert "trage sie in item_ids ein" in rules and "nie zum Satzsubjekt" in rules
+    assert "Set-Boni stehen nicht in meinen Daten, nenne keine" in rules
+    assert "schreib nie Best in Slot, Meta oder das beste" in rules and "nicht bewertet" not in rules
+    assert "dem besten Gegenstand, sag nicht ab" in rules and "überlass die Wahl dem Spieler" in rules
 
 
 def test_answer_prompt_keeps_zone_names_uninflected():
@@ -405,6 +413,19 @@ def test_subzone_counts_parent_zone_and_says_so():
     assert "Erlaubte Zonen: Westfall" in llm.prompts[1]
     assert "Hinweis zum Ort: Späherkuppe ist ein Teilgebiet von Westfall" in llm.prompts[2]
     assert "-# Späherkuppe ist ein Teilgebiet von Westfall" in result["answer"]
+
+
+def test_instance_subzones_are_allowed_zones():
+    # Questie führt die Bosse der Blackrocktiefen unter einer eigenen Zone.
+    plan = "SELECT count(*) FROM npcs WHERE zone IN ('Blackrock Depths', 'Blackrock Depths Shadowforge City')"
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan], places=["BRD"])
+    match = PlaceMatch("BRD", "Blackrock Depths", corrected_to="Blackrock Depths",
+                       family=("Blackrock Depths", "Blackrock Depths Shadowforge City"))
+    sql = FakeSql([[{"count": 103}]])
+    result = run(llm, [], sql=sql, places=[match])
+    assert "Erlaubte Zonen: Blackrock Depths, Blackrock Depths Shadowforge City" in llm.prompts[1]
+    assert sql.received == [plan]
+    assert "„BRD“ als Blackrock Depths gewertet." in result["answer"]
 
 
 def test_invented_zone_is_rejected_before_running():

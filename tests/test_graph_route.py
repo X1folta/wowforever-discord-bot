@@ -3,9 +3,14 @@ import re
 from collections import Counter
 from typing import get_args
 
+import pytest
+
 from test_graph import FakeCarder, FakeCorrections, FakeLinker, FakePlaces, FakeSearcher, FakeSql, hit
 
-from wowbot.graph import ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, build_graph, run_trace
+from wowbot.graph import (ANALYZE_SYSTEM, GRAPH_HEADER, GRAPH_SOURCE, REFUSALS, SQL_SOURCE, build_graph, graph_cited,
+                          run_trace)
+from wowbot.bot.item_view import card_text
+from wowbot.item_cards import ItemCard
 from wowbot.kg_queries import PATTERNS, GraphResult, InvalidGraphQuery
 from wowbot.llm import Completion, GeneratedAnswer, GraphQuery, QuestionAnalysis, SqlPlan
 from wowbot.places import PlaceMatch
@@ -14,8 +19,10 @@ RAKSHIRI = GraphQuery(pattern="compare_to_family", entity="Rak'shiri", entity_ty
 
 
 class GraphLLM:
-    def __init__(self, route="graph", graph=RAKSHIRI, ids=(GRAPH_SOURCE,), places=(), language="de"):
+    def __init__(self, route="graph", graph=RAKSHIRI, ids=(GRAPH_SOURCE,), places=(), language="de", item_ids=(),
+                 answer="Rak'shiri greift alle **1,5 s** an."):
         self.route, self.graph, self.ids, self.places, self.language = route, graph, list(ids), list(places), language
+        self.item_ids, self.answer = list(item_ids), answer
         self.prompts = []
 
     async def complete(self, system, user, schema):
@@ -25,8 +32,8 @@ class GraphLLM:
                                                places=self.places, graph=self.graph), 10, 1)
         if schema is SqlPlan:
             return Completion(SqlPlan(sql="SELECT 1"), 1, 1)
-        return Completion(GeneratedAnswer(answerable=True, answer="Rak'shiri greift alle **1,5 s** an.",
-                                          source_ids=self.ids), 100, 20)
+        return Completion(GeneratedAnswer(answerable=True, answer=self.answer, source_ids=self.ids,
+                                          item_ids=self.item_ids), 100, 20)
 
 
 class FakeKg:
@@ -54,11 +61,23 @@ class CountingSearcher(FakeSearcher):
         return self.hits
 
 
-def run(llm, kg, hits=(), sql=None, places=()):
+class FakeItemCards:
+    """Steht für die Datenbank: Karteninhalte kommen nur von hier, nie aus dem Antworttext."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def build(self, ids, lang, entries):
+        self.calls.append((ids, lang, entries))
+        return [ItemCard(id=i, name=f"DB {i}", quality="rare", slot="wrist", armor_type="plate", weapon_type=None,
+                         item_level=57, required_level=52) for i in ids]
+
+
+def run(llm, kg, hits=(), sql=None, places=(), item_cards=None, question="Welche Werte hat Rak'shiri?", **start):
     searcher = CountingSearcher(list(hits))
     graph = build_graph(llm, searcher, FakeLinker(), FakeCarder(), sql or FakeSql([]), FakePlaces(places),
-                        FakeCorrections(), 8, kg=kg)
-    return asyncio.run(graph.ainvoke({"question": "Welche Werte hat Rak'shiri?"})), searcher
+                        FakeCorrections(), 8, kg=kg, item_cards=item_cards)
+    return asyncio.run(graph.ainvoke({"question": question, **start})), searcher
 
 
 def test_graph_route_chosen_for_multi_hop():
@@ -145,11 +164,52 @@ def test_zone_pattern_gets_only_resolved_zones():
     assert kg.calls == [(query, ["Ashenvale"])]
 
 
-def test_unknown_place_on_zone_pattern_refuses_without_graph():
-    query = GraphQuery(pattern="zone_quests")
+@pytest.mark.parametrize("query", [GraphQuery(pattern="zone_quests"),
+                                   GraphQuery(pattern="instance_gear", player_class="warrior")])
+def test_unknown_place_on_zone_pattern_refuses_without_graph(query):
     kg = FakeKg()
     result, _ = run(GraphLLM(graph=query, places=["Nirgendwo"]), kg)
     assert kg.calls == [] and not result["answered"] and "Nirgendwo" in result["answer"]
+
+
+def test_gear_header_keeps_details_in_the_cards():
+    header = " ".join(GRAPH_HEADER["instance_gear"].split())
+    assert "einem Itemnamen, beim Haupttyp bis zu drei, lass keine Gruppe aus" in header and "item_ids" in header
+    assert "zeigen die Karten darunter, wiederhole sie nicht" in header
+    assert "below_min_chance ergänzt das System unter den Karten" in header and "nenne keine" in header
+
+
+@pytest.mark.parametrize("query", [GraphQuery(pattern="zone_quests"),
+                                   GraphQuery(pattern="instance_gear", player_class="warrior", slot="trinket")])
+def test_zone_pattern_without_place_falls_back_to_sql(query):
+    kg, sql = FakeKg(), FakeSql([[{"item_id": 1, "name_en": "Ring"}]])
+    llm = GraphLLM(graph=query, ids=("sql:result",), answer="**Ring**")
+    result, _ = run(llm, kg, sql=sql)
+    assert kg.calls == [] and sql.received == ["SELECT 1"]
+    assert result["route"] == "sql" and result["graph_query"] is None and result["answered"]
+
+
+def test_sql_citation_without_sql_run_counts_as_graph_result():
+    result, _ = run(GraphLLM(ids=("sql:result",)), FakeKg())
+    assert result["answered"] and result["sources"][0]["kind"] == "graph"
+    # Lief SQL, bleibt sql:result das SQL-Ergebnis und das Graph-Ergebnis gilt nicht als zitiert.
+    query = GraphQuery(pattern="zone_quests")
+    result, _ = run(GraphLLM(graph=query, ids=("sql:result",), answer="**Ring**"), FakeKg(),
+                    sql=FakeSql([[{"item_id": 1, "name_en": "Ring"}]]))
+    assert result["route"] == "sql" and all(source["kind"] != "graph" for source in result["sources"])
+
+
+@pytest.mark.parametrize(("cited", "has_graph", "sql_attempted", "expected"), [
+    ([SQL_SOURCE], True, False, True),
+    ([GRAPH_SOURCE], True, True, True),
+    ([SQL_SOURCE], True, True, False),
+    ([SQL_SOURCE], False, False, False),
+    ([GRAPH_SOURCE], False, False, False),
+    ([], True, False, False),
+])
+def test_sql_citation_counts_as_graph_only_without_sql_and_with_a_graph_result(cited, has_graph, sql_attempted,
+                                                                              expected):
+    assert graph_cited(cited, has_graph, sql_attempted) is expected
 
 
 def test_uncited_graph_result_is_a_refusal():
@@ -163,8 +223,11 @@ def test_every_pattern_has_runner_and_header():
 
 
 def test_analyze_prompt_describes_every_pattern():
-    # Ein Muster, das der Prompt nicht nennt, wählt das Modell nie.
+    # Ein Muster, das der Prompt nicht nennt, wählt das Modell nie. instance_gear fehlt dort mit Absicht.
     for pattern in get_args(GraphQuery.model_fields["pattern"].annotation):
+        if pattern == "instance_gear":
+            assert not re.search(rf"^  {pattern}:", ANALYZE_SYSTEM, re.MULTILINE)
+            continue
         assert re.search(rf"^  {pattern}: \S", ANALYZE_SYSTEM, re.MULTILINE), pattern
 
 
@@ -255,3 +318,59 @@ def test_empty_farm_zones_are_no_refusal():
 def test_farm_rank_is_read_not_counted():
     from wowbot.graph import SOURCES_HEADER
     assert "nimm rank und zähle nicht selbst" in SOURCES_HEADER
+
+
+GEAR_ENTRY = {"id": "item:22205", "name_en": "Black Steel Bindings", "chance_percent": 1.83, "deviates_from": None,
+              "dropped_by": {"id": "npc:9476", "name_en": "Watchman Doomgrip", "name_de": None}}
+BRD = [PlaceMatch("BRD", "Blackrock Depths")]
+GEAR_QUESTION = "Welches Gear bekommt ein Krieger in BRD?"
+GEAR = GraphResult("instance_gear", {"groups": [{"group": "plate", "items": [GEAR_ENTRY]}], "found": True},
+                   Counter({"cmangos": 1, "questie": 1}), {"classic"})
+
+
+def test_item_cards_only_for_items_in_the_used_result():
+    query = GraphQuery(pattern="instance_gear", player_class="warrior")
+    llm = GraphLLM(graph=query, item_ids=("item:22205", "item:99999", "npc:9476", "item:22205"),
+                   answer="**Schwarzstahlbindungen** mit +99 Stärke", places=["BRD"])
+    cards = FakeItemCards()
+    result, _ = run(llm, FakeKg(result=GEAR), places=BRD, item_cards=cards, question=GEAR_QUESTION)
+    # Erfundene IDs fallen weg, der Eintrag aus dem Graph-Ergebnis geht mit, der Antworttext nicht.
+    assert cards.calls == [([22205], "de", {22205: GEAR_ENTRY})]
+    assert [(card.name, card.stats) for card in result["item_cards"]] == [("DB 22205", {})]
+    rendered = card_text(result["item_cards"][0], "de")
+    assert "99" not in rendered and "Stärke" not in rendered
+
+
+def test_no_item_cards_without_ids_or_uncited_result():
+    query = GraphQuery(pattern="instance_gear", player_class="warrior")
+    cards = FakeItemCards()
+    result, _ = run(GraphLLM(graph=query, places=["BRD"]), FakeKg(result=GEAR), places=BRD, item_cards=cards,
+                    question=GEAR_QUESTION)
+    assert cards.calls == [] and result["item_cards"] == []
+    result, _ = run(GraphLLM(graph=query, ids=("quest:2",), item_ids=("item:22205",), places=["BRD"]),
+                    FakeKg(result=GEAR), hits=[hit()], places=BRD, item_cards=cards, question=GEAR_QUESTION)
+    assert cards.calls == [] and not result.get("item_cards")
+
+
+def test_code_picks_instance_gear_even_when_the_model_does_not():
+    kg = FakeKg(result=GEAR)
+    run(GraphLLM(route="search", graph=None, places=["BRD"]), kg, places=BRD, question=GEAR_QUESTION)
+    assert kg.calls == [(GraphQuery(pattern="instance_gear", player_class="warrior"), ["Blackrock Depths"])]
+
+
+def test_instance_gear_from_the_model_without_the_code_rule_goes_to_sql():
+    kg, sql = FakeKg(result=GEAR), FakeSql([[{"item_id": 1, "name_en": "Helm of Might"}]])
+    query = GraphQuery(pattern="instance_gear", player_class="warrior")
+    llm = GraphLLM(graph=query, ids=("sql:result",), places=["BRD"], answer="**Helm der Macht**")
+    result, _ = run(llm, kg, sql=sql, places=BRD, question="Welche Werte hat der Helm der Macht?")
+    assert kg.calls == [] and result["route"] == "sql" and result["graph_query"] is None
+
+
+def test_class_only_followup_reuses_zone_level_and_slot_of_the_last_gear_run():
+    last = GraphResult("instance_gear", {"zone": "Blackrock Depths", "class": "warrior", "level": 58,
+                                         "slot": "chest", "groups": [], "found": True})
+    kg = FakeKg(result=GEAR)
+    run(GraphLLM(route="search", graph=None), kg, places=[PlaceMatch("Blackrock Depths", "Blackrock Depths")],
+        question="und für einen Magier?", last_graph=last)
+    query = GraphQuery(pattern="instance_gear", player_class="mage", player_level=58, slot="chest")
+    assert kg.calls == [(query, ["Blackrock Depths"])]
