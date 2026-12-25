@@ -29,6 +29,7 @@ Definiert in [[schema.sql]].
 | `kg_drift` | Pro Lauf und Fakt: `changed`, `missing` oder `unchanged`, dazu Entscheidung `keep` oder `withdraw` mit Admin und Zeitpunkt, siehe [[ADR-035 Drift bestätigter Fakten]] |
 | `source_versions` | Lokaler Stand jeder Quelle: QuestieDB-Commit, CMaNGOS-Commit, Hash der CSVs von wago.tools mit Abrufdatum, siehe [[versions.py]] |
 | `ingest_runs` | Ein Eintrag pro Graph-Update mit Status, Quellversionen vorher und nachher, Zeilen und Differenzen, Goldset-Ergebnis, Kosten, Freigeber, Zeitpunkt des Berichts und wer zurückgenommen hat, siehe [[ADR-032 Graph lokal bauen und auf dem Server freigeben]] |
+| `cm_class_armor` | Rüstungstypen pro Klasse ab Stufe aus CMaNGOS, als View `bot_read.class_armor`, siehe [[cmangos_world.py]] |
 | `client_faction_templates`, `client_factions` | Fraktionen des Forever-Clients für die [[Angreifbarkeit nach Fraktion]] |
 
 ## Views in `bot_read`

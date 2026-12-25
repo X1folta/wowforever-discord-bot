@@ -12,7 +12,7 @@ Deploy aus dem Projektordner in PowerShell:
 & "C:\Program Files\Git\bin\bash.exe" scripts/deploy.sh
 ```
 
-Ablauf in [[deploy.sh]]: Pflichtwerte in `.env` prüfen, Datenbank starten, Image bauen, Modell im Volume prüfen, Bot neu erstellen, auf den Login warten. Das Modell lädt vorher [[fetch_model.sh]].
+Ablauf in [[deploy.sh]]: Pflichtwerte in `.env` prüfen, Datenbank starten, Image bauen, Modell im Volume prüfen, Bot neu erstellen, auf den Login warten, danach eine Warnung, wenn `cm_class_armor` leer ist. Dann `cmangos_world` im Bot-Container laufen lassen, die `cm_`-Tabellen kommen nicht mit dem Graph-Dump. Das Modell lädt vorher [[fetch_model.sh]].
 
 - **Lokal:** [[docker-compose.yml]] startet `db` und `bot`, `ingest` nur im Profil `tools`.
 - **Schnelle Deploys:** [[Dockerfile]] hält Abhängigkeiten in einer eigenen Schicht. Eine reine Code-Änderung dauerte im Test 23 Sekunden.

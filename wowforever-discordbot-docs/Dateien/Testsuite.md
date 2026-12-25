@@ -31,7 +31,7 @@ tags:
 | `test_ci_deploy.py` | Deploy-Skript für den CI-Schlüssel: nur 40 Hex-Zeichen, auch über `SSH_ORIGINAL_COMMAND`, kein Deploy, wenn `HEAD` nach dem Pull nicht passt. Braucht GNU bash und git, sonst übersprungen |
 | `test_encoder.py` | Pooling, Normalisierung, Reihenfolge, Auffüllen und Token-Budget mit einer Attrappe, Wahl von DirectML oder CPU, Hashprüfung, Revisionswarnung, Laden eines Mini-Modells mit externen Daten aus einem Hub-Cache mit Symlinks (nur mit Symlinks, also in der CI). Mit `@pytest.mark.model` Tokenizer-IDs und Vektoren gegen das Fixture aus dem Torch-Weg, auch auf der CPU |
 | `test_reembed.py` | Revisionsprüfung vor dem Ingest, Neueinbettung pro Schlüssel, alle Tabellen mit Vektoren, Entitäten-Ingest über den Encoder |
-| `test_deploy_scripts.py` | Modellprüfung vor dem Neustart in `deploy.sh`, `fetch_model.sh` ohne Eingriff in den laufenden Bot und mit `--local` ohne Docker, gleiche Tabellen in Wissens-Dump und Einspielen, Wahl des Interpreters in `local_update.sh` |
+| `test_deploy_scripts.py` | Modellprüfung vor dem Neustart in `deploy.sh`, Warnung bei leerer `cm_class_armor` nach dem Login, `fetch_model.sh` ohne Eingriff in den laufenden Bot und mit `--local` ohne Docker, gleiche Tabellen in Wissens-Dump und Einspielen, Wahl des Interpreters in `local_update.sh` |
 | `test_items.py` | Itemnamen nur als ganze Wörter, ohne Apostroph-Unterschiede |
 | `test_claude_hooks.py` | Commits und Pushes abgelehnt, Docker-Änderungen mit Rückfrage, lesende Befehle frei, Daten-Heredocs frei, Heredocs für Shell und Python weiter geprüft |
 | `test_versions.py` | Hash der CSVs unabhängig von der Reihenfolge, jeder Client-Abruf landet im Hash |

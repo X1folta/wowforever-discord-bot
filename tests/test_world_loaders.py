@@ -67,6 +67,23 @@ def test_mounts_and_names_take_german_text():
                               "Name_lang", "family") == [("family", 4, "Bear", "Bär")]
 
 
+def armor_spell(spell_id, mask):
+    return spell(spell_id, [(60, 0, 0, 0)]) | {"EquippedItemClass": 4, "EquippedItemSubClassMask": mask}
+
+
+def test_class_armor_from_start_spells_and_trainers():
+    spells = {9078: armor_spell(9078, 2), 8737: armor_spell(8737, 8), 750: armor_spell(750, 16),
+              9116: armor_spell(9116, 64), 196: spell(196, [(60, 0, 0, 0)]) | {"EquippedItemClass": 2,
+                                                                            "EquippedItemSubClassMask": 1}}
+    start = [{"class": 1, "Spell": 9078}, {"class": 1, "Spell": 8737}, {"class": 1, "Spell": 9116},
+             {"class": 1, "Spell": 196}, {"class": 8, "Spell": 9078}]
+    # Plattenpanzer beim Kriegerlehrer ab 40, ein Lehrer ohne Klasse zählt nicht.
+    trainer = [(5, 750, "Plate Mail", None, 1000, 0, 0, 40, "warrior"), (6, 750, "Plate Mail", None, 0, 0, 0, 40, None)]
+    assert cmangos_world.class_armor_rows(start, trainer, spells) == [
+        ("mage", "cloth", 1), ("warrior", "cloth", 1), ("warrior", "mail", 1), ("warrior", "plate", 40),
+        ("warrior", "shield", 1)]
+
+
 def test_gm_and_placeholder_items_are_skipped():
     assert cmangos_world.real_item({"Quality": 4, "name": "Helm of Might"})
     assert not cmangos_world.real_item({"Quality": 6, "name": "The Twin Blades of Azzinoth"})
