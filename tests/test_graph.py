@@ -407,6 +407,19 @@ def test_subzone_counts_parent_zone_and_says_so():
     assert "-# Späherkuppe ist ein Teilgebiet von Westfall" in result["answer"]
 
 
+def test_instance_subzones_are_allowed_zones():
+    # Questie führt die Bosse der Blackrocktiefen unter einer eigenen Zone.
+    plan = "SELECT count(*) FROM npcs WHERE zone IN ('Blackrock Depths', 'Blackrock Depths Shadowforge City')"
+    llm = FakeLLM("de", answer(ids=(SQL_SOURCE,)), route="sql", plans=[plan], places=["BRD"])
+    match = PlaceMatch("BRD", "Blackrock Depths", corrected_to="Blackrock Depths",
+                       family=("Blackrock Depths", "Blackrock Depths Shadowforge City"))
+    sql = FakeSql([[{"count": 103}]])
+    result = run(llm, [], sql=sql, places=[match])
+    assert "Erlaubte Zonen: Blackrock Depths, Blackrock Depths Shadowforge City" in llm.prompts[1]
+    assert sql.received == [plan]
+    assert "„BRD“ als Blackrock Depths gewertet." in result["answer"]
+
+
 def test_invented_zone_is_rejected_before_running():
     bad = "SELECT count(*) FROM quests WHERE zone ILIKE 'Hillsbrad Foothills'"
     good = "SELECT count(*) FROM quests WHERE zone ILIKE 'Westfall'"

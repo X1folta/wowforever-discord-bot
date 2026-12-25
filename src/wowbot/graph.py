@@ -339,6 +339,8 @@ class QueryState(TypedDict, total=False):
     queries: list[str]
     places: list[str]
     zones: list[str]
+    # Zonen samt Questie-Teilzonen, für Filter in SQL.
+    zone_family: list[str]
     place_notes: list[str]
     part_names: list[str]
     place_infos: list[ZoneInfo]
@@ -571,6 +573,7 @@ def build_graph(
         ]
         return {
             "zones": zones,
+            "zone_family": sorted({zone for match in matches for zone in match.zones}),
             "unknown_places": [match for match in matches if not match.zone],
             "part_names": [name for match in matches if match.is_part for name in (match.mentioned, match.name)],
             "place_notes": notes,
@@ -580,7 +583,7 @@ def build_graph(
 
     async def run_sql(state: QueryState) -> QueryState:
         input_tokens, output_tokens = state["input_tokens"], state["output_tokens"]
-        zones = state["zones"]
+        zones = state.get("zone_family") or state["zones"]
         base = f"Frage: {state['question']}"
         if zones:
             base += f"\nErlaubte Zonen: {', '.join(zones)}"

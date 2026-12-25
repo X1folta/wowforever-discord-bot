@@ -449,6 +449,16 @@ LEFT JOIN client_names n ON n.kind = 'map' AND n.id = i.map_id
 JOIN client_maps m ON m.id = i.map_id
 WHERE i.min_level > 0;
 
+-- Questie teilt manche Instanzen in eigene Zonen ohne Gegenstück im Client, etwa Blackrock Depths
+-- Shadowforge City mit allen Bossen. Sie gehören zur Zone, deren Namen sie fortsetzen.
+CREATE OR REPLACE VIEW bot_read.zone_family AS
+SELECT z.name AS zone, z.name AS member FROM zones z
+UNION ALL
+SELECT p.name, c.name
+FROM zones p
+JOIN zones c ON starts_with(c.name, p.name || ' ')
+WHERE EXISTS (SELECT FROM areas a WHERE a.id = p.id) AND NOT EXISTS (SELECT FROM areas a WHERE a.id = c.id);
+
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'wowbot_reader') THEN

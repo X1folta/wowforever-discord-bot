@@ -16,6 +16,7 @@ Definiert in [[schema.sql]].
 | `wiki_links` | Geprüfte Wiki-Seiten, `url` ist `NULL`, wenn keine passt |
 | `zones` | Zonen-ID und lesbarer Name |
 | `areas` | Gebiete aus dem Spielclient mit deutschem Namen und Hauptzone, nur für die [[Ortsprüfung]] |
+| `bot_read.zone_family` | View: Zone und ihre Questie-Teilzonen ohne Eintrag in `areas`, siehe [[Ortsprüfung]] |
 | `answers` | Frage, Antwort, Sprache, Quellen, Tokens, Latenz, `run_id` auf den Run, `graph_result` für Nachfragen |
 | `agent_runs` | Ein Eintrag pro Anfrage: Art, Status, Auftraggeber, Freigeber, Aktion mit Umkehrung, Tokens, Kosten, Fehlversuche, Spur mit Route und SQL (`trace`), siehe [[Agent-Läufe und Budget]] |
 | `checkpoint*` | Zustand des Verwalter-Graphen, angelegt von `langgraph-checkpoint-postgres`, siehe [[Freigabe mit Interrupt]] |
