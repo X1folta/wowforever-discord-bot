@@ -261,23 +261,27 @@ SQL = {
         LIMIT %(limit)s
     """,
     "class_armor": "SELECT armor_type, from_level FROM class_armor WHERE class = %(class)s",
-    # Pro Item der NPC mit der besten Chance in der Zone samt Teilzonen. Questitems fehlen,
-    # Klassenitems nur für ihre Klasse.
+    # Pro Item der NPC mit der besten Chance in Zone und Teilzonen, ohne Questitems, Klassenitems nur für ihre Klasse.
+    # Erst die NPCs der Zone, sonst baut Postgres drop_chances ganz auf, und item_stats nur einmal statt pro Zeile.
     "instance_gear": """
-        WITH best AS (
+        WITH zone_npcs AS (
+            SELECT id, rank FROM npcs WHERE zone IN (SELECT member FROM zone_family WHERE zone = %(zone)s)
+        ), best AS (
             SELECT DISTINCT ON (d.item_id) d.item_id, d.source_id, d.source_name_en, d.source_name_de,
                    d.chance_percent, d.conditional, n.rank
-            FROM drop_chances d JOIN npcs n ON n.id = d.source_id
+            FROM drop_chances d JOIN zone_npcs n ON n.id = d.source_id
             WHERE d.source_kind = 'npc' AND NOT d.quest_only
-              AND n.zone IN (SELECT member FROM zone_family WHERE zone = %(zone)s)
             ORDER BY d.item_id, d.chance_percent DESC, d.source_id
+        ), stats AS MATERIALIZED (
+            SELECT item_id, only_for_classes, set_name_en, set_name_de FROM item_stats
+            WHERE item_id IN (SELECT item_id FROM best)
         )
         SELECT b.item_id, i.name_en, i.name_de, i.slot, i.armor_type, i.quality, i.item_level, i.required_level,
                b.source_id, b.source_name_en, b.source_name_de, b.rank, b.chance_percent, b.conditional,
                s.set_name_en, s.set_name_de
         FROM best b
         JOIN items i ON i.id = b.item_id
-        LEFT JOIN item_stats s ON s.item_id = b.item_id
+        LEFT JOIN stats s ON s.item_id = b.item_id
         WHERE i.quality = ANY(%(qualities)s) AND coalesce(i.required_level, 0) <= %(level)s
           AND (s.only_for_classes IS NULL OR %(class)s = ANY(string_to_array(s.only_for_classes, ',')))
           AND (%(slot)s = 'any' OR i.slot = %(slot)s)
