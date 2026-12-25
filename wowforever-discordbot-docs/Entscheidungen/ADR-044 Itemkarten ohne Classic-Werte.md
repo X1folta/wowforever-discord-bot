@@ -16,6 +16,7 @@ tags:
 - Das Muster `instance_gear` liefert keine Itemwerte mehr, damit sie auch im Antworttext fehlen.
 - Die Felder für Werte in [[ItemCard]] bleiben, eine Forever-Quelle muss sie nur füllen.
 - Der Antwort-Prompt verlangt `item_ids` für genannte Gegenstände, nennt keine Effekte oder Set-Boni und verbietet Wertungen wie Best in Slot, Meta oder „das beste“.
+- Gearantworten nennen pro Gruppe nur die Zahl und wenige Namen. Slot, Dropper, Chance und die Zeile zum abweichenden Typ stehen in den Karten. Mit allen Angaben im Text lief eine Antwort für Krieger in BRD über die Längengrenze, das JSON brach ab. Ein Name pro Gruppe, beim Haupttyp drei, hält die Karten unter der Grenze von zehn. Mit zwei Namen pro Gruppe fiel die Kettengruppe teils ganz weg.
 - Karten kommen als Components V2 nach dem Antworttext. Der Name ist ein Link statt eines Knopfs, so passen zehn Karten und die Zahl der Weltdrops unter 1 % in eine Nachricht.
 
 **Folgen:**

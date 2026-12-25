@@ -171,6 +171,13 @@ def test_unknown_place_on_zone_pattern_refuses_without_graph(query):
     assert kg.calls == [] and not result["answered"] and "Nirgendwo" in result["answer"]
 
 
+def test_gear_header_keeps_details_in_the_cards():
+    header = " ".join(GRAPH_HEADER["instance_gear"].split())
+    assert "einem Itemnamen, beim Haupttyp bis zu drei, lass keine Gruppe aus" in header and "item_ids" in header
+    assert "zeigen die Karten darunter, wiederhole sie nicht" in header
+    assert "below_min_chance ergänzt das System unter den Karten" in header and "nenne keine" in header
+
+
 @pytest.mark.parametrize("query", [GraphQuery(pattern="zone_quests"),
                                    GraphQuery(pattern="instance_gear", player_class="warrior", slot="trinket")])
 def test_zone_pattern_without_place_falls_back_to_sql(query):
